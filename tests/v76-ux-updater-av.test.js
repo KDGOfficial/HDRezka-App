@@ -99,8 +99,8 @@ test('selectUpdateAsset picks Portable .exe for Portable runtime and Setup .exe 
   assert.equal(mod.exports.selectUpdateAsset([], true), null);
 });
 
-test('v0.4.3 UX, mirror latency, navigation, PiP, hover-controls, AV hardening, and release config are wired', () => {
-  assert.equal(constants.APP_VERSION, '0.4.3');
+test('v0.4.4 UX, mirror latency, navigation, PiP, hover-controls, AV hardening, and release config are wired', () => {
+  assert.equal(constants.APP_VERSION, '0.4.4');
   assert.ok(constants.DEFAULT_USER_SETTINGS.app.requestTimeoutMs >= 20000);
 
   const mainSrc = fs.readFileSync(path.resolve(__dirname, '../src/main/main.ts'), 'utf8');
@@ -401,9 +401,14 @@ test('Always-on-Top PiP supports drag-anywhere on video, unblocked top-bar drag 
   const cssSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/styles/globals.css'), 'utf8');
 
   assert.match(ipcSrc, /win\.setPosition\(/);
+  assert.match(ipcSrc, /WINDOW_DRAG_MOVE/);
 
-  assert.match(playerSrc, /handleVideoMouseDown/);
-  assert.match(playerSrc, /onMouseDown=\{handleVideoMouseDown\}/);
+  assert.match(playerSrc, /handleVideoPointerDown/);
+  assert.match(playerSrc, /onPointerDown=\{handleVideoPointerDown\}/);
+  assert.match(playerSrc, /setPointerCapture/);
+  assert.match(playerSrc, /startWindowDrag/);
+  assert.match(playerSrc, /moveWindow/);
+  assert.match(playerSrc, /endWindowDrag/);
   assert.match(playerSrc, /didDragWindowRef/);
   assert.match(playerSrc, /player-drag-grip/);
   assert.doesNotMatch(playerSrc, /flex items-center gap-2\.5 sm:gap-3\.5 no-drag min-w-0 flex-1/);
@@ -414,7 +419,6 @@ test('Always-on-Top PiP supports drag-anywhere on video, unblocked top-bar drag 
   const max920Block = cssSrc.match(/@container player \(max-width: 920px\)\s*\{[\s\S]*?display:\s*none;/);
   assert.ok(max920Block, '@container player (max-width: 920px) display:none rule must exist');
   assert.doesNotMatch(max920Block[0], /\.player-move-pill/);
-  assert.match(playerSrc, /requestAnimationFrame\(flushMove\)/);
   assert.match(ipcSrc, /applyWindowBounds/);
 });
 
@@ -521,4 +525,125 @@ test('applyWindowBounds locks content size during position-only moves on HiDPI a
   const afterOsResizeMove = applyWindowBounds(mockWin, { x: 320, y: 220 });
   assert.equal(afterOsResizeMove.width, 720);
   assert.equal(afterOsResizeMove.height, 405);
+});
+
+test('startWindowDrag / moveWindowDuringDrag / endWindowDrag lock size once, sync live cursor, and clean up', async () => {
+  const res = esbuild.buildSync({
+    entryPoints: [path.resolve(__dirname, '../src/main/ipc/index.ts')],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    write: false,
+    external: ['electron', 'sql.js', 'cheerio'],
+  });
+
+  let cursorPt = { x: 250, y: 180 };
+  const fakeRequire = (id) =>
+    id === 'electron'
+      ? {
+          ipcMain: { handle: () => {}, on: () => {} },
+          app: {
+            name: 'hdrezka-desktop',
+            setAppUserModelId: () => {},
+            disableHardwareAcceleration: () => {},
+            commandLine: { appendSwitch: () => {} },
+            requestSingleInstanceLock: () => false,
+            quit: () => {},
+            on: () => {},
+          },
+          screen: {
+            getCursorScreenPoint: () => cursorPt,
+          },
+          BrowserWindow: class {},
+          shell: {},
+          session: {},
+          net: {},
+          webContents: {},
+          webFrameMain: {},
+        }
+      : require(id);
+  const mod = { exports: {} };
+  new Function('exports', 'require', 'module', res.outputFiles[0].text)(mod.exports, fakeRequire, mod);
+
+  const { startWindowDrag, moveWindowDuringDrag, endWindowDrag } = mod.exports;
+  assert.equal(typeof startWindowDrag, 'function');
+  assert.equal(typeof moveWindowDuringDrag, 'function');
+  assert.equal(typeof endWindowDrag, 'function');
+
+  let minCalls = 0;
+  let maxCalls = 0;
+  const listeners = new Map();
+  const state = { x: 100, y: 100, width: 480, height: 270, minW: 320, minH: 180, maxW: 0, maxH: 0 };
+  const mockWin = {
+    isMaximized: () => false,
+    isDestroyed: () => false,
+    unmaximize: () => {},
+    getBounds: () => ({ x: state.x, y: state.y, width: state.width, height: state.height }),
+    getContentSize: () => [state.width, state.height],
+    getMinimumSize: () => [state.minW, state.minH],
+    getMaximumSize: () => [state.maxW, state.maxH],
+    setMinimumSize: (w, h) => { minCalls++; state.minW = w; state.minH = h; },
+    setMaximumSize: (w, h) => { maxCalls++; state.maxW = w; state.maxH = h; },
+    setPosition: (x, y) => {
+      state.x = x;
+      state.y = y;
+      if (state.maxW === 0 || state.maxW > state.width) {
+        state.width += 1;
+        state.height += 1;
+      }
+    },
+    once: (evt, fn) => { listeners.set(evt, fn); },
+    removeListener: (evt, fn) => { if (listeners.get(evt) === fn) listeners.delete(evt); },
+  };
+
+  // Start drag with cursor at (250, 180) and initDx=10, initDy=5 => offset = (140, 75)
+  startWindowDrag(mockWin, 10, 5);
+  assert.equal(minCalls, 1);
+  assert.equal(maxCalls, 1);
+  assert.equal(state.x, 110);
+  assert.equal(state.y, 105);
+
+  // 20 rapid moves: zero extra lock/unlock calls, live cursor drives window position & size stays 480x270
+  for (let i = 1; i <= 20; i++) {
+    cursorPt = { x: 250 + i * 15, y: 180 + i * 10 };
+    moveWindowDuringDrag(mockWin, 0, 0);
+  }
+  assert.equal(minCalls, 1);
+  assert.equal(maxCalls, 1);
+  assert.equal(state.x, 250 + 20 * 15 - 140);
+  assert.equal(state.y, 180 + 20 * 10 - 75);
+  assert.equal(state.width, 480);
+  assert.equal(state.height, 270);
+
+  // Interval tracker also follows live cursor even without IPC move events
+  cursorPt = { x: 900, y: 500 };
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(state.x, 900 - 140);
+  assert.equal(state.y, 500 - 75);
+
+  // End drag restores original min/max constraints ONCE and stops interval
+  endWindowDrag(mockWin);
+  assert.equal(minCalls, 2);
+  assert.equal(maxCalls, 2);
+  assert.equal(state.minW, 320);
+  assert.equal(state.minH, 180);
+  assert.equal(state.maxW, 0);
+  assert.equal(state.maxH, 0);
+
+  const posAfterEnd = { x: state.x, y: state.y };
+  cursorPt = { x: 1200, y: 700 };
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(state.x, posAfterEnd.x);
+  assert.equal(state.y, posAfterEnd.y);
+
+  // Fallback to renderer (x, y) when cursor coordinates are invalid/unavailable
+  cursorPt = { x: -954437248, y: -954437248 };
+  startWindowDrag(mockWin);
+  moveWindowDuringDrag(mockWin, 420, 310);
+  assert.equal(state.x, 420);
+  assert.equal(state.y, 310);
+  // Blur event cleans up active drag
+  listeners.get('blur')?.();
+  assert.equal(state.minW, 320);
+  assert.equal(state.maxW, 0);
 });

@@ -1,4 +1,4 @@
-import { ipcMain, app, BrowserWindow, shell, session } from 'electron';
+import { ipcMain, app, BrowserWindow, shell, session, screen } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import https from 'https';
@@ -315,8 +315,158 @@ export function runPendingUpdateOnExit(): boolean {
 
 const lockedMoveSizes = new WeakMap<BrowserWindow, { width: number; height: number }>();
 
+interface ActiveDragState {
+  minW: number;
+  minH: number;
+  maxW: number;
+  maxH: number;
+  hasSizeLock: boolean;
+  offsetX: number | null;
+  offsetY: number | null;
+  lastX: number;
+  lastY: number;
+  timer: ReturnType<typeof setInterval> | null;
+  onAbort: () => void;
+}
+
+const activeDragStates = new WeakMap<BrowserWindow, ActiveDragState>();
+
 export function clearLockedMoveSize(win: BrowserWindow): void {
   lockedMoveSizes.delete(win);
+}
+
+function getValidCursorPoint(): { x: number; y: number } | null {
+  try {
+    const pt = screen?.getCursorScreenPoint?.();
+    if (
+      pt &&
+      Number.isFinite(pt.x) &&
+      Number.isFinite(pt.y) &&
+      Math.abs(pt.x) < 100000 &&
+      Math.abs(pt.y) < 100000
+    ) {
+      return pt;
+    }
+  } catch {
+    // Ignore in environments without an interactive display
+  }
+  return null;
+}
+
+function getOrLockMoveSize(win: BrowserWindow): { minW: number; minH: number; maxW: number; maxH: number } | null {
+  if (
+    typeof win.getContentSize !== 'function' ||
+    typeof win.getMinimumSize !== 'function' ||
+    typeof win.getMaximumSize !== 'function' ||
+    typeof win.setMinimumSize !== 'function' ||
+    typeof win.setMaximumSize !== 'function'
+  ) {
+    return null;
+  }
+  const [cw, ch] = win.getContentSize();
+  let locked = lockedMoveSizes.get(win);
+  if (!locked || Math.abs(cw - locked.width) > 2 || Math.abs(ch - locked.height) > 2) {
+    locked = { width: cw, height: ch };
+    lockedMoveSizes.set(win, locked);
+  }
+  const [minW, minH] = win.getMinimumSize();
+  const [maxW, maxH] = win.getMaximumSize();
+  win.setMinimumSize(locked.width, locked.height);
+  win.setMaximumSize(locked.width, locked.height);
+  return { minW, minH, maxW, maxH };
+}
+
+export function endWindowDrag(win: BrowserWindow): void {
+  const state = activeDragStates.get(win);
+  if (!state) return;
+  activeDragStates.delete(win);
+  if (state.timer !== null) {
+    clearInterval(state.timer);
+    state.timer = null;
+  }
+  if (typeof (win as any).removeListener === 'function') {
+    (win as any).removeListener('blur', state.onAbort);
+    (win as any).removeListener('closed', state.onAbort);
+  }
+  if (state.hasSizeLock && !win.isDestroyed?.()) {
+    win.setMinimumSize(state.minW, state.minH);
+    win.setMaximumSize(state.maxW, state.maxH);
+  }
+}
+
+export function startWindowDrag(win: BrowserWindow, initDx = 0, initDy = 0): void {
+  if (activeDragStates.has(win)) return;
+  if (win.isMaximized()) {
+    win.unmaximize();
+    clearLockedMoveSize(win);
+  }
+  const prevLimits = getOrLockMoveSize(win);
+  const cur = win.getBounds();
+  const cursor = getValidCursorPoint();
+  const offsetX =
+    cursor !== null
+      ? Math.max(0, Math.min(cur.width, Math.round(cursor.x - cur.x - initDx)))
+      : null;
+  const offsetY =
+    cursor !== null
+      ? Math.max(0, Math.min(cur.height, Math.round(cursor.y - cur.y - initDy)))
+      : null;
+
+  const onAbort = () => endWindowDrag(win);
+  const state: ActiveDragState = {
+    minW: prevLimits?.minW ?? 320,
+    minH: prevLimits?.minH ?? 180,
+    maxW: prevLimits?.maxW ?? 0,
+    maxH: prevLimits?.maxH ?? 0,
+    hasSizeLock: prevLimits !== null,
+    offsetX,
+    offsetY,
+    lastX: cur.x,
+    lastY: cur.y,
+    timer: null,
+    onAbort,
+  };
+  activeDragStates.set(win, state);
+
+  if (typeof (win as any).once === 'function') {
+    (win as any).once('blur', onAbort);
+    (win as any).once('closed', onAbort);
+  }
+
+  if (offsetX !== null && offsetY !== null) {
+    const syncToCursor = () => {
+      if (win.isDestroyed?.()) {
+        endWindowDrag(win);
+        return;
+      }
+      const pt = getValidCursorPoint();
+      if (!pt) return;
+      const nextX = Math.round(pt.x - offsetX);
+      const nextY = Math.round(pt.y - offsetY);
+      if (nextX !== state.lastX || nextY !== state.lastY) {
+        state.lastX = nextX;
+        state.lastY = nextY;
+        win.setPosition(nextX, nextY);
+      }
+    };
+    syncToCursor();
+    state.timer = setInterval(syncToCursor, 8);
+  }
+}
+
+export function moveWindowDuringDrag(win: BrowserWindow, fallbackX: number, fallbackY: number): void {
+  if (!activeDragStates.has(win)) {
+    startWindowDrag(win);
+  }
+  const state = activeDragStates.get(win);
+  if (!state) return;
+  const cursor = state.offsetX !== null && state.offsetY !== null ? getValidCursorPoint() : null;
+  const targetX = cursor !== null ? Math.round(cursor.x - state.offsetX!) : Math.round(fallbackX);
+  const targetY = cursor !== null ? Math.round(cursor.y - state.offsetY!) : Math.round(fallbackY);
+  if (targetX === state.lastX && targetY === state.lastY) return;
+  state.lastX = targetX;
+  state.lastY = targetY;
+  win.setPosition(targetX, targetY);
 }
 
 export function applyWindowBounds(
@@ -331,35 +481,20 @@ export function applyWindowBounds(
   if (bounds.width === undefined && bounds.height === undefined && (bounds.x !== undefined || bounds.y !== undefined)) {
     const targetX = bounds.x !== undefined ? Math.round(bounds.x) : cur.x;
     const targetY = bounds.y !== undefined ? Math.round(bounds.y) : cur.y;
-    if (
-      typeof win.getContentSize === 'function' &&
-      typeof win.getMinimumSize === 'function' &&
-      typeof win.getMaximumSize === 'function' &&
-      typeof win.setMinimumSize === 'function' &&
-      typeof win.setMaximumSize === 'function'
-    ) {
-      // Lock min/max content size during move so Windows fractional DPI rounding in setPosition cannot inflate the window
-      const [cw, ch] = win.getContentSize();
-      let locked = lockedMoveSizes.get(win);
-      if (!locked || Math.abs(cw - locked.width) > 2 || Math.abs(ch - locked.height) > 2) {
-        locked = { width: cw, height: ch };
-        lockedMoveSizes.set(win, locked);
-      }
-      const [minW, minH] = win.getMinimumSize();
-      const [maxW, maxH] = win.getMaximumSize();
-      win.setMinimumSize(locked.width, locked.height);
-      win.setMaximumSize(locked.width, locked.height);
+    const prevLimits = getOrLockMoveSize(win);
+    if (prevLimits) {
       try {
         win.setPosition(targetX, targetY);
       } finally {
-        win.setMinimumSize(minW, minH);
-        win.setMaximumSize(maxW, maxH);
+        win.setMinimumSize(prevLimits.minW, prevLimits.minH);
+        win.setMaximumSize(prevLimits.maxW, prevLimits.maxH);
       }
     } else {
       win.setPosition(targetX, targetY);
     }
     return win.getBounds();
   }
+  endWindowDrag(win);
   clearLockedMoveSize(win);
   win.setBounds({
     x: bounds.x !== undefined ? Math.round(bounds.x) : cur.x,
@@ -382,6 +517,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.WINDOW_MAXIMIZE, () => {
     const win = getMainWindow();
     if (win) {
+      endWindowDrag(win);
       clearLockedMoveSize(win);
       if (win.isMaximized()) {
         win.unmaximize();
@@ -402,6 +538,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.WINDOW_UNMAXIMIZE, () => {
     const win = getMainWindow();
     if (win && win.isMaximized()) {
+      endWindowDrag(win);
       clearLockedMoveSize(win);
       win.unmaximize();
     }
@@ -412,6 +549,23 @@ export function registerIpcHandlers(): void {
     const win = getMainWindow();
     if (!win) return null;
     return applyWindowBounds(win, bounds);
+  });
+
+  ipcMain.on(IPC_CHANNELS.WINDOW_DRAG_START, (_, initDx = 0, initDy = 0) => {
+    const win = getMainWindow();
+    if (win) startWindowDrag(win, Number(initDx) || 0, Number(initDy) || 0);
+  });
+
+  ipcMain.on(IPC_CHANNELS.WINDOW_DRAG_MOVE, (_, x: number, y: number) => {
+    const win = getMainWindow();
+    if (win && Number.isFinite(x) && Number.isFinite(y)) {
+      moveWindowDuringDrag(win, x, y);
+    }
+  });
+
+  ipcMain.on(IPC_CHANNELS.WINDOW_DRAG_END, () => {
+    const win = getMainWindow();
+    if (win) endWindowDrag(win);
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW_GET_BOUNDS, () => {
@@ -427,6 +581,7 @@ export function registerIpcHandlers(): void {
     win.setAlwaysOnTop(newState);
     if (wasPinned && !newState) {
       restoreDefaultWindowBounds(win);
+      endWindowDrag(win);
       clearLockedMoveSize(win);
     }
     return newState;

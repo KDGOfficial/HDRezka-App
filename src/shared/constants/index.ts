@@ -1,7 +1,7 @@
 import { UserSettings, HotkeysConfig, SubtitleStyle, UpdateTier } from '../types';
 
 export const APP_NAME = 'HDREZKA Desktop';
-export const APP_VERSION = '0.4.3';
+export const APP_VERSION = '0.4.4';
 export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-Desktop/releases/latest';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/HDRezkaPC';
 export const AUTHOR_YOUTUBE_URL = 'https://www.youtube.com/@KanalDobrogoGamera';
@@ -269,6 +269,9 @@ export const IPC_CHANNELS = {
   WINDOW_IS_ALWAYS_ON_TOP: 'window:isAlwaysOnTop',
   WINDOW_SET_BOUNDS: 'window:setBounds',
   WINDOW_GET_BOUNDS: 'window:getBounds',
+  WINDOW_DRAG_START: 'window:dragStart',
+  WINDOW_DRAG_MOVE: 'window:dragMove',
+  WINDOW_DRAG_END: 'window:dragEnd',
 
   // Provider & Catalog
   GET_HOME_SECTIONS: 'provider:getHomeSections',

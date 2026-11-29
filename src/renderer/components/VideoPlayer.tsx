@@ -375,64 +375,109 @@ export const VideoPlayer: React.FC = () => {
     window.addEventListener('mouseup', onUp);
   };
 
-  const handleVideoMouseDown = (e: React.MouseEvent<HTMLVideoElement>) => {
-    if (!isPinned || e.button !== 0 || !window.api?.getBounds || !window.api?.setBounds) return;
+  const handleVideoPointerDown = (e: React.PointerEvent<HTMLVideoElement>) => {
+    if (!isPinned || e.button !== 0 || (!window.api?.moveWindow && !window.api?.setBounds)) return;
+    const el = e.currentTarget;
+    const pointerId = e.pointerId;
     const startScreenX = e.screenX;
     const startScreenY = e.screenY;
+    const originX = window.screenX;
+    const originY = window.screenY;
     didDragWindowRef.current = false;
     let moved = false;
-    let origin: { x: number; y: number } | null = null;
-    let cancelled = false;
-    let rafId: number | null = null;
+    let ended = false;
+    let lastSentAt = 0;
+    let trailingTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingPos: { x: number; y: number } | null = null;
 
-    const flushMove = () => {
-      rafId = null;
-      if (cancelled || !pendingPos) return;
-      const pos = pendingPos;
-      pendingPos = null;
-      window.api?.setBounds(pos);
+    const sendPos = (pos: { x: number; y: number }) => {
+      if (window.api?.moveWindow) {
+        window.api.moveWindow(pos.x, pos.y);
+      } else {
+        window.api?.setBounds?.(pos);
+      }
     };
 
-    const onMove = (moveEvt: MouseEvent) => {
-      if (cancelled || !origin) return;
+    const scheduleMove = (pos: { x: number; y: number }) => {
+      const now = performance.now();
+      const elapsed = now - lastSentAt;
+      if (elapsed >= 4) {
+        if (trailingTimer !== null) {
+          clearTimeout(trailingTimer);
+          trailingTimer = null;
+        }
+        pendingPos = null;
+        lastSentAt = now;
+        sendPos(pos);
+      } else {
+        pendingPos = pos;
+        if (trailingTimer === null) {
+          trailingTimer = setTimeout(() => {
+            trailingTimer = null;
+            if (!ended && pendingPos) {
+              const p = pendingPos;
+              pendingPos = null;
+              lastSentAt = performance.now();
+              sendPos(p);
+            }
+          }, 4 - elapsed);
+        }
+      }
+    };
+
+    const onMove = (moveEvt: PointerEvent) => {
+      if (ended || moveEvt.pointerId !== pointerId) return;
+      if ((moveEvt.buttons & 1) === 0) {
+        onUp();
+        return;
+      }
       const dx = moveEvt.screenX - startScreenX;
       const dy = moveEvt.screenY - startScreenY;
       if (!moved && Math.hypot(dx, dy) < 5) return;
-      moved = true;
-      didDragWindowRef.current = true;
-      pendingPos = { x: origin.x + dx, y: origin.y + dy };
-      if (rafId === null) {
-        rafId = requestAnimationFrame(flushMove);
+      if (!moved) {
+        moved = true;
+        didDragWindowRef.current = true;
+        window.api?.startWindowDrag?.(dx, dy);
       }
+      scheduleMove({ x: originX + dx, y: originY + dy });
     };
 
     const onUp = () => {
-      cancelled = true;
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
+      if (ended) return;
+      ended = true;
+      if (trailingTimer !== null) {
+        clearTimeout(trailingTimer);
+        trailingTimer = null;
       }
-      pendingPos = null;
+      if (pendingPos) {
+        sendPos(pendingPos);
+        pendingPos = null;
+      }
+      if (moved) {
+        window.api?.endWindowDrag?.();
+      }
       isDraggingWindowRef.current = false;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      try {
+        if (el.hasPointerCapture(pointerId)) {
+          el.releasePointerCapture(pointerId);
+        }
+      } catch {}
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('lostpointercapture', onUp);
       window.removeEventListener('blur', onUp);
     };
 
     isDraggingWindowRef.current = true;
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    try {
+      el.setPointerCapture(pointerId);
+    } catch {}
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+    el.addEventListener('lostpointercapture', onUp);
     window.addEventListener('blur', onUp);
-
-    window.api
-      .getBounds()
-      .then((cur) => {
-        if (!cancelled && cur) {
-          origin = { x: cur.x, y: cur.y };
-        }
-      })
-      .catch(() => onUp());
   };
 
   const cycleVideoFit = () => {
@@ -634,7 +679,7 @@ export const VideoPlayer: React.FC = () => {
   };
 
   const handlePlayerMouseMove = (e: React.MouseEvent) => {
-    if (isUiLocked) return;
+    if (isUiLocked || isDraggingWindowRef.current) return;
     const prev = lastPointerPosRef.current;
     if (prev && prev.x === e.clientX && prev.y === e.clientY) return;
     lastPointerPosRef.current = { x: e.clientX, y: e.clientY };
@@ -642,6 +687,7 @@ export const VideoPlayer: React.FC = () => {
   };
 
   const handlePlayerMouseLeave = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (isDraggingWindowRef.current) return;
     const rect = containerRef.current?.getBoundingClientRect();
     const insideBounds =
       !!rect &&
@@ -1480,7 +1526,7 @@ export const VideoPlayer: React.FC = () => {
                     ? 'w-[min(100%,calc(100dvh*4/3))] h-[min(100%,calc(100dvw*3/4))] object-cover'
                     : 'w-full h-full object-contain'
         }`}
-        onMouseDown={handleVideoMouseDown}
+        onPointerDown={handleVideoPointerDown}
         onClick={() => {
           if (didDragWindowRef.current) {
             didDragWindowRef.current = false;

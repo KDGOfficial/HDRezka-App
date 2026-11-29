@@ -22,6 +22,12 @@ export const api = {
   setBounds: (bounds: { x?: number; y?: number; width?: number; height?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_BOUNDS, bounds),
   getBounds: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_GET_BOUNDS),
+  startWindowDrag: (initDx = 0, initDy = 0): void =>
+    ipcRenderer.send(IPC_CHANNELS.WINDOW_DRAG_START, initDx, initDy),
+  moveWindow: (x: number, y: number): void =>
+    ipcRenderer.send(IPC_CHANNELS.WINDOW_DRAG_MOVE, x, y),
+  endWindowDrag: (): void =>
+    ipcRenderer.send(IPC_CHANNELS.WINDOW_DRAG_END),
   setZoomFactor: (factor: number): void => webFrame.setZoomFactor(factor),
   getZoomFactor: (): number => webFrame.getZoomFactor(),
 
