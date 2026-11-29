@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { StreamData, VideoQualityStream, SubtitleTrack, MediaDetails } from '../../shared/types';
-import { getResumableTime } from '../../shared/utils';
+import { getResumableTime, selectPreferredTranslatorId } from '../../shared/utils';
 import { getTranslation } from '../i18n';
 import { useSettingsStore } from './useSettingsStore';
 
@@ -99,11 +99,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         }
       }
 
-      const activeTranslatorId = (typeof translatorId === 'number')
-        ? translatorId
-        : ((typeof details.currentTranslatorId === 'number')
-            ? details.currentTranslatorId
-            : (details.translators?.[0]?.id ?? 0));
+      const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
+      const activeTranslatorId =
+        typeof translatorId === 'number'
+          ? translatorId
+          : selectPreferredTranslatorId(details.translators, uiLanguage, {
+              currentTranslatorId: details.currentTranslatorId,
+              type: details.type,
+              country: details.country,
+            });
       const tr = details.translators?.find((t) => t.id === activeTranslatorId);
       const stream = await window.api.getStream({
         mediaId: details.id,
@@ -127,6 +131,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       // Embedded player fallback (e.g. YummyAnime YouTube / Kodik / Aksor / Alloha embeds)
       if (stream.embedUrl && (!stream.streams || stream.streams.length === 0)) {
         set({
+          translatorId: activeTranslatorId,
           streamData: stream,
           currentQuality: 'HD',
           currentStreamUrl: '',
@@ -151,6 +156,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       const streamUrl = targetQuality.hls || targetQuality.mp4;
 
       set({
+        translatorId: activeTranslatorId,
         streamData: stream,
         currentQuality: targetQuality.quality,
         currentStreamUrl: streamUrl,
@@ -297,7 +303,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     let detailsToUse = mediaDetails;
     if (window.api && (!mediaDetails.translators || mediaDetails.translators.length === 0)) {
       try {
-        const fresh = await window.api.getDetails(mediaDetails.id);
+        const fresh = await window.api.getDetails(mediaDetails.url || mediaDetails.id);
         if (reqSeq !== playRequestSeq) return;
         if (fresh && fresh.translators && fresh.translators.length > 0) {
           detailsToUse = fresh;
@@ -306,9 +312,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }
 
     if (reqSeq !== playRequestSeq) return;
+    const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
+    const nextTranslatorId =
+      detailsToUse !== mediaDetails
+        ? selectPreferredTranslatorId(detailsToUse.translators, uiLanguage, {
+            currentTranslatorId: detailsToUse.currentTranslatorId,
+            type: detailsToUse.type,
+            country: detailsToUse.country,
+          })
+        : (translatorId ??
+          selectPreferredTranslatorId(detailsToUse.translators, uiLanguage, {
+            currentTranslatorId: detailsToUse.currentTranslatorId,
+            type: detailsToUse.type,
+            country: detailsToUse.country,
+          }));
     await get().openPlayer({
       details: detailsToUse,
-      translatorId: detailsToUse.currentTranslatorId ?? translatorId ?? detailsToUse.translators?.[0]?.id ?? 0,
+      translatorId: nextTranslatorId,
       seasonId,
       episodeId,
       startTime: initialTime > 0 ? initialTime : undefined,

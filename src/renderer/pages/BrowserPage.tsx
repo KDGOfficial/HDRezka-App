@@ -23,8 +23,10 @@ import {
 import { useMediaStore } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
-import { BROWSER_USER_AGENT, DEFAULT_HOTKEYS } from '../../shared/constants';
+import { BROWSER_USER_AGENT, DEFAULT_HOTKEYS, OPEN_MIRROR_SEEDS } from '../../shared/constants';
 import { buildShortcutFromEvent, formatShortcutLabel } from '../../shared/utils';
+
+const DEFAULT_BROWSER_HOME = `${OPEN_MIRROR_SEEDS[0]}/`;
 
 const PORTALS = [
   { id: 'kinobase', label: 'Kinobase', base: 'https://kinobase.org/', search: (q: string) => `https://kinobase.org/search?query=${encodeURIComponent(q)}` },
@@ -172,7 +174,7 @@ function isPlayableMediaPage(url: string): boolean {
 
 function normalizeUrlOrSearch(input: string): string {
   const clean = input.trim();
-  if (!clean) return 'https://kinobase.org/';
+  if (!clean) return DEFAULT_BROWSER_HOME;
   if (/^https?:\/\//i.test(clean)) return clean;
   if (!/\s/.test(clean) && /^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(clean)) {
     return `https://${clean}`;
@@ -188,8 +190,8 @@ export const BrowserPage: React.FC = () => {
   const webviewRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const [currentUrl, setCurrentUrl] = useState<string>(browserUrl || 'https://kinobase.org/');
-  const [addressInput, setAddressInput] = useState<string>(browserUrl || 'https://kinobase.org/');
+  const [currentUrl, setCurrentUrl] = useState<string>(browserUrl || DEFAULT_BROWSER_HOME);
+  const [addressInput, setAddressInput] = useState<string>(browserUrl || DEFAULT_BROWSER_HOME);
   const [loading, setLoading] = useState<boolean>(true);
   const [canGoBack, setCanGoBack] = useState<boolean>(false);
   const [canGoForward, setCanGoForward] = useState<boolean>(false);
@@ -217,6 +219,7 @@ export const BrowserPage: React.FC = () => {
   const videoFitRef = useRef(videoFit);
   const isResizingRef = useRef(false);
   const resizeStartRef = useRef({ x: 0, y: 0, w: 0, h: 0 });
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
 
   adBlockEnabledRef.current = adBlockEnabled;
   videoFitRef.current = videoFit;
@@ -252,6 +255,7 @@ export const BrowserPage: React.FC = () => {
       document.removeEventListener('fullscreenchange', onFsChange);
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      resizeCleanupRef.current?.();
     };
   }, []);
 
@@ -478,26 +482,67 @@ export const BrowserPage: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
     if (!window.api?.getBounds || !window.api?.setBounds) return;
+    resizeCleanupRef.current?.();
+    const startX = e.screenX;
+    const startY = e.screenY;
+    let aborted = false;
+    const abortEarly = () => {
+      aborted = true;
+    };
+    window.addEventListener('mouseup', abortEarly, { once: true });
+    window.addEventListener('blur', abortEarly, { once: true });
     const cur = await window.api.getBounds();
-    if (!cur) return;
+    window.removeEventListener('mouseup', abortEarly);
+    window.removeEventListener('blur', abortEarly);
+    if (!cur || aborted) return;
     isResizingRef.current = true;
-    resizeStartRef.current = { x: e.screenX, y: e.screenY, w: cur.width, h: cur.height };
+    resizeStartRef.current = { x: startX, y: startY, w: cur.width, h: cur.height };
+    let rafId: number | null = null;
+    let pendingSize: { width: number; height: number } | null = null;
+
+    const flushResize = () => {
+      rafId = null;
+      if (!isResizingRef.current || !pendingSize) return;
+      const next = pendingSize;
+      pendingSize = null;
+      window.api?.setBounds(next);
+    };
+
+    const cleanup = () => {
+      isResizingRef.current = false;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      pendingSize = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', cleanup);
+      window.removeEventListener('blur', cleanup);
+      if (resizeCleanupRef.current === cleanup) {
+        resizeCleanupRef.current = null;
+      }
+    };
 
     const onMove = (moveEvt: MouseEvent) => {
       if (!isResizingRef.current) return;
+      if (moveEvt.buttons === 0) {
+        cleanup();
+        return;
+      }
       const dx = moveEvt.screenX - resizeStartRef.current.x;
       const dy = moveEvt.screenY - resizeStartRef.current.y;
-      const targetW = Math.max(320, Math.round(resizeStartRef.current.w + dx));
-      const targetH = Math.max(180, Math.round(resizeStartRef.current.h + dy));
-      window.api?.setBounds({ width: targetW, height: targetH });
+      pendingSize = {
+        width: Math.max(320, Math.round(resizeStartRef.current.w + dx)),
+        height: Math.max(180, Math.round(resizeStartRef.current.h + dy)),
+      };
+      if (rafId === null) {
+        rafId = requestAnimationFrame(flushResize);
+      }
     };
-    const onUp = () => {
-      isResizingRef.current = false;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
+    resizeCleanupRef.current = cleanup;
     window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('mouseup', cleanup);
+    window.addEventListener('blur', cleanup);
   };
 
   const cycleVideoFit = () => {
@@ -657,7 +702,7 @@ export const BrowserPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigateTo('https://kinobase.org/')}
+                  onClick={() => navigateTo(DEFAULT_BROWSER_HOME)}
                   aria-label={t.browser.home}
                   className="p-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-zinc-200 hover:text-white cursor-pointer"
                   title={t.browser.home}
@@ -1003,7 +1048,7 @@ export const BrowserPage: React.FC = () => {
       <div className="cinema-player-surface w-full flex-1 flex items-center justify-center bg-[#070507] overflow-hidden relative">
         {React.createElement('webview', {
           ref: webviewRef,
-          src: browserUrl || 'https://kinobase.org/',
+          src: browserUrl || DEFAULT_BROWSER_HOME,
           partition: 'persist:cinema-browser',
           useragent: BROWSER_USER_AGENT,
           className: !cinemaMode || videoFit === 'contain'

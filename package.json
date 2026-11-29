@@ -1,6 +1,6 @@
 {
   "name": "hdrezka-desktop",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "description": "HDREZKA Desktop — Unofficial Windows Client",
   "main": "dist/main/main.js",
   "author": "HDRezka Desktop Team",

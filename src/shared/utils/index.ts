@@ -624,3 +624,173 @@ export function getVisibleSubtitleText(
   }
   return cues.map(extractSubtitleCueText).filter(Boolean).join('\n');
 }
+
+export type VoiceoverLanguage = 'ru' | 'uk' | 'en' | 'other';
+
+export interface TranslatorLike {
+  id: number;
+  name?: string;
+  camrip?: boolean;
+  lang?: VoiceoverLanguage;
+}
+
+const UK_VOICEOVER_RE =
+  /(?:укра[иї]н|ukrain|(?<![a-zа-яёіїєґ])(?:укр|ukr|ua)(?![a-zа-яёіїєґ])|uakino|цікава\s*ідея|незупиняй|dniprofilm|дніпрофільм|так\s*треба|новий\s*канал|1\+1|ictv|стб|fanvoxua|гуртом|толока|le-?doyen|postmodern|постмодерн|бабай|озвучення|дублювання)/i;
+const EN_EXPLICIT_VOICEOVER_RE =
+  /(?:англ[иій]|english|(?<![a-zа-яёіїєґ])(?:eng|en)(?![a-zа-яёіїєґ])|американск)/i;
+const ORIGINAL_VOICEOVER_RE =
+  /(?:оригинал|оригінал|(?<![a-zа-яёіїєґ])(?:original|orig)(?![a-zа-яёіїєґ]))/i;
+const OTHER_LANG_VOICEOVER_RE =
+  /(?:польск|polish|немецк|німецьк|german|француз|french|испанск|іспанськ|spanish|итальян|італійськ|italian|турецк|турецьк|turkish|японск|японськ|japanese|корейск|корейськ|korean|китайск|китайськ|chinese|казахск|kazakh|белорус|білорус|belarus|узбек|uzbek|(?<![a-zа-яёіїєґ])(?:pl|fr|tr|jp|ja|ko|zh|kk|uz)(?![a-zа-яёіїєґ])|[([](?:de|es|it|by)[)\]])/i;
+const RU_EXPLICIT_VOICEOVER_RE =
+  /(?:русск|російськ|russian|(?<![a-zа-яёіїєґ])(?:rus|ru)(?![a-zа-яёіїєґ])|дубляж|закадров|многоголос|двуголос|одноголос|озвучк|перевод|lostfilm|hdrezka|red\s*head\s*sound|\brhs\b|newstudio|alexfilm|кубик\s*в\s*кубе|tvshows|baibako|кураж|coldfilm|anilibria|anidub|animevost|shiza|animedia|rudub|невафильм|пифагор|св-дубль|jaskier|flarrow|звук|дублирован)/i;
+const SUBTITLES_ONLY_RE = /(?:^|\s|\(|\[)(?:субтитры|субтитри|subtitles|subs)(?:\s|$|\)|\])/i;
+const CAMRIP_NAME_RE = /\b(?:camrip|cam|ts|telesync|tc)\b|экранк/i;
+
+function isSubtitlesOnlyTrack(name: string): boolean {
+  if (!SUBTITLES_ONLY_RE.test(name)) return false;
+  // "Оригинал (+субтитры)" and "Anime365 (Озвучка / Субтитры)" include real voiceover audio
+  return !/(?:оригинал|оригінал|original|озвучк|озвучен|дубляж|дублюван|voice|dub)/i.test(name);
+}
+
+function getOriginalTrackLanguage(mediaContext?: { type?: string; country?: string }): VoiceoverLanguage {
+  if (!mediaContext) return 'en';
+  const country = (mediaContext.country || '').toLowerCase();
+  if (/(?:сша|usa|united states|великобритан|(?<![a-z])uk(?![a-z])|британ|канад|canada|австрал|australia|ирланд|ireland|новая зеланд|new zealand)/i.test(country)) {
+    return 'en';
+  }
+  if (/(?:украин|україн|ukraine)/i.test(country)) return 'uk';
+  if (/(?:россия|росія|russia|ссср|срср|ussr|беларус|казахстан)/i.test(country)) return 'ru';
+  if (mediaContext.type === 'animation') return 'other';
+  if (country && /(?:япон|japan|коре|korea|кита|china|франц|france|герман|germany|испан|spain|итал|italy|турц|turkey|польш|poland|инди|india)/i.test(country)) {
+    return 'other';
+  }
+  return 'en';
+}
+
+/** Detects voiceover language from explicit flag metadata, translator ID, and name. */
+export function detectTranslatorLanguage(
+  translator: TranslatorLike,
+  mediaContext?: { type?: string; country?: string }
+): VoiceoverLanguage {
+  if (translator.lang) return translator.lang;
+  const name = (translator.name || '').trim();
+  if (!name) return translator.id === 18 ? 'uk' : 'ru';
+
+  // Ukrainian markers & Ukrainian-only Cyrillic letters (і, ї, є, ґ)
+  if (UK_VOICEOVER_RE.test(name) || /[іїєґ]/i.test(name)) {
+    return 'uk';
+  }
+
+  // Explicit English track
+  if (EN_EXPLICIT_VOICEOVER_RE.test(name)) {
+    return 'en';
+  }
+
+  // Original audio track (English for Western / default media, Ukrainian for UA, Russian for RU, other for anime/non-EN)
+  if (ORIGINAL_VOICEOVER_RE.test(name)) {
+    // Combined labels like "Дубляж / Оригинал" are primarily Russian dub fallback
+    if (/(?:дубляж|озвучк)/i.test(name)) return 'ru';
+    return getOriginalTrackLanguage(mediaContext);
+  }
+
+  // Other explicit foreign languages (Polish, German, Japanese, etc.)
+  if (OTHER_LANG_VOICEOVER_RE.test(name)) {
+    return 'other';
+  }
+
+  // Russian (explicit Russian dub/studio or default CIS mirror voiceover)
+  return 'ru';
+}
+
+/**
+ * Picks the best voiceover ID for the active UI language ('ru' | 'uk' | 'en').
+ * If no voiceover matches the UI language, falls back to Russian ('ru'), and finally to site default / first item.
+ */
+export function selectPreferredTranslatorId(
+  translators: TranslatorLike[] | undefined | null,
+  uiLanguage: 'ru' | 'uk' | 'en' = 'ru',
+  options: { currentTranslatorId?: number; type?: string; country?: string } = {}
+): number {
+  if (!translators || translators.length === 0) {
+    return typeof options.currentTranslatorId === 'number' ? options.currentTranslatorId : 0;
+  }
+
+  const ctx = { type: options.type, country: options.country };
+  const scoreForLang = (
+    tr: TranslatorLike,
+    targetLang: 'ru' | 'uk' | 'en',
+    index: number,
+    allowSubtitlesOnly: boolean
+  ): number => {
+    const detected = detectTranslatorLanguage(tr, ctx);
+    if (detected !== targetLang) return -1;
+    const name = (tr.name || '').trim();
+    const isCam = Boolean(tr.camrip || CAMRIP_NAME_RE.test(name));
+    const isSubsOnly = isSubtitlesOnlyTrack(name);
+    if (isSubsOnly && !allowSubtitlesOnly) return -1;
+
+    let score = 1000;
+    if (isCam) score -= 500;
+    if (isSubsOnly) score -= 350;
+
+    // For English, prefer explicit "English / Английский" over implicit "Оригинал"
+    if (targetLang === 'en') {
+      if (tr.lang === 'en' || EN_EXPLICIT_VOICEOVER_RE.test(name)) score += 120;
+    } else if (targetLang === 'uk') {
+      if (tr.lang === 'uk' || UK_VOICEOVER_RE.test(name)) score += 80;
+      if (/дубляж|дублювання/i.test(name)) score += 40;
+    } else {
+      if (tr.lang === 'ru' || RU_EXPLICIT_VOICEOVER_RE.test(name)) score += 60;
+      if (/дубляж|дублирован/i.test(name)) score += 30;
+    }
+
+    // Preserve the mirror's active/default voiceover when it already cleanly matches the target language
+    if (typeof options.currentTranslatorId === 'number' && tr.id === options.currentTranslatorId && !isCam && !isSubsOnly) {
+      score += 200;
+    }
+
+    // Stable tie-break: keep earlier list order
+    return score - index * 0.01;
+  };
+
+  const pickBest = (targetLang: 'ru' | 'uk' | 'en', allowSubtitlesOnly: boolean): TranslatorLike | null => {
+    let best: TranslatorLike | null = null;
+    let bestScore = -1;
+    for (let i = 0; i < translators.length; i++) {
+      const s = scoreForLang(translators[i], targetLang, i, allowSubtitlesOnly);
+      if (s > bestScore) {
+        bestScore = s;
+        best = translators[i];
+      }
+    }
+    return best;
+  };
+
+  // 1. Prefer a real voiceover (audio dub) matching the user's interface language
+  const primary = pickBest(uiLanguage, false);
+  if (primary) return primary.id;
+
+  // 2. Fallback to a real Russian voiceover when interface language voiceover is unavailable
+  if (uiLanguage !== 'ru') {
+    const ruFallback = pickBest('ru', false);
+    if (ruFallback) return ruFallback.id;
+  }
+
+  // 3. If no real dub exists in either language, allow subtitles-only tracks (UI language first, then Russian)
+  const subsPrimary = pickBest(uiLanguage, true);
+  if (subsPrimary) return subsPrimary.id;
+  if (uiLanguage !== 'ru') {
+    const subsRu = pickBest('ru', true);
+    if (subsRu) return subsRu.id;
+  }
+
+  // 4. Last resort: valid site default or first available translator
+  if (
+    typeof options.currentTranslatorId === 'number' &&
+    translators.some((t) => t.id === options.currentTranslatorId)
+  ) {
+    return options.currentTranslatorId;
+  }
+  return translators[0].id;
+}

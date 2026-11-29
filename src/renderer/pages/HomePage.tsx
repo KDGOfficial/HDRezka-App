@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { AlertCircle, RefreshCw, ShieldCheck, Clock, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { HeroBanner } from '../components/HeroBanner';
 import { MediaSlider } from '../components/MediaSlider';
@@ -30,6 +30,7 @@ export const HomePage: React.FC = () => {
   const [recommendations, setRecommendations] = useState<MediaItem[]>([]);
   const [expected, setExpected] = useState<MediaItem[]>([]);
   const [tasteBoostItems, setTasteBoostItems] = useState<MediaItem[]>([]);
+  const homeReqSeqRef = useRef(0);
 
   useEffect(() => {
     loadWatchHistory();
@@ -80,9 +81,11 @@ export const HomePage: React.FC = () => {
       useMediaStore.getState().setHomeInitialLoaded();
       return;
     }
+    const reqSeq = ++homeReqSeqRef.current;
     setLoading(true);
     try {
       const data = await window.api.getHomeSections();
+      if (reqSeq !== homeReqSeqRef.current) return;
       setHero(data.hero);
       setPopular(data.popular || []);
       setNewReleases(data.newReleases || []);
@@ -99,10 +102,12 @@ export const HomePage: React.FC = () => {
         if (warmup.length > 0) window.api.prefetchDetails(warmup);
       }
     } catch (err) {
-      console.error('Failed to load home sections:', err);
+      if (reqSeq === homeReqSeqRef.current) console.error('Failed to load home sections:', err);
     } finally {
-      setLoading(false);
-      useMediaStore.getState().setHomeInitialLoaded();
+      if (reqSeq === homeReqSeqRef.current) {
+        setLoading(false);
+        useMediaStore.getState().setHomeInitialLoaded();
+      }
     }
   };
 

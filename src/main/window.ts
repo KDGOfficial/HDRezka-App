@@ -6,6 +6,141 @@ import { getDefaultWindowBounds } from '../shared/utils';
 
 let mainWindow: BrowserWindow | null = null;
 
+const WM_NCMOUSEMOVE = 0x00a0;
+const WM_NCLBUTTONDOWN = 0x00a1;
+const WM_NCLBUTTONUP = 0x00a2;
+const WM_EXITSIZEMOVE = 0x0232;
+const HTCAPTION = 2;
+
+/**
+ * Hooks Windows non-client messages on frameless BrowserWindow so PiP windows using native
+ * `-webkit-app-region: drag` (zero-lag OS/DWM move) still receive OSD hover, leave, and single-click events.
+ */
+export function attachPipNativeHooks(win: BrowserWindow): () => void {
+  if (typeof win.hookWindowMessage !== 'function') return () => {};
+
+  let lastNcX = Number.NaN;
+  let lastNcY = Number.NaN;
+  let lastHoverSentAt = 0;
+  let leaveTimer: ReturnType<typeof setInterval> | null = null;
+  let ncPress: { startBounds: { x: number; y: number }; startCursor: { x: number; y: number }; downAt: number; moved: boolean } | null = null;
+
+  const stopLeaveWatch = () => {
+    if (leaveTimer !== null) {
+      clearInterval(leaveTimer);
+      leaveTimer = null;
+    }
+  };
+
+  const emitActivity = (kind: 'hover' | 'leave' | 'click') => {
+    if (!win.isDestroyed?.()) {
+      win.webContents?.send?.(IPC_CHANNELS.WINDOW_PIP_ACTIVITY, kind);
+    }
+  };
+
+  const readHitTest = (wParam: Buffer): number =>
+    wParam && wParam.length >= 4 ? wParam.readUInt32LE(0) : 0;
+
+  const onMove = () => {
+    if (ncPress) ncPress.moved = true;
+  };
+  if (typeof (win as any).on === 'function') {
+    (win as any).on('move', onMove);
+  }
+
+  const startLeaveWatch = () => {
+    if (leaveTimer !== null) return;
+    leaveTimer = setInterval(() => {
+      if (win.isDestroyed?.() || !win.isAlwaysOnTop?.()) {
+        stopLeaveWatch();
+        return;
+      }
+      // Do not emit spurious 'leave' mid-drag when cursor temporarily outruns window bounds
+      if (ncPress) return;
+      try {
+        const pt = screen?.getCursorScreenPoint?.();
+        const b = win.getBounds?.();
+        if (!pt || !b) return;
+        const inside = pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height;
+        if (!inside) {
+          stopLeaveWatch();
+          lastNcX = Number.NaN;
+          lastNcY = Number.NaN;
+          emitActivity('leave');
+        }
+      } catch {
+        stopLeaveWatch();
+      }
+    }, 200);
+  };
+
+  win.hookWindowMessage(WM_NCMOUSEMOVE, (wParam, lParam) => {
+    if (!win.isAlwaysOnTop?.() || readHitTest(wParam) !== HTCAPTION) return;
+    const x = lParam && lParam.length >= 4 ? lParam.readInt16LE(0) : Number.NaN;
+    const y = lParam && lParam.length >= 4 ? lParam.readInt16LE(2) : Number.NaN;
+    if (x === lastNcX && y === lastNcY) return;
+    lastNcX = x;
+    lastNcY = y;
+    const now = Date.now();
+    if (now - lastHoverSentAt >= 100) {
+      lastHoverSentAt = now;
+      emitActivity('hover');
+    }
+    startLeaveWatch();
+  });
+
+  win.hookWindowMessage(WM_NCLBUTTONDOWN, (wParam) => {
+    if (!win.isAlwaysOnTop?.() || readHitTest(wParam) !== HTCAPTION) {
+      ncPress = null;
+      return;
+    }
+    try {
+      const b = win.getBounds?.();
+      const pt = screen?.getCursorScreenPoint?.();
+      if (b && pt) {
+        ncPress = { startBounds: { x: b.x, y: b.y }, startCursor: { x: pt.x, y: pt.y }, downAt: Date.now(), moved: false };
+      }
+    } catch {
+      ncPress = null;
+    }
+  });
+
+  const finalizeNcPress = () => {
+    const press = ncPress;
+    ncPress = null;
+    if (!press || !win.isAlwaysOnTop?.() || win.isDestroyed?.()) return;
+    if (press.moved) return;
+    try {
+      const b = win.getBounds?.();
+      const pt = screen?.getCursorScreenPoint?.();
+      if (!b || !pt) return;
+      const winMoved = Math.abs(b.x - press.startBounds.x) > 2 || Math.abs(b.y - press.startBounds.y) > 2;
+      const cursorMoved = Math.hypot(pt.x - press.startCursor.x, pt.y - press.startCursor.y) > 6;
+      const topBarGuard = Math.min(56, Math.round(b.height * 0.26));
+      const inVideoArea = press.startCursor.y - press.startBounds.y > topBarGuard;
+      const isQuickClick = Date.now() - press.downAt < 500;
+      if (!winMoved && !cursorMoved && inVideoArea && isQuickClick) {
+        emitActivity('click');
+      }
+    } catch {}
+  };
+
+  win.hookWindowMessage(WM_EXITSIZEMOVE, finalizeNcPress);
+  win.hookWindowMessage(WM_NCLBUTTONUP, finalizeNcPress);
+
+  const cleanup = () => {
+    stopLeaveWatch();
+    ncPress = null;
+    if (typeof (win as any).removeListener === 'function') {
+      (win as any).removeListener('move', onMove);
+    }
+  };
+  if (typeof (win as any).once === 'function') {
+    (win as any).once('closed', cleanup);
+  }
+  return cleanup;
+}
+
 export function restoreDefaultWindowBounds(win: BrowserWindow): { x: number; y: number; width: number; height: number } | null {
   if (!win || win.isDestroyed() || win.isMaximized()) return null;
   if (win.isFullScreen()) {
@@ -223,6 +358,10 @@ export function createMainWindow(): BrowserWindow {
       mainWindow?.webContents.send(IPC_CHANNELS.APP_NAVIGATE, 'forward');
     }
   });
+
+  if (process.platform === 'win32') {
+    attachPipNativeHooks(mainWindow);
+  }
 
   mainWindow.on('closed', () => {
     mainWindow = null;

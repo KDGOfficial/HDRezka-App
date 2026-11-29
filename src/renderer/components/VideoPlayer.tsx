@@ -202,6 +202,7 @@ export const VideoPlayer: React.FC = () => {
   const lastVolumeRef = useRef(volume > 0 ? volume : 0.8);
   const isResizingRef = useRef(false);
   const resizeStartRef = useRef({ x: 0, y: 0, w: 0, h: 0 });
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
   const isDraggingWindowRef = useRef(false);
   const didDragWindowRef = useRef(false);
   const userSeekedRef = useRef(false);
@@ -272,11 +273,17 @@ export const VideoPlayer: React.FC = () => {
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const bufferedPercent = duration > 0 ? Math.min(100, (buffered / duration) * 100) : 0;
 
-  // Sync window pin state on mount or open
+  // Sync window pin state on mount or open, and keep fullscreen state accurate on OS/Escape exits
   useEffect(() => {
     if (isOpen && window.api?.isAlwaysOnTop) {
       window.api.isAlwaysOnTop().then(setIsPinned);
     }
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      resizeCleanupRef.current?.();
+    };
   }, [isOpen]);
 
   const showToast = (msg: string) => {
@@ -351,28 +358,68 @@ export const VideoPlayer: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
     if (!window.api?.getBounds || !window.api?.setBounds) return;
+    resizeCleanupRef.current?.();
+    const startX = e.screenX;
+    const startY = e.screenY;
+    let aborted = false;
+    const abortEarly = () => {
+      aborted = true;
+    };
+    window.addEventListener('mouseup', abortEarly, { once: true });
+    window.addEventListener('blur', abortEarly, { once: true });
     const cur = await window.api.getBounds();
-    if (!cur) return;
+    window.removeEventListener('mouseup', abortEarly);
+    window.removeEventListener('blur', abortEarly);
+    if (!cur || aborted) return;
     isResizingRef.current = true;
-    resizeStartRef.current = { x: e.screenX, y: e.screenY, w: cur.width, h: cur.height };
+    resizeStartRef.current = { x: startX, y: startY, w: cur.width, h: cur.height };
+    let rafId: number | null = null;
+    let pendingSize: { width: number; height: number } | null = null;
+
+    const flushResize = () => {
+      rafId = null;
+      if (!isResizingRef.current || !pendingSize) return;
+      const next = pendingSize;
+      pendingSize = null;
+      window.api?.setBounds(next);
+    };
+
+    const cleanup = () => {
+      isResizingRef.current = false;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      pendingSize = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', cleanup);
+      window.removeEventListener('blur', cleanup);
+      if (resizeCleanupRef.current === cleanup) {
+        resizeCleanupRef.current = null;
+      }
+    };
 
     const onMove = (moveEvt: MouseEvent) => {
       if (!isResizingRef.current) return;
+      if (moveEvt.buttons === 0) {
+        cleanup();
+        return;
+      }
       const dx = moveEvt.screenX - resizeStartRef.current.x;
       const dy = moveEvt.screenY - resizeStartRef.current.y;
-      const targetW = Math.max(320, Math.round(resizeStartRef.current.w + dx));
-      const targetH = Math.max(180, Math.round(resizeStartRef.current.h + dy));
-      window.api?.setBounds({ width: targetW, height: targetH });
+      pendingSize = {
+        width: Math.max(320, Math.round(resizeStartRef.current.w + dx)),
+        height: Math.max(180, Math.round(resizeStartRef.current.h + dy)),
+      };
+      if (rafId === null) {
+        rafId = requestAnimationFrame(flushResize);
+      }
     };
 
-    const onUp = () => {
-      isResizingRef.current = false;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-
+    resizeCleanupRef.current = cleanup;
     window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('mouseup', cleanup);
+    window.addEventListener('blur', cleanup);
   };
 
   const handleVideoPointerDown = (e: React.PointerEvent<HTMLVideoElement>) => {
@@ -386,8 +433,7 @@ export const VideoPlayer: React.FC = () => {
     didDragWindowRef.current = false;
     let moved = false;
     let ended = false;
-    let lastSentAt = 0;
-    let trailingTimer: ReturnType<typeof setTimeout> | null = null;
+    let rafId: number | null = null;
     let pendingPos: { x: number; y: number } | null = null;
 
     const sendPos = (pos: { x: number; y: number }) => {
@@ -399,29 +445,16 @@ export const VideoPlayer: React.FC = () => {
     };
 
     const scheduleMove = (pos: { x: number; y: number }) => {
-      const now = performance.now();
-      const elapsed = now - lastSentAt;
-      if (elapsed >= 4) {
-        if (trailingTimer !== null) {
-          clearTimeout(trailingTimer);
-          trailingTimer = null;
-        }
-        pendingPos = null;
-        lastSentAt = now;
-        sendPos(pos);
-      } else {
-        pendingPos = pos;
-        if (trailingTimer === null) {
-          trailingTimer = setTimeout(() => {
-            trailingTimer = null;
-            if (!ended && pendingPos) {
-              const p = pendingPos;
-              pendingPos = null;
-              lastSentAt = performance.now();
-              sendPos(p);
-            }
-          }, 4 - elapsed);
-        }
+      pendingPos = pos;
+      if (rafId === null) {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          if (!ended && pendingPos) {
+            const p = pendingPos;
+            pendingPos = null;
+            sendPos(p);
+          }
+        });
       }
     };
 
@@ -445,9 +478,9 @@ export const VideoPlayer: React.FC = () => {
     const onUp = () => {
       if (ended) return;
       ended = true;
-      if (trailingTimer !== null) {
-        clearTimeout(trailingTimer);
-        trailingTimer = null;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
       }
       if (pendingPos) {
         sendPos(pendingPos);
@@ -721,6 +754,32 @@ export const VideoPlayer: React.FC = () => {
     window.addEventListener('blur', handleWindowBlur);
     return () => window.removeEventListener('blur', handleWindowBlur);
   }, [isOpen, activeMenu, showScaleMenu]);
+
+  // Receive native Windows HTCAPTION hover/leave/click signals when PiP uses zero-lag OS drag-region
+  useEffect(() => {
+    if (!isOpen || !isPinned || isFullscreen || currentEmbedUrl || !window.api?.onPipActivity) return;
+    return window.api.onPipActivity((evt) => {
+      if (evt === 'hover') {
+        if (!isUiLocked) resetHideTimer();
+      } else if (evt === 'leave') {
+        lastPointerPosRef.current = null;
+        if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+        if (activeMenu === 'none' && !showScaleMenu) {
+          setShowControls(false);
+        }
+      } else if (evt === 'click') {
+        if (!error && videoRef.current) {
+          if (videoRef.current.paused) {
+            videoRef.current.play().catch(() => setIsPlaying(false));
+            setIsPlaying(true);
+          } else {
+            videoRef.current.pause();
+            setIsPlaying(false);
+          }
+        }
+      }
+    });
+  }, [isOpen, isPinned, isFullscreen, currentEmbedUrl, isUiLocked, activeMenu, showScaleMenu, isPlaying, error]);
 
   useEffect(() => {
     if (isOpen) {
@@ -1208,7 +1267,7 @@ export const VideoPlayer: React.FC = () => {
   const togglePlay = () => {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
-      videoRef.current.play();
+      videoRef.current.play().catch(() => setIsPlaying(false));
       setIsPlaying(true);
     } else {
       videoRef.current.pause();
@@ -1348,6 +1407,8 @@ export const VideoPlayer: React.FC = () => {
     }
   };
 
+  const useNativePipDrag = isPinned && !isFullscreen && !currentEmbedUrl && !error;
+
   return (
     <div
       ref={containerRef}
@@ -1355,6 +1416,8 @@ export const VideoPlayer: React.FC = () => {
       onMouseMove={handlePlayerMouseMove}
       onMouseLeave={handlePlayerMouseLeave}
       className={`cinema-player-surface cinema-player-stage fixed inset-0 z-50 bg-black flex items-center justify-center select-none overflow-hidden ${
+        useNativePipDrag ? 'drag-region ' : ''
+      }${
         isUiLocked ? 'cursor-none' : ''
       }`}
     >
@@ -1367,7 +1430,7 @@ export const VideoPlayer: React.FC = () => {
 
       {/* Auto-Resumed Status / Quick Jump Pill */}
       {resumeOfferTime && !isLoading && !error && (
-        <div className="player-resume-pill absolute bottom-28 left-6 z-40 flex items-center gap-2 px-4 py-2 rounded-full cinema-glass border border-brand-orange/40 shadow-elevated max-w-[calc(100%-3rem)] animate-fadeIn">
+        <div className="player-resume-pill no-drag absolute bottom-28 left-6 z-40 flex items-center gap-2 px-4 py-2 rounded-full cinema-glass border border-brand-orange/40 shadow-elevated max-w-[calc(100%-3rem)] animate-fadeIn">
           {currentTime < 5 ? (
             <button
               type="button"
@@ -1441,7 +1504,7 @@ export const VideoPlayer: React.FC = () => {
               </button>
               <div className="min-w-0">
                 <h2 className="font-display text-sm font-black text-white leading-tight truncate">
-                  {mediaDetails?.title}
+                  {playerDisplayTitle || mediaDetails?.title}
                 </h2>
                 <div className="flex items-center gap-2 text-[11px] text-zinc-400 truncate">
                   {seasonId !== undefined && episodeId !== undefined && (
@@ -1513,7 +1576,7 @@ export const VideoPlayer: React.FC = () => {
       /* Video Element */
       <video
         ref={videoRef}
-        className={`${isPinned ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} transition-all duration-200 ${
+        className={`${isPinned ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${useNativePipDrag ? 'drag-region ' : ''}${
           videoFit === 'cover'
             ? 'w-full h-full object-cover'
             : videoFit === 'fill'
@@ -1548,7 +1611,8 @@ export const VideoPlayer: React.FC = () => {
           }
         }}
         onDurationChange={() => {
-          if (videoRef.current) setDuration(videoRef.current.duration);
+          const d = videoRef.current?.duration;
+          setDuration(typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 0);
         }}
         onWaiting={() => setIsBuffering(true)}
         onCanPlay={() => setIsBuffering(false)}
@@ -1632,7 +1696,7 @@ export const VideoPlayer: React.FC = () => {
 
       {/* Error State */}
       {error && (
-        <div className="absolute inset-0 flex flex-col items-center bg-[#070507]/96 p-4 sm:p-6 z-40 overflow-y-auto">
+        <div className="no-drag absolute inset-0 flex flex-col items-center bg-[#070507]/96 p-4 sm:p-6 z-40 overflow-y-auto">
           <div className="my-auto w-full flex flex-col items-center">
           <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-3xl bg-brand-crimson/15 border border-brand-ember/40 flex items-center justify-center text-brand-orange mb-3 sm:mb-4 shadow-glow-sm flex-shrink-0">
             <AlertCircle className="w-8 h-8 sm:w-9 sm:h-9" />
@@ -1909,14 +1973,14 @@ export const VideoPlayer: React.FC = () => {
             type="button"
             onClick={togglePlay}
             aria-label={t.player.play}
-            className="player-center-play self-center pointer-events-auto play-squircle text-white flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform"
+            className="player-center-play no-drag self-center pointer-events-auto play-squircle text-white flex items-center justify-center cursor-pointer hover:scale-110 active:scale-95 transition-transform"
           >
             <Play className="fill-white ml-1" aria-hidden="true" />
           </button>
         )}
 
         {/* Bottom Cinema Controls Dock */}
-        <div className="player-bottom-dock pointer-events-auto bg-gradient-to-t from-[#070507]/95 via-[#070507]/65 to-transparent px-6 pb-5 pt-10 -m-6 mt-0 flex flex-col gap-3">
+        <div className="player-bottom-dock no-drag pointer-events-auto bg-gradient-to-t from-[#070507]/95 via-[#070507]/65 to-transparent px-6 pb-5 pt-10 -m-6 mt-0 flex flex-col gap-3">
           {/* Ember Gradient Seekbar */}
           <div className="relative group w-full flex items-center py-1">
             <div className="relative w-full h-1.5 group-hover:h-2 bg-white/20 rounded-full overflow-hidden cursor-pointer transition-[height]">
@@ -2141,7 +2205,7 @@ export const VideoPlayer: React.FC = () => {
 
         {/* Quality Menu Popup */}
         {activeMenu === 'quality' && streamData?.streams && (
-          <div className="player-popup absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[155px] space-y-1">
+          <div className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[155px] space-y-1">
             <div className="text-[10px] uppercase font-extrabold tracking-wider text-zinc-400 px-2.5 py-1">
               {t.player.quality}
             </div>
@@ -2165,7 +2229,7 @@ export const VideoPlayer: React.FC = () => {
 
         {/* Speed Menu Popup */}
         {activeMenu === 'speed' && (
-          <div className="player-popup absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[140px] space-y-1">
+          <div className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[140px] space-y-1">
             <div className="text-[10px] uppercase font-extrabold tracking-wider text-zinc-400 px-2.5 py-1">
               {t.player.speed}
             </div>
@@ -2192,7 +2256,7 @@ export const VideoPlayer: React.FC = () => {
 
         {/* Subtitles Menu Popup (universal RU/UK/EN on any voiceover + extra embedded tracks) */}
         {activeMenu === 'subtitles' && (
-          <div className="player-popup absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto w-[250px] max-h-[calc(100%-8rem)] overflow-y-auto overscroll-contain space-y-1">
+          <div className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto w-[250px] max-h-[calc(100%-8rem)] overflow-y-auto overscroll-contain space-y-1">
             <div className="text-[10px] uppercase font-extrabold tracking-wider text-zinc-400 px-2.5 py-1 flex items-center justify-between gap-2">
               <span>{t.player.subtitles}</span>
               {isLoadingSubtitle && (
@@ -2333,7 +2397,7 @@ export const VideoPlayer: React.FC = () => {
             : mediaDetails.translators;
           return (
             <div
-              className="player-popup absolute bottom-24 right-6 cinema-glass rounded-2xl p-3 shadow-elevated pointer-events-auto w-[min(340px,calc(100%-1.5rem))] space-y-2"
+              className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-3 shadow-elevated pointer-events-auto w-[min(340px,calc(100%-1.5rem))] space-y-2"
               onKeyDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between text-[10px] uppercase font-extrabold tracking-wider text-zinc-400 px-1">
@@ -2416,7 +2480,7 @@ export const VideoPlayer: React.FC = () => {
 
           return (
             <div
-              className="player-popup absolute bottom-24 right-6 cinema-glass rounded-2xl p-3.5 shadow-elevated pointer-events-auto w-[min(420px,calc(100%-1.5rem))] space-y-2.5"
+              className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-3.5 shadow-elevated pointer-events-auto w-[min(420px,calc(100%-1.5rem))] space-y-2.5"
               onKeyDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-2">

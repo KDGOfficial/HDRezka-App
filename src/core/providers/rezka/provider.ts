@@ -667,7 +667,7 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.4.4';
+  public version = '0.5.0';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -5756,6 +5756,30 @@ export class RezkaProvider implements IProvider {
         trName = RezkaProvider.POPULAR_TRANSLATORS[trId] || `Перевод #${trId}`;
       }
       if (trId > 0 && !translators.some((t) => t.id === trId)) {
+        const flagImg = $(el).find('img').first();
+        const flagText = `${flagImg.attr('alt') || ''} ${flagImg.attr('title') || ''}`.trim();
+        const flagSrc = (flagImg.attr('src') || '').trim();
+        // Check alt/title before filename; in flag icon packs uk.png is United Kingdom while ua.png is Ukraine
+        const detectedFlagLang: Translator['lang'] =
+          flagText || flagSrc
+            ? /укра|ukrain|(?<![a-zа-яёіїєґ])(?:укр|ua)(?![a-zа-яёіїєґ])/i.test(flagText)
+              ? 'uk'
+              : /англ|english|(?<![a-zа-яёіїєґ])(?:eng|en)(?![a-zа-яёіїєґ])/i.test(flagText)
+                ? 'en'
+                : /русс|російськ|российск|russian|(?<![a-zа-яёіїєґ])(?:rus|ru)(?![a-zа-яёіїєґ])/i.test(flagText)
+                  ? 'ru'
+                  : /польск|polish|немецк|німецьк|german|француз|french|испанск|іспанськ|spanish|итальян|італійськ|italian|турецк|турецьк|turkish|японск|японськ|japanese|корейск|корейськ|korean|китайск|китайськ|chinese|казахск|kazakh|белорус|білорус|belarus|узбек|uzbek/i.test(flagText)
+                    ? 'other'
+                    : /(?:\/|^|_|-)(?:ua|ukr)\.[a-z]+(?:$|\?)/i.test(flagSrc)
+                      ? 'uk'
+                      : /(?:\/|^|_|-)(?:en|eng|gb|us|uk)\.[a-z]+(?:$|\?)/i.test(flagSrc)
+                        ? 'en'
+                        : /(?:\/|^|_|-)(?:ru|rus)\.[a-z]+(?:$|\?)/i.test(flagSrc)
+                          ? 'ru'
+                          : /(?:\/|^|_|-)(?:pl|de|fr|es|it|tr|jp|ja|kr|ko|cn|zh|kz|kk|by|uz)\.[a-z]+(?:$|\?)/i.test(flagSrc)
+                            ? 'other'
+                            : undefined
+            : undefined;
         translators.push({
           id: trId,
           name: trName,
@@ -5763,6 +5787,7 @@ export class RezkaProvider implements IProvider {
           camrip: $(el).attr('data-camrip') === '1',
           ads: $(el).attr('data-ads') === '1',
           director: $(el).attr('data-director') === '1',
+          ...(detectedFlagLang ? { lang: detectedFlagLang } : {}),
         });
         if ($(el).hasClass('active') || $(el).hasClass('current')) currentTranslatorId = trId;
       }

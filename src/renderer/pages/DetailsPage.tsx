@@ -22,7 +22,13 @@ import { MediaSlider } from '../components/MediaSlider';
 import { SeriesNavigationPanel } from '../components/SeriesNavigationPanel';
 import { useTranslation } from '../i18n';
 import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
-import { formatDuration, getResumableTime, inferAgeRating, getAgeRatingBadgeClass } from '../../shared/utils';
+import {
+  formatDuration,
+  getResumableTime,
+  inferAgeRating,
+  getAgeRatingBadgeClass,
+  selectPreferredTranslatorId,
+} from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
 export const DetailsPage: React.FC = () => {
@@ -38,13 +44,22 @@ export const DetailsPage: React.FC = () => {
   } = useMediaStore();
   const { openPlayer } = usePlayerStore();
   const { isFindingMirrors, isCheckingMirrors } = useSettingsStore();
+  const uiLanguage = useSettingsStore((s) => s.settings.language || 'ru');
   const isSearchingMirrors = isFindingMirrors || isCheckingMirrors;
   const { t } = useTranslation();
 
   const [details, setDetails] = useState<MediaDetails | null>(selectedMediaDetails);
   const [loading, setLoading] = useState<boolean>(!selectedMediaDetails);
   const [isFetchingDetails, setIsFetchingDetails] = useState<boolean>(false);
-  const [selectedTranslatorId, setSelectedTranslatorId] = useState<number>(selectedMediaDetails?.currentTranslatorId ?? 56);
+  const [selectedTranslatorId, setSelectedTranslatorId] = useState<number>(() =>
+    selectedMediaDetails?.translators?.length
+      ? selectPreferredTranslatorId(selectedMediaDetails.translators, uiLanguage, {
+          currentTranslatorId: selectedMediaDetails.currentTranslatorId,
+          type: selectedMediaDetails.type,
+          country: selectedMediaDetails.country,
+        })
+      : (selectedMediaDetails?.currentTranslatorId ?? 56)
+  );
   const [selectedSeasonId, setSelectedSeasonId] = useState<number>(1);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [loadingEpisodes, setLoadingEpisodes] = useState<boolean>(false);
@@ -56,6 +71,9 @@ export const DetailsPage: React.FC = () => {
   const [backdropFailed, setBackdropFailed] = useState<boolean>(false);
   const triedPostersRef = useRef<Set<string>>(new Set());
   const syncedResumeSeasonRef = useRef<string | null>(null);
+  const userPickedTranslatorRef = useRef<boolean>(false);
+  const detailsReqSeqRef = useRef<number>(0);
+  const episodesReqSeqRef = useRef<number>(0);
   const displayTitle = useLocalizedTitle(details?.title, details?.origTitle);
   const resolvedAgeRating = details ? inferAgeRating(details) : '';
 
@@ -88,23 +106,62 @@ export const DetailsPage: React.FC = () => {
 
   useEffect(() => {
     if (selectedMediaId) {
+      userPickedTranslatorRef.current = false;
       loadWatchHistory();
       if (selectedMediaDetails) {
         setDetails(selectedMediaDetails);
         setSeasons(selectedMediaDetails.seasons || []);
         if (selectedMediaDetails.translators && selectedMediaDetails.translators.length > 0) {
-          setSelectedTranslatorId(selectedMediaDetails.currentTranslatorId ?? selectedMediaDetails.translators[0].id);
+          const lang = useSettingsStore.getState().settings.language || 'ru';
+          setSelectedTranslatorId(
+            selectPreferredTranslatorId(selectedMediaDetails.translators, lang, {
+              currentTranslatorId: selectedMediaDetails.currentTranslatorId,
+              type: selectedMediaDetails.type,
+              country: selectedMediaDetails.country,
+            })
+          );
         }
       }
       loadMediaDetails(selectedMediaId);
     }
   }, [selectedMediaId]);
 
+  // Re-sync default voiceover (and series episodes) when the user changes UI language
+  useEffect(() => {
+    if (userPickedTranslatorRef.current || !details?.translators?.length) return;
+    const preferredId = selectPreferredTranslatorId(details.translators, uiLanguage, {
+      currentTranslatorId: details.currentTranslatorId,
+      type: details.type,
+      country: details.country,
+    });
+    if (preferredId !== selectedTranslatorId) {
+      setSelectedTranslatorId(preferredId);
+      if (
+        window.api &&
+        (details.type === 'series' || details.type === 'animation' || details.type === 'cartoons')
+      ) {
+        const epSeq = ++episodesReqSeqRef.current;
+        const detailsId = details.id;
+        window.api
+          .getSeriesEpisodes(detailsId, preferredId)
+          .then((newSeasons) => {
+            if (epSeq !== episodesReqSeqRef.current) return;
+            if (newSeasons && newSeasons.length > 0) {
+              setSeasons(newSeasons);
+              setSelectedSeasonId((prev) => (newSeasons.some((s: Season) => s.id === prev) ? prev : newSeasons[0].id));
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  }, [uiLanguage, details?.id]);
+
   const loadMediaDetails = async (idOrUrl: string) => {
     if (!window.api) return;
+    const reqSeq = ++detailsReqSeqRef.current;
     let settled = false;
     const spinnerTimer = setTimeout(() => {
-      if (!settled) setIsFetchingDetails(true);
+      if (!settled && reqSeq === detailsReqSeqRef.current) setIsFetchingDetails(true);
     }, 140);
     if (!details && !selectedMediaDetails) {
       setLoading(true);
@@ -113,6 +170,7 @@ export const DetailsPage: React.FC = () => {
       const data = await window.api.getDetails(idOrUrl, selectedMediaDetails || undefined);
       settled = true;
       clearTimeout(spinnerTimer);
+      if (reqSeq !== detailsReqSeqRef.current) return;
       const mergedData =
         data && !data.poster && selectedMediaDetails?.poster
           ? { ...data, poster: selectedMediaDetails.poster, backdrop: data.backdrop || selectedMediaDetails.poster }
@@ -121,8 +179,19 @@ export const DetailsPage: React.FC = () => {
       if (data && !data.antiBot) {
         useSettingsStore.getState().recordTasteSignal(data, 'view');
       }
+      let autoSelectedTrId: number | undefined;
       if (data.translators && data.translators.length > 0) {
-        setSelectedTranslatorId(data.currentTranslatorId ?? data.translators[0].id);
+        const keepManualPick =
+          userPickedTranslatorRef.current && data.translators.some((tr: any) => tr.id === selectedTranslatorId);
+        if (!keepManualPick) {
+          const lang = useSettingsStore.getState().settings.language || 'ru';
+          autoSelectedTrId = selectPreferredTranslatorId(data.translators, lang, {
+            currentTranslatorId: data.currentTranslatorId,
+            type: data.type,
+            country: data.country,
+          });
+          setSelectedTranslatorId(autoSelectedTrId);
+        }
       }
       if (data.seasons && data.seasons.length > 0) {
         setSeasons(data.seasons);
@@ -138,30 +207,55 @@ export const DetailsPage: React.FC = () => {
       } else {
         setSeasons([]);
       }
+      // If UI-language voiceover differs from the mirror's default translator on a series, refresh episodes for it
+      if (
+        typeof autoSelectedTrId === 'number' &&
+        autoSelectedTrId !== data.currentTranslatorId &&
+        (data.type === 'series' || data.type === 'animation' || data.type === 'cartoons')
+      ) {
+        const epSeq = ++episodesReqSeqRef.current;
+        window.api
+          .getSeriesEpisodes(data.id, autoSelectedTrId)
+          .then((newSeasons) => {
+            if (reqSeq !== detailsReqSeqRef.current || epSeq !== episodesReqSeqRef.current) return;
+            if (newSeasons && newSeasons.length > 0) {
+              setSeasons(newSeasons);
+              setSelectedSeasonId((prev) => (newSeasons.some((s: Season) => s.id === prev) ? prev : newSeasons[0].id));
+            }
+          })
+          .catch(() => {});
+      }
     } catch (err) {
-      console.error('Failed to load details:', err);
+      if (reqSeq === detailsReqSeqRef.current) {
+        console.error('Failed to load details:', err);
+      }
     } finally {
       settled = true;
       clearTimeout(spinnerTimer);
-      setLoading(false);
-      setIsFetchingDetails(false);
+      if (reqSeq === detailsReqSeqRef.current) {
+        setLoading(false);
+        setIsFetchingDetails(false);
+      }
     }
   };
 
   const handleTranslatorChange = async (trId: number) => {
+    userPickedTranslatorRef.current = true;
     setSelectedTranslatorId(trId);
     if ((details?.type === 'series' || details?.type === 'animation' || details?.type === 'cartoons') && window.api) {
+      const epSeq = ++episodesReqSeqRef.current;
       setLoadingEpisodes(true);
       try {
         const newSeasons = await window.api.getSeriesEpisodes(details.id, trId);
+        if (epSeq !== episodesReqSeqRef.current) return;
         if (newSeasons && newSeasons.length > 0) {
           setSeasons(newSeasons);
           setSelectedSeasonId((prev) => (newSeasons.some((s: Season) => s.id === prev) ? prev : newSeasons[0].id));
         }
       } catch (err) {
-        console.error(err);
+        if (epSeq === episodesReqSeqRef.current) console.error(err);
       } finally {
-        setLoadingEpisodes(false);
+        if (epSeq === episodesReqSeqRef.current) setLoadingEpisodes(false);
       }
     }
   };
@@ -173,10 +267,16 @@ export const DetailsPage: React.FC = () => {
       details.type === 'animation' ||
       details.type === 'cartoons' ||
       (seasons && seasons.length > 0);
-    const effectiveTranslatorId =
-      typeof selectedTranslatorId === 'number'
-        ? selectedTranslatorId
-        : details.translators?.[0]?.id ?? details.currentTranslatorId ?? 0;
+    const hasSelectedInList =
+      typeof selectedTranslatorId === 'number' &&
+      (!details.translators?.length || details.translators.some((tr) => tr.id === selectedTranslatorId));
+    const effectiveTranslatorId = hasSelectedInList
+      ? selectedTranslatorId
+      : selectPreferredTranslatorId(details.translators, uiLanguage, {
+          currentTranslatorId: details.currentTranslatorId,
+          type: details.type,
+          country: details.country,
+        });
 
     const isExplicitEpisode = seasonId !== undefined || episodeId !== undefined;
     const fallbackSeason = seasons.find((s) => s.id === selectedSeasonId) || seasons[0];
@@ -195,7 +295,7 @@ export const DetailsPage: React.FC = () => {
         : undefined;
 
     openPlayer({
-      details,
+      details: seasons.length > 0 ? { ...details, seasons } : details,
       translatorId: effectiveTranslatorId,
       seasonId: targetSeason,
       episodeId: targetEpisode,
@@ -205,7 +305,12 @@ export const DetailsPage: React.FC = () => {
 
   const handleCopyLink = () => {
     if (!details) return;
-    const url = details.id.startsWith('http') ? details.id : `https://hdrezka-home.tv/${details.id}.html`;
+    const url =
+      details.url && details.url.startsWith('http')
+        ? details.url
+        : details.id.startsWith('http')
+          ? details.id
+          : `https://rezka.ac/${details.id}.html`;
     navigator.clipboard.writeText(url);
     setIsCopied(true);
     setTimeout(() => setIsCopied(false), 2000);
@@ -444,7 +549,7 @@ export const DetailsPage: React.FC = () => {
                     type: details.type,
                     year: details.year,
                     rating: details.ratingRezka || details.ratingImdb,
-                    url: details.id,
+                    url: details.url || details.id,
                   })
                 }
                 aria-pressed={isFav}
@@ -468,7 +573,7 @@ export const DetailsPage: React.FC = () => {
                     type: details.type,
                     year: details.year,
                     rating: details.ratingRezka || details.ratingImdb,
-                    url: details.id,
+                    url: details.url || details.id,
                   })
                 }
                 aria-label={t.details.addToCollection}

@@ -34,6 +34,7 @@ export const Header: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const suggestionSeqRef = useRef(0);
 
   useEffect(() => {
     window.api?.getSearchHistory?.(20).then((hist) => {
@@ -98,6 +99,7 @@ export const Header: React.FC = () => {
 
   const fetchSuggestions = useRef(
     debounce(async (query: string, corpus: string[]) => {
+      const seq = ++suggestionSeqRef.current;
       if (!query.trim() || !window.api) {
         setSuggestions([]);
         setUsedT9Query(null);
@@ -105,21 +107,25 @@ export const Header: React.FC = () => {
       }
       try {
         let results = await window.api.searchFast(query);
+        if (seq !== suggestionSeqRef.current) return;
         let appliedT9: string | null = null;
         if ((!results || results.length === 0)) {
           const hint = getT9Correction(query, corpus);
           if (hint && hint.suggestion.toLowerCase() !== query.trim().toLowerCase()) {
             const altResults = await window.api.searchFast(hint.suggestion);
+            if (seq !== suggestionSeqRef.current) return;
             if (altResults && altResults.length > 0) {
               results = altResults;
               appliedT9 = hint.suggestion;
             }
           }
         }
+        if (seq !== suggestionSeqRef.current) return;
         setSuggestions(results || []);
         setUsedT9Query(appliedT9);
         setIsOpen(true);
       } catch {
+        if (seq !== suggestionSeqRef.current) return;
         setSuggestions([]);
         setUsedT9Query(null);
         setIsOpen(true);
@@ -133,6 +139,7 @@ export const Header: React.FC = () => {
     if (val.trim()) {
       fetchSuggestions(val, t9Corpus);
     } else {
+      suggestionSeqRef.current += 1;
       setSuggestions([]);
       setUsedT9Query(null);
       setIsOpen(false);
@@ -151,6 +158,7 @@ export const Header: React.FC = () => {
       e.preventDefault();
       applyT9Suggestion(t9Hint.suggestion);
     } else if (e.key === 'Enter' && localQuery.trim()) {
+      suggestionSeqRef.current += 1;
       setIsOpen(false);
       const effectiveQuery =
         usedT9Query || (t9Hint?.reason === 'layout' ? t9Hint.suggestion : localQuery.trim());
@@ -158,6 +166,7 @@ export const Header: React.FC = () => {
       setSearchQuery(effectiveQuery);
       setPage('search');
     } else if (e.key === 'Escape') {
+      suggestionSeqRef.current += 1;
       setIsOpen(false);
       inputRef.current?.blur();
     }
@@ -165,7 +174,7 @@ export const Header: React.FC = () => {
 
   const handleSelectSuggestion = (item: any) => {
     setIsOpen(false);
-    openDetails(item.url, item);
+    openDetails(item.url || item.id, item);
   };
 
   return (

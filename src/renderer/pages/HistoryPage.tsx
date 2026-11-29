@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { History, Play, Trash2, Clock } from 'lucide-react';
 import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
-import { formatRelativeTime, formatDuration, getResumableTime } from '../../shared/utils';
+import { useSettingsStore } from '../stores/useSettingsStore';
+import { formatRelativeTime, formatDuration, getResumableTime, selectPreferredTranslatorId } from '../../shared/utils';
 import { useTranslation } from '../i18n';
 import appLogo from '../assets/logo.png';
 
@@ -11,6 +12,7 @@ export const HistoryPage: React.FC = () => {
   const { openPlayer } = usePlayerStore();
   const { t } = useTranslation();
   const [failedPosters, setFailedPosters] = useState<Record<string, boolean>>({});
+  const resumeSeqRef = useRef(0);
 
   useEffect(() => {
     loadWatchHistory();
@@ -38,12 +40,20 @@ export const HistoryPage: React.FC = () => {
     duration?: number
   ) => {
     if (!window.api) return;
+    const reqSeq = ++resumeSeqRef.current;
     try {
       const details = await window.api.getDetails(idOrUrl);
+      if (reqSeq !== resumeSeqRef.current || !details) return;
       const startTime = getResumableTime(currentTime, duration);
+      const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
+      const preferredTranslatorId = selectPreferredTranslatorId(details.translators, uiLanguage, {
+        currentTranslatorId: details.currentTranslatorId,
+        type: details.type,
+        country: details.country,
+      });
       openPlayer({
         details,
-        translatorId: details.currentTranslatorId ?? details.translators?.[0]?.id ?? 0,
+        translatorId: preferredTranslatorId,
         seasonId: season,
         episodeId: episode,
         startTime,

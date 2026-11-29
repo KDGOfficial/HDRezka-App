@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { UserSettings, MirrorStatus, UpdateInfo, UpdateProgress, ContentType, UserInterestsProfile } from '../../shared/types';
-import { DEFAULT_USER_SETTINGS, ANIME_MIRROR_SEEDS } from '../../shared/constants';
+import { DEFAULT_USER_SETTINGS, ANIME_MIRROR_SEEDS, OPEN_MIRROR_SEEDS } from '../../shared/constants';
 import { getTranslation } from '../i18n';
 import {
   InteractionKind,
@@ -214,7 +214,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const updatedMirrors = mirrors.filter((m) => m !== mirror);
     let activeMirror = settings.app?.activeMirror;
     if (activeMirror === mirror) {
-      activeMirror = updatedMirrors[0] || 'https://hdrezka-home.tv';
+      activeMirror = updatedMirrors[0] || OPEN_MIRROR_SEEDS[0];
     }
     await get().updateSettings({
       app: {

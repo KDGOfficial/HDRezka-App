@@ -450,7 +450,7 @@ export function startWindowDrag(win: BrowserWindow, initDx = 0, initDy = 0): voi
       }
     };
     syncToCursor();
-    state.timer = setInterval(syncToCursor, 8);
+    state.timer = setInterval(syncToCursor, 16);
   }
 }
 
@@ -521,7 +521,11 @@ export function registerIpcHandlers(): void {
       clearLockedMoveSize(win);
       if (win.isMaximized()) {
         win.unmaximize();
+        if (win.isAlwaysOnTop() && typeof win.setMaximizable === 'function') {
+          win.setMaximizable(false);
+        }
       } else {
+        if (typeof win.setMaximizable === 'function') win.setMaximizable(true);
         win.maximize();
       }
     }
@@ -541,6 +545,9 @@ export function registerIpcHandlers(): void {
       endWindowDrag(win);
       clearLockedMoveSize(win);
       win.unmaximize();
+      if (win.isAlwaysOnTop() && typeof win.setMaximizable === 'function') {
+        win.setMaximizable(false);
+      }
     }
     return true;
   });
@@ -578,7 +585,14 @@ export function registerIpcHandlers(): void {
     if (!win) return false;
     const wasPinned = win.isAlwaysOnTop();
     const newState = flag !== undefined ? flag : !wasPinned;
+    if (newState && win.isMaximized()) {
+      win.unmaximize();
+    }
     win.setAlwaysOnTop(newState);
+    // Block HTCAPTION double-click / Aero Snap maximize while dragging in PiP mode
+    if (typeof win.setMaximizable === 'function') {
+      win.setMaximizable(!newState);
+    }
     if (wasPinned && !newState) {
       restoreDefaultWindowBounds(win);
       endWindowDrag(win);

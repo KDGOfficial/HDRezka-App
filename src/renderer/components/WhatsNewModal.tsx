@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Move, Layers, Film, Wand2, Activity, Check, X, ExternalLink, Send } from 'lucide-react';
+import { Move, Languages, ShieldCheck, Sliders, Layers, Check, X, ExternalLink, Send } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { APP_VERSION, TELEGRAM_CHANNEL_URL } from '../../shared/constants';
 import appLogo from '../assets/logo.png';
@@ -33,22 +33,22 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
       desc: t.whatsNew.f1_desc,
     },
     {
-      icon: <Layers className="w-4 h-4 text-brand-orange" />,
+      icon: <Languages className="w-4 h-4 text-brand-orange" />,
       title: t.whatsNew.f2_title,
       desc: t.whatsNew.f2_desc,
     },
     {
-      icon: <Film className="w-4 h-4 text-brand-gold" />,
+      icon: <ShieldCheck className="w-4 h-4 text-brand-gold" />,
       title: t.whatsNew.f3_title,
       desc: t.whatsNew.f3_desc,
     },
     {
-      icon: <Wand2 className="w-4 h-4 text-emerald-400" />,
+      icon: <Sliders className="w-4 h-4 text-emerald-400" />,
       title: t.whatsNew.f4_title,
       desc: t.whatsNew.f4_desc,
     },
     {
-      icon: <Activity className="w-4 h-4 text-sky-400" />,
+      icon: <Layers className="w-4 h-4 text-sky-400" />,
       title: t.whatsNew.f5_title,
       desc: t.whatsNew.f5_desc,
     },

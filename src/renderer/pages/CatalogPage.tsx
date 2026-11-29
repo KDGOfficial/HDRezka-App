@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { MediaCard } from '../components/MediaCard';
 import { MediaItem, ContentType } from '../../shared/types';
 import { GENRES } from '../../shared/constants';
@@ -19,6 +19,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
   const [items, setItems] = useState<MediaItem[]>([]);
   const [hasMore, setHasMore] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(true);
+  const catalogReqSeqRef = useRef(0);
 
   useEffect(() => {
     setContentType(initialType);
@@ -31,6 +32,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
 
   const loadCatalog = async () => {
     if (!window.api) return;
+    const reqSeq = ++catalogReqSeqRef.current;
     setLoading(true);
     try {
       const res = await window.api.getCatalog({
@@ -39,15 +41,16 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
         sort: selectedSort,
         page,
       });
+      if (reqSeq !== catalogReqSeqRef.current) return;
       setItems(res.items || []);
       setHasMore(res.hasMore);
       if (res.items?.length && window.api?.prefetchDetails) {
         window.api.prefetchDetails(res.items.slice(0, 6));
       }
     } catch (err) {
-      console.error('Failed to load catalog:', err);
+      if (reqSeq === catalogReqSeqRef.current) console.error('Failed to load catalog:', err);
     } finally {
-      setLoading(false);
+      if (reqSeq === catalogReqSeqRef.current) setLoading(false);
     }
   };
 

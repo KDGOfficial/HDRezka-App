@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { MediaItem, MediaDetails, FavoriteItem, WatchHistoryEntry } from '../../shared/types';
+import { OPEN_MIRROR_SEEDS } from '../../shared/constants';
 import { useSettingsStore } from './useSettingsStore';
 
 export type AppPage =
@@ -89,7 +90,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   selectedMediaDetails: null,
   searchQuery: '',
   browserQuery: '',
-  browserUrl: 'https://kinobase.org/',
+  browserUrl: `${OPEN_MIRROR_SEEDS[0]}/`,
   favorites: [],
   watchHistory: [],
   collectionModalItem: null,

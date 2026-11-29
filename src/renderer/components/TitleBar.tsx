@@ -4,6 +4,7 @@ import { useSettingsStore } from '../stores/useSettingsStore';
 import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useTranslation } from '../i18n';
+import { OPEN_MIRROR_SEEDS } from '../../shared/constants';
 import appLogo from '../assets/logo.png';
 
 export const TitleBar: React.FC = () => {
@@ -18,12 +19,14 @@ export const TitleBar: React.FC = () => {
   useEffect(() => {
     const checkWindowState = async () => {
       if (window.api) {
-        const [max, pinned] = await Promise.all([
-          window.api.isMaximized(),
-          window.api.isAlwaysOnTop ? window.api.isAlwaysOnTop() : Promise.resolve(false),
-        ]);
-        setIsMax(max);
-        setIsPinned(pinned);
+        try {
+          const [max, pinned] = await Promise.all([
+            window.api.isMaximized(),
+            window.api.isAlwaysOnTop ? window.api.isAlwaysOnTop() : Promise.resolve(false),
+          ]);
+          setIsMax(max);
+          setIsPinned(pinned);
+        } catch {}
       }
     };
     checkWindowState();
@@ -92,9 +95,13 @@ export const TitleBar: React.FC = () => {
   }, []);
 
   const handleMinimize = () => window.api?.minimize();
-  const handleMaximize = () => {
-    window.api?.maximize();
-    setIsMax(!isMax);
+  const handleMaximize = async () => {
+    await window.api?.maximize();
+    if (window.api?.isMaximized) {
+      window.api.isMaximized().then(setIsMax).catch(() => {});
+    } else {
+      setIsMax((prev) => !prev);
+    }
   };
   const handleClose = () => window.api?.close();
 
@@ -112,7 +119,7 @@ export const TitleBar: React.FC = () => {
     }
   };
 
-  const currentMirror = settings.app.activeMirror || 'https://kinobase.org';
+  const currentMirror = settings.app.activeMirror || OPEN_MIRROR_SEEDS[0];
   const mirrorStatus = mirrorsStatus.find((m) => m.url === currentMirror);
   const isAvailable = mirrorStatus ? mirrorStatus.isAvailable : true;
   const needsVerification = Boolean(mirrorStatus?.isAvailable && mirrorStatus?.needsVerification);

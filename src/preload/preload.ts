@@ -28,6 +28,13 @@ export const api = {
     ipcRenderer.send(IPC_CHANNELS.WINDOW_DRAG_MOVE, x, y),
   endWindowDrag: (): void =>
     ipcRenderer.send(IPC_CHANNELS.WINDOW_DRAG_END),
+  onPipActivity: (callback: (event: 'hover' | 'leave' | 'click') => void) => {
+    const handler = (_: any, event: 'hover' | 'leave' | 'click') => callback(event);
+    ipcRenderer.on(IPC_CHANNELS.WINDOW_PIP_ACTIVITY, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_PIP_ACTIVITY, handler);
+    };
+  },
   setZoomFactor: (factor: number): void => webFrame.setZoomFactor(factor),
   getZoomFactor: (): number => webFrame.getZoomFactor(),
 

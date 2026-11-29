@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Search, History, X, Globe, ArrowDownWideNarrow, ArrowUpNarrowWide, Calendar, Star, Eye, Wand2 } from 'lucide-react';
 import { MediaCard } from '../components/MediaCard';
 import { MediaItem, SearchHistoryEntry } from '../../shared/types';
@@ -19,6 +19,7 @@ export const SearchPage: React.FC = () => {
   const [sortBy, setSortBy] = useState<SearchSortBy>('relevance');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [t9Applied, setT9Applied] = useState<string | null>(null);
+  const searchSeqRef = useRef(0);
 
   const t9Hint = useMemo(
     () => getT9Correction(query, history.map((h) => h.query)),
@@ -48,22 +49,26 @@ export const SearchPage: React.FC = () => {
   const performSearch = async (searchStr: string, pageNum = 1) => {
     const q = searchStr.trim();
     if (!q || !window.api) return;
+    const reqSeq = ++searchSeqRef.current;
 
     setLoading(true);
     setT9Applied(null);
     try {
       window.api.addSearchHistory(q);
       let res = await window.api.searchAdvanced(q, pageNum);
+      if (reqSeq !== searchSeqRef.current) return;
       if (pageNum === 1 && (!res.items || res.items.length === 0)) {
         const hint = getT9Correction(q, history.map((h) => h.query));
         if (hint && hint.suggestion.toLowerCase() !== q.toLowerCase()) {
           const altRes = await window.api.searchAdvanced(hint.suggestion, 1);
+          if (reqSeq !== searchSeqRef.current) return;
           if (altRes.items && altRes.items.length > 0) {
             res = altRes;
             setT9Applied(hint.suggestion);
           }
         }
       }
+      if (reqSeq !== searchSeqRef.current) return;
       if (pageNum === 1) {
         setResults(res.items);
       } else {
@@ -73,24 +78,31 @@ export const SearchPage: React.FC = () => {
       setPage(pageNum);
       loadSearchHistory();
     } catch (err) {
-      console.error('Search error:', err);
+      if (reqSeq === searchSeqRef.current) console.error('Search error:', err);
     } finally {
-      setLoading(false);
+      if (reqSeq === searchSeqRef.current) setLoading(false);
+    }
+  };
+
+  const triggerQuery = (raw: string) => {
+    const q = raw.trim();
+    if (!q) return;
+    setQuery(q);
+    if (q === searchQuery) {
+      performSearch(q, 1);
+    } else {
+      // useEffect([searchQuery]) will execute performSearch once without duplicate requests
+      setSearchQuery(q);
     }
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (query.trim()) {
-      setSearchQuery(query.trim());
-      performSearch(query.trim(), 1);
-    }
+    triggerQuery(query);
   };
 
   const handleHistoryClick = (histQuery: string) => {
-    setQuery(histQuery);
-    setSearchQuery(histQuery);
-    performSearch(histQuery, 1);
+    triggerQuery(histQuery);
   };
 
   const handleDeleteHistory = async (e: React.MouseEvent, histQuery: string) => {
@@ -159,11 +171,7 @@ export const SearchPage: React.FC = () => {
             <span className="text-zinc-400">{t.search.t9DidYouMean}</span>
             <button
               type="button"
-              onClick={() => {
-                setQuery(t9Hint.suggestion);
-                setSearchQuery(t9Hint.suggestion);
-                performSearch(t9Hint.suggestion, 1);
-              }}
+              onClick={() => triggerQuery(t9Hint.suggestion)}
               className="font-extrabold text-brand-orange hover:underline cursor-pointer"
             >
               «{t9Hint.suggestion}»

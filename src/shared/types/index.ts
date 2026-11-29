@@ -26,6 +26,7 @@ export interface Translator {
   camrip?: boolean;
   ads?: boolean;
   director?: boolean;
+  lang?: 'ru' | 'uk' | 'en' | 'other';
 }
 
 export interface Episode {
