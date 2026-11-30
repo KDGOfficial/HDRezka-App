@@ -794,3 +794,55 @@ export function selectPreferredTranslatorId(
   }
   return translators[0].id;
 }
+
+export interface NextEpisodeTarget {
+  seasonId: number;
+  episodeId: number;
+  isNextSeason: boolean;
+  fromSeasonId: number;
+}
+
+/**
+ * Resolves the next episode to play after (seasonId, episodeId).
+ * When the current episode is the last one in its season, advances to the first
+ * episode of the next non-empty season with isNextSeason = true.
+ */
+export function getNextEpisodeTarget(
+  seasons: Array<{ id: number; episodes: Array<{ episodeId: number }> }> | undefined,
+  seasonId: number | undefined,
+  episodeId: number | undefined
+): NextEpisodeTarget | null {
+  if (!seasons || seasons.length === 0 || seasonId === undefined || episodeId === undefined) {
+    return null;
+  }
+  const currentSeasonIndex = seasons.findIndex((s) => s.id === seasonId);
+  if (currentSeasonIndex < 0) return null;
+
+  const currentSeason = seasons[currentSeasonIndex];
+  const currentEpIndex = currentSeason.episodes.findIndex((e) => e.episodeId === episodeId);
+  if (currentEpIndex < 0) return null;
+
+  const nextInSeason = currentSeason.episodes[currentEpIndex + 1];
+  if (nextInSeason) {
+    return {
+      seasonId,
+      episodeId: nextInSeason.episodeId,
+      isNextSeason: false,
+      fromSeasonId: seasonId,
+    };
+  }
+
+  for (let i = currentSeasonIndex + 1; i < seasons.length; i++) {
+    const nextSeason = seasons[i];
+    if (nextSeason.episodes && nextSeason.episodes.length > 0) {
+      return {
+        seasonId: nextSeason.id,
+        episodeId: nextSeason.episodes[0].episodeId,
+        isNextSeason: true,
+        fromSeasonId: seasonId,
+      };
+    }
+  }
+
+  return null;
+}

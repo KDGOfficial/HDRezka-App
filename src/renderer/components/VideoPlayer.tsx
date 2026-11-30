@@ -44,6 +44,7 @@ import {
   matchSubtitleLanguageCode,
   applySubtitleCueDelay,
   getVisibleSubtitleText,
+  getNextEpisodeTarget,
 } from '../../shared/utils';
 import { DEFAULT_HOTKEYS, BROWSER_USER_AGENT, DEFAULT_SUBTITLE_STYLE } from '../../shared/constants';
 import type { SubtitleStyle } from '../../shared/types';
@@ -159,6 +160,7 @@ export const VideoPlayer: React.FC = () => {
   } = usePlayerStore();
 
   const customHotkeys = useSettingsStore((s) => s.settings.hotkeys);
+  const autoPlayNextEpisode = useSettingsStore((s) => s.settings.player.autoPlayNextEpisode);
   const isSearchingMirrors = useSettingsStore((s) => s.isFindingMirrors || s.isCheckingMirrors);
   const hotkeys = { ...DEFAULT_HOTKEYS, ...(customHotkeys || {}) };
 
@@ -211,6 +213,7 @@ export const VideoPlayer: React.FC = () => {
   const currentQualityRef = useRef(currentQuality);
   const audioTrackIndexRef = useRef<number | undefined>(streamData?.audioTrackIndex);
   const announcedStreamRef = useRef<string | null>(null);
+  const pendingSeasonToastRef = useRef<{ key: string; message: string } | null>(null);
 
   showControlsRef.current = showControls;
   currentQualityRef.current = currentQuality;
@@ -286,12 +289,12 @@ export const VideoPlayer: React.FC = () => {
     };
   }, [isOpen]);
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, durationMs = 2600) => {
     setToastMessage(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => {
       setToastMessage(null);
-    }, 2600);
+    }, durationMs);
   };
 
   const toggleUiLock = () => {
@@ -794,6 +797,7 @@ export const VideoPlayer: React.FC = () => {
   useEffect(() => {
     if (!isOpen) {
       announcedStreamRef.current = null;
+      pendingSeasonToastRef.current = null;
     }
     if (!isOpen || !currentStreamUrl) {
       if (videoRef.current) {
@@ -838,7 +842,12 @@ export const VideoPlayer: React.FC = () => {
     const streamAnnounceKey = streamData
       ? `${mediaDetails?.id || ''}|${seasonId || 0}|${episodeId || 0}|${translatorId}|${streamData.sourceName || ''}|${streamData.upgradedMirror ? 'up' : 'base'}`
       : null;
-    if (streamData && streamAnnounceKey && announcedStreamRef.current !== streamAnnounceKey) {
+    const episodeKey = `${mediaDetails?.id || ''}|${seasonId || 0}|${episodeId || 0}`;
+    if (pendingSeasonToastRef.current && pendingSeasonToastRef.current.key === episodeKey) {
+      showToast(pendingSeasonToastRef.current.message, 5000);
+      pendingSeasonToastRef.current = null;
+      if (streamAnnounceKey) announcedStreamRef.current = streamAnnounceKey;
+    } else if (streamData && streamAnnounceKey && announcedStreamRef.current !== streamAnnounceKey) {
       announcedStreamRef.current = streamAnnounceKey;
       if (streamData.upgradedMirror && streamData.upgradedFromQuality) {
         showToast(
@@ -1396,15 +1405,23 @@ export const VideoPlayer: React.FC = () => {
     setActiveMenu('none');
   };
 
-  const currentSeason = mediaDetails?.seasons?.find((s) => s.id === seasonId);
-  const currentEpIndex = currentSeason?.episodes.findIndex((e) => e.episodeId === episodeId) ?? -1;
-  const nextEpisode = currentSeason?.episodes[currentEpIndex + 1];
+  const nextTarget = getNextEpisodeTarget(mediaDetails?.seasons, seasonId, episodeId);
 
   const handleNextEpisode = () => {
-    if (seasonId !== undefined && nextEpisode) {
-      persistProgress();
-      switchEpisode(seasonId, nextEpisode.episodeId);
+    if (!nextTarget) return;
+    persistProgress();
+    if (nextTarget.isNextSeason) {
+      const msg = t.player.nextSeasonToast
+        .replace('{prevSeason}', String(nextTarget.fromSeasonId))
+        .replace('{season}', String(nextTarget.seasonId))
+        .replace('{episode}', String(nextTarget.episodeId));
+      pendingSeasonToastRef.current = {
+        key: `${mediaDetails?.id || ''}|${nextTarget.seasonId}|${nextTarget.episodeId}`,
+        message: msg,
+      };
+      showToast(msg, 5000);
     }
+    switchEpisode(nextTarget.seasonId, nextTarget.episodeId);
   };
 
   const useNativePipDrag = isPinned && !isFullscreen && !currentEmbedUrl && !error;
@@ -1538,14 +1555,14 @@ export const VideoPlayer: React.FC = () => {
                   ))}
                 </div>
               )}
-              {nextEpisode && (
+              {nextTarget && (
                 <button
                   type="button"
                   onClick={handleNextEpisode}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-xs font-bold text-white cursor-pointer"
                 >
                   <SkipForward className="w-3.5 h-3.5 text-brand-orange" />
-                  <span>{t.player.nextEpisode}</span>
+                  <span>{nextTarget.isNextSeason ? t.player.nextSeason : t.player.nextEpisode}</span>
                 </button>
               )}
               <button
@@ -1634,7 +1651,7 @@ export const VideoPlayer: React.FC = () => {
         }}
         onEnded={() => {
           setIsPlaying(false);
-          if (nextEpisode) {
+          if (nextTarget && autoPlayNextEpisode) {
             handleNextEpisode();
           } else {
             persistProgress();
@@ -2046,13 +2063,13 @@ export const VideoPlayer: React.FC = () => {
                 <RotateCw className="w-4 h-4" />
               </button>
 
-              {nextEpisode && (
+              {nextTarget && (
                 <button
                   type="button"
                   onClick={handleNextEpisode}
-                  aria-label={t.player.nextEpisode}
+                  aria-label={nextTarget.isNextSeason ? t.player.nextSeason : t.player.nextEpisode}
                   className="player-next-btn player-ctrl-btn p-2 rounded-full hover:bg-white/[0.12] text-zinc-200 hover:text-white cursor-pointer flex-shrink-0"
-                  title={t.player.nextEpisode}
+                  title={nextTarget.isNextSeason ? t.player.nextSeason : t.player.nextEpisode}
                 >
                   <SkipForward className="w-4 h-4" />
                 </button>
