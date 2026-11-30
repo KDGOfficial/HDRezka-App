@@ -24,7 +24,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.10.5',
+          getVersion: () => '0.10.6',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -354,4 +354,14 @@ test('v0.8.5 HomePage recovery, CatalogPage mirror reload, StreamProxyServer URL
   } finally {
     global.window = prevWin;
   }
+});
+
+test('v0.10.6 CatalogPage resets scroll to top on pagination', () => {
+  const catalogSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/pages/CatalogPage.tsx'), 'utf8');
+  assert.match(catalogSrc, /scrollCatalogToTop/);
+  assert.match(catalogSrc, /\[data-main-scroll\]/);
+  assert.match(catalogSrc, /scrollTo\(\{\s*top:\s*0,\s*behavior:\s*'instant'/);
+  assert.match(catalogSrc, /handlePageChange\(Math\.max\(1,\s*page\s*-\s*1\)\)/);
+  assert.match(catalogSrc, /handlePageChange\(page\s*\+\s*1\)/);
+  assert.match(catalogSrc, /pendingScrollResetRef\.current/);
 });

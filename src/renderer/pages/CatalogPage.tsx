@@ -22,6 +22,37 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
   const [hasMore, setHasMore] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(true);
   const catalogReqSeqRef = useRef(0);
+  const pendingScrollResetRef = useRef(false);
+
+  const scrollCatalogToTop = () => {
+    const mainEl = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('[data-main-scroll]') : null;
+    if (mainEl) {
+      mainEl.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    pendingScrollResetRef.current = true;
+    setPage(nextPage);
+    scrollCatalogToTop();
+    if (typeof requestAnimationFrame !== 'undefined') {
+      requestAnimationFrame(scrollCatalogToTop);
+    }
+  };
+
+  useEffect(() => {
+    if (!loading && pendingScrollResetRef.current) {
+      pendingScrollResetRef.current = false;
+      if (typeof requestAnimationFrame !== 'undefined') {
+        requestAnimationFrame(scrollCatalogToTop);
+      } else {
+        scrollCatalogToTop();
+      }
+    }
+  }, [loading, page]);
 
   useEffect(() => {
     setContentType(initialType);
@@ -187,7 +218,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
         <div className="flex items-center justify-center gap-3 mt-12 pt-6 border-t border-white/[0.06]">
           <button
             type="button"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            onClick={() => handlePageChange(Math.max(1, page - 1))}
             disabled={page <= 1}
             className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] disabled:opacity-30 border border-white/[0.1] text-xs font-bold text-white disabled:cursor-not-allowed cursor-pointer"
           >
@@ -201,7 +232,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
 
           <button
             type="button"
-            onClick={() => setPage((p) => p + 1)}
+            onClick={() => handlePageChange(page + 1)}
             disabled={!hasMore}
             className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] disabled:opacity-30 border border-white/[0.1] text-xs font-bold text-white disabled:cursor-not-allowed cursor-pointer"
           >
