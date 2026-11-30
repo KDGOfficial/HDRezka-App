@@ -212,7 +212,7 @@ public class StreamProxyServer {
                         writeSimpleResponse(out, 502, "Bad Gateway", "Too many redirects");
                         return;
                     }
-                    currentUrl = URI.create(currentUrl).resolve(location).toString();
+                    currentUrl = new URL(new URL(currentUrl), location).toString();
                     continue;
                 }
 
@@ -221,6 +221,7 @@ public class StreamProxyServer {
                 String lowerPath = new URL(currentUrl).getPath().toLowerCase(Locale.ROOT);
                 boolean isHlsPlaylist =
                     lowerPath.contains(".m3u8") ||
+                    currentUrl.toLowerCase(Locale.ROOT).contains(".m3u8") ||
                     lowerCt.contains("mpegurl") ||
                     lowerCt.contains("vnd.apple.mpegurl");
 
@@ -289,9 +290,9 @@ public class StreamProxyServer {
     }
 
     private String rewriteHlsPlaylist(String playlist, String baseUrl, String mirror) {
-        URI baseUri;
+        URL parsedBase;
         try {
-            baseUri = URI.create(baseUrl);
+            parsedBase = new URL(baseUrl);
         } catch (Exception e) {
             return playlist;
         }
@@ -308,7 +309,7 @@ public class StreamProxyServer {
                     StringBuffer replaced = new StringBuffer();
                     while (m.find()) {
                         String rawUri = m.group(1);
-                        String proxied = toProxyUrl(resolveUrl(baseUri, rawUri), mirror);
+                        String proxied = toProxyUrl(resolveUrl(parsedBase, rawUri), mirror);
                         m.appendReplacement(replaced, Matcher.quoteReplacement("URI=\"" + proxied + "\""));
                     }
                     m.appendTail(replaced);
@@ -317,7 +318,7 @@ public class StreamProxyServer {
                     sb.append(line);
                 }
             } else {
-                sb.append(toProxyUrl(resolveUrl(baseUri, trimmed), mirror));
+                sb.append(toProxyUrl(resolveUrl(parsedBase, trimmed), mirror));
             }
             if (i < lines.length - 1) {
                 sb.append("\n");
@@ -326,13 +327,13 @@ public class StreamProxyServer {
         return sb.toString();
     }
 
-    private String resolveUrl(URI baseUri, String raw) {
+    private String resolveUrl(URL baseUrl, String raw) {
         if (raw == null || raw.isEmpty()) return raw;
         if (raw.startsWith("http://127.0.0.1:") || raw.startsWith("data:") || raw.startsWith("blob:")) {
             return raw;
         }
         try {
-            return baseUri.resolve(raw).toString();
+            return new URL(baseUrl, raw).toString();
         } catch (Exception e) {
             return raw;
         }

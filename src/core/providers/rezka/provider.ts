@@ -80,9 +80,240 @@ export async function clearStaleAnubisCookies(targetUrlOrHost?: string): Promise
   } catch (_) {}
 }
 
-async function appFetch(input: string | URL | Request, init?: RequestInit & { skipCookies?: boolean }): Promise<Response> {
+export function createTimeoutSignal(ms: number): AbortSignal {
+  const safeMs = Math.max(500, Number.isFinite(ms) ? ms : 10000);
+  if (typeof AbortSignal !== 'undefined' && typeof (AbortSignal as any).timeout === 'function') {
+    const sig = (AbortSignal as any).timeout(safeMs) as AbortSignal;
+    try {
+      (sig as any).__timeoutMs = safeMs;
+    } catch {}
+    return sig;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    try {
+      controller.abort();
+    } catch {}
+  }, safeMs);
+  if (typeof (timer as any)?.unref === 'function') {
+    (timer as any).unref();
+  }
+  try {
+    (controller.signal as any).__timeoutMs = safeMs;
+  } catch {}
+  return controller.signal;
+}
+
+export function unwrapCapacitorProxyUrl(rawUrl: string): string {
+  if (!rawUrl || !rawUrl.includes('/_capacitor_http_interceptor_')) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl, 'https://localhost');
+    if (parsed.pathname.includes('/_capacitor_http_interceptor_')) {
+      const inner = parsed.searchParams.get('u');
+      if (inner && /^https?:\/\//i.test(inner)) {
+        return inner;
+      }
+    }
+  } catch {}
+  return rawUrl;
+}
+
+function getCapacitorHttpPlugin(): { request: (opts: any) => Promise<any> } | null {
+  try {
+    const win = typeof window !== 'undefined' ? (window as any) : null;
+    const cap = win?.Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) {
+      return null;
+    }
+    const existing = cap.Plugins?.CapacitorHttp;
+    if (existing && typeof existing.request === 'function') {
+      return existing;
+    }
+    if (typeof cap.registerPlugin === 'function') {
+      const registered = cap.registerPlugin('CapacitorHttp');
+      if (registered && typeof registered.request === 'function') {
+        return registered;
+      }
+    }
+    if (typeof cap.nativePromise === 'function') {
+      return {
+        request: (opts: any) => cap.nativePromise('CapacitorHttp', 'request', opts),
+      };
+    }
+  } catch {}
+  return null;
+}
+
+async function capacitorNativeFetch(
+  urlStr: string,
+  init: (RequestInit & { skipCookies?: boolean; timeoutMs?: number }) | undefined,
+  capHttp: { request: (opts: any) => Promise<any> }
+): Promise<Response> {
+  if (init?.signal?.aborted) {
+    const abortErr = new Error('The operation was aborted.');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+
+  let currentMethod = (init?.method || 'GET').toUpperCase();
+  const reqHeaders: Record<string, string> = {};
+  if (init?.headers) {
+    new Headers(init.headers).forEach((val, key) => {
+      reqHeaders[key] = val;
+    });
+  }
+  if (!Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'user-agent')) {
+    reqHeaders['User-Agent'] = BROWSER_USER_AGENT;
+  }
+
+  let currentData: string | undefined;
+  let currentDataType: string | undefined;
+  if (init?.body instanceof URLSearchParams) {
+    currentData = init.body.toString();
+    currentDataType = 'text';
+    if (!Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'content-type')) {
+      reqHeaders['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+    }
+  } else if (typeof init?.body === 'string') {
+    currentData = init.body;
+    currentDataType = 'text';
+  } else if (init?.body !== undefined && init?.body !== null) {
+    currentData = String(init.body);
+    currentDataType = 'text';
+  }
+  if (currentData !== undefined && !Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'content-type')) {
+    reqHeaders['Content-Type'] = 'text/plain; charset=UTF-8';
+  }
+
+  const rawTimeout = Number(init?.timeoutMs || (init?.signal as any)?.__timeoutMs || 12000);
+  const timeoutMs = Math.max(1500, Math.min(Number.isFinite(rawTimeout) ? rawTimeout : 12000, 25000));
+  const connectTimeout = Math.min(timeoutMs, 10000);
+  const readTimeout = timeoutMs;
+
+  let currentUrl = urlStr;
+  let nativeRes: any = null;
+
+  for (let hop = 0; hop <= 5; hop++) {
+    let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+    let onAbort: (() => void) | null = null;
+    try {
+      const reqPromise = capHttp.request({
+        url: currentUrl,
+        method: currentMethod,
+        headers: reqHeaders,
+        ...(currentData !== undefined ? { data: currentData, dataType: currentDataType } : {}),
+        connectTimeout,
+        readTimeout,
+        responseType: 'text',
+      });
+      // Prevent late unhandled rejections when safetyTimer or AbortSignal wins Promise.race
+      reqPromise.catch(() => {});
+
+      const raceList: Promise<any>[] = [
+        reqPromise,
+        new Promise((_, reject) => {
+          safetyTimer = setTimeout(() => {
+            const err = new Error(`Request timed out after ${timeoutMs}ms`);
+            err.name = 'TimeoutError';
+            reject(err);
+          }, timeoutMs + 1000);
+        }),
+      ];
+
+      if (init?.signal) {
+        raceList.push(
+          new Promise((_, reject) => {
+            onAbort = () => {
+              const abortErr = new Error('The operation was aborted.');
+              abortErr.name = 'AbortError';
+              reject(abortErr);
+            };
+            init.signal!.addEventListener('abort', onAbort, { once: true });
+          })
+        );
+      }
+
+      nativeRes = await Promise.race(raceList);
+    } finally {
+      if (safetyTimer !== null) clearTimeout(safetyTimer);
+      if (onAbort && init?.signal) {
+        try {
+          init.signal.removeEventListener('abort', onAbort);
+        } catch {}
+      }
+    }
+
+    const status = Number(nativeRes?.status || 0);
+    const hdrs = nativeRes?.headers || {};
+    const locKey = Object.keys(hdrs).find((k) => k && k.toLowerCase() === 'location');
+    const location = locKey ? String(hdrs[locKey] || '').trim() : '';
+    if ([301, 302, 303, 307, 308].includes(status) && location && hop < 5) {
+      try {
+        currentUrl = new URL(location, currentUrl).toString();
+        if (status === 303 || ((status === 301 || status === 302) && currentMethod === 'POST')) {
+          currentMethod = 'GET';
+          currentData = undefined;
+          currentDataType = undefined;
+        }
+        continue;
+      } catch {
+        break;
+      }
+    }
+    break;
+  }
+
+  const respHeaders = new Headers();
+  for (const [k, v] of Object.entries(nativeRes?.headers || {})) {
+    if (!k || k === 'null') continue;
+    try {
+      respHeaders.set(k, String(v));
+    } catch {}
+  }
+
+  const rawStatus = Number(nativeRes?.status || 0);
+  const validStatus = rawStatus >= 200 && rawStatus <= 599 ? rawStatus : 502;
+  const finalUrl = unwrapCapacitorProxyUrl(
+    typeof nativeRes?.url === 'string' && nativeRes.url ? nativeRes.url : currentUrl
+  );
+
+  if (validStatus === 204 || validStatus === 205 || validStatus === 304) {
+    const emptyRes = new Response(null, { status: validStatus, headers: respHeaders });
+    Object.defineProperty(emptyRes, 'url', { value: finalUrl });
+    return emptyRes;
+  }
+
+  const ct = (respHeaders.get('content-type') || '').toLowerCase();
+  let bodyText = '';
+  if (typeof nativeRes?.data === 'string') {
+    if (ct.includes('application/json')) {
+      try {
+        JSON.parse(nativeRes.data);
+        bodyText = nativeRes.data;
+      } catch {
+        bodyText = JSON.stringify(nativeRes.data);
+      }
+    } else {
+      bodyText = nativeRes.data;
+    }
+  } else if (nativeRes?.data === null && ct.includes('application/json')) {
+    bodyText = 'null';
+  } else if (nativeRes?.data !== undefined && nativeRes?.data !== null) {
+    bodyText = JSON.stringify(nativeRes.data);
+  }
+
+  const res = new Response(bodyText, { status: validStatus, headers: respHeaders });
+  Object.defineProperty(res, 'url', { value: finalUrl });
+  return res;
+}
+
+export async function appFetch(
+  input: string | URL | Request,
+  init?: RequestInit & { skipCookies?: boolean; timeoutMs?: number }
+): Promise<Response> {
   const urlStr = typeof input === 'string' ? input : (input as any).url || input.toString();
   const electron = getElectronModule();
+  const capHttp = !electron ? getCapacitorHttpPlugin() : null;
 
   const makeReq = async (forceSkipCookies = false) => {
     if (electron && electron.net && typeof electron.net.fetch === 'function') {
@@ -94,7 +325,19 @@ async function appFetch(input: string | URL | Request, init?: RequestInit & { sk
       const credentialsMode = (init?.skipCookies || forceSkipCookies) ? 'omit' : 'include';
       return await electron.net.fetch(input as any, { ...init, headers, credentials: credentialsMode, cache: 'no-store' });
     }
-    return await globalThis.fetch(input, init);
+    if (capHttp) {
+      return await capacitorNativeFetch(urlStr, init, capHttp);
+    }
+    const res = await globalThis.fetch(input, init);
+    if (res?.url && res.url.includes('/_capacitor_http_interceptor_')) {
+      const unwrapped = unwrapCapacitorProxyUrl(res.url);
+      if (unwrapped !== res.url) {
+        try {
+          Object.defineProperty(res, 'url', { value: unwrapped });
+        } catch {}
+      }
+    }
+    return res;
   };
 
   const res = await makeReq();
@@ -673,7 +916,7 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.8.4';
+  public version = '0.8.5';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -919,13 +1162,14 @@ export class RezkaProvider implements IProvider {
     };
   }
 
-  private async fetchHtml(url: string, retries = 2): Promise<string> {
+  private async fetchHtml(url: string, retries = 2, timeoutOverrideMs?: number): Promise<string> {
     let lastError: any;
+    const reqTimeout = timeoutOverrideMs ?? this.timeoutMs;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
         const res = await appFetch(url, {
           headers: this.getHeaders(),
-          signal: AbortSignal.timeout(this.timeoutMs),
+          signal: createTimeoutSignal(reqTimeout),
         });
 
         if (!res.ok) {
@@ -963,97 +1207,103 @@ export class RezkaProvider implements IProvider {
 
   public async checkMirrors(mirrorsToCheck?: string[]): Promise<MirrorStatus[]> {
     const list = mirrorsToCheck && mirrorsToCheck.length > 0 ? mirrorsToCheck : this.mirrors;
+    const probeTimeoutMs = Math.min(Math.max(this.timeoutMs, 5000), 7000);
+    const checkOne = async (mirror: string): Promise<MirrorStatus> => {
+      const cleanUrl = mirror.replace(/\/$/, '');
+      if (isBadMirrorUrl(cleanUrl)) {
+        return {
+          url: cleanUrl,
+          isAvailable: false,
+          latencyMs: 99999,
+          lastChecked: Date.now(),
+          needsVerification: false,
+        };
+      }
 
-    return Promise.all(
-      list.map(async (mirror): Promise<MirrorStatus> => {
-        const cleanUrl = mirror.replace(/\/$/, '');
-        if (isBadMirrorUrl(cleanUrl)) {
-          return {
-            url: cleanUrl,
-            isAvailable: false,
-            latencyMs: 99999,
-            lastChecked: Date.now(),
-            needsVerification: false,
-          };
-        }
+      const probe = this.getMirrorProbe(cleanUrl);
+      const rootT0 = Date.now();
+      try {
+        const headers = probe.isJsonApi
+          ? { ...this.getHeaders(cleanUrl), Accept: 'application/json' }
+          : this.getHeaders(cleanUrl);
+        const rootRes = await appFetch(probe.url, {
+          headers,
+          signal: createTimeoutSignal(probeTimeoutMs),
+        });
+        const latency = Date.now() - rootT0;
+        const text = await rootRes.text();
+        const isBlocked = this.isAntiBot(text);
+        const isChallengeStatus =
+          isBlocked &&
+          (rootRes.status === 401 || rootRes.status === 403 || rootRes.status === 429 || rootRes.status === 503);
 
-        const probe = this.getMirrorProbe(cleanUrl);
-        const rootT0 = Date.now();
-        try {
-          const headers = probe.isJsonApi
-            ? { ...this.getHeaders(cleanUrl), Accept: 'application/json' }
-            : this.getHeaders(cleanUrl);
-          const rootRes = await appFetch(probe.url, {
-            headers,
-            signal: AbortSignal.timeout(Math.max(this.timeoutMs, 20000)),
-          });
-          const latency = Date.now() - rootT0;
-          const text = await rootRes.text();
-          const isBlocked = this.isAntiBot(text);
-          const isChallengeStatus =
-            isBlocked &&
-            (rootRes.status === 401 || rootRes.status === 403 || rootRes.status === 429 || rootRes.status === 503);
-
-          if (probe.isJsonApi) {
-            const hasApiPayload =
-              rootRes.ok &&
-              !isBlocked &&
-              text.length > 20 &&
-              (text.includes('"id"') ||
-                text.includes('"anime_id"') ||
-                text.includes('"data"') ||
-                text.includes('"response"'));
-            const isAvail = hasApiPayload || ((rootRes.ok || isChallengeStatus) && isBlocked && text.length > 200);
-            return {
-              url: cleanUrl,
-              isAvailable: isAvail,
-              latencyMs: isAvail ? latency : 99999,
-              lastChecked: Date.now(),
-              needsVerification: isAvail && isBlocked && !hasApiPayload,
-            };
-          }
-
-          const lowerText = text.toLowerCase();
-          const hasRezkaContent =
-            text.includes('b-content') ||
-            text.includes('b-post') ||
-            text.includes('b-top') ||
-            text.includes('kinobase') ||
-            text.includes('Кинобейс') ||
-            text.includes('kinovod') ||
-            text.includes('Киновод') ||
-            text.includes('hdstudio') ||
-            text.includes('item-box') ||
-            text.includes('pgs-sinfo_list') ||
-            text.includes('shortStory') ||
-            text.includes('shortstoryHeader') ||
-            text.includes('kinogo') ||
-            text.includes('YummyAnime') ||
-            text.includes('anime_id') ||
-            lowerText.includes('animego') ||
-            lowerText.includes('uakino');
-          const isFakeLogin = text.includes('Вход на HDrezka') || (text.includes('card-face') && !hasRezkaContent);
-          const isLiveRezka = (hasRezkaContent || isBlocked) && !isFakeLogin;
-          const isLiveSite = isLiveRezka && text.length > 200;
-          const isAvail = (rootRes.ok || isChallengeStatus) && isLiveSite;
+        if (probe.isJsonApi) {
+          const hasApiPayload =
+            rootRes.ok &&
+            !isBlocked &&
+            text.length > 20 &&
+            (text.includes('"id"') ||
+              text.includes('"anime_id"') ||
+              text.includes('"data"') ||
+              text.includes('"response"'));
+          const isAvail = hasApiPayload || ((rootRes.ok || isChallengeStatus) && isBlocked && text.length > 200);
           return {
             url: cleanUrl,
             isAvailable: isAvail,
             latencyMs: isAvail ? latency : 99999,
             lastChecked: Date.now(),
-            needsVerification: isAvail && isBlocked,
-          };
-        } catch {
-          return {
-            url: cleanUrl,
-            isAvailable: false,
-            latencyMs: 99999,
-            lastChecked: Date.now(),
-            needsVerification: false,
+            needsVerification: isAvail && isBlocked && !hasApiPayload,
           };
         }
-      })
-    );
+
+        const lowerText = text.toLowerCase();
+        const hasRezkaContent =
+          text.includes('b-content') ||
+          text.includes('b-post') ||
+          text.includes('b-top') ||
+          text.includes('kinobase') ||
+          text.includes('Кинобейс') ||
+          text.includes('kinovod') ||
+          text.includes('Киновод') ||
+          text.includes('hdstudio') ||
+          text.includes('item-box') ||
+          text.includes('pgs-sinfo_list') ||
+          text.includes('shortStory') ||
+          text.includes('shortstoryHeader') ||
+          text.includes('kinogo') ||
+          text.includes('YummyAnime') ||
+          text.includes('anime_id') ||
+          lowerText.includes('animego') ||
+          lowerText.includes('uakino');
+        const isFakeLogin = text.includes('Вход на HDrezka') || (text.includes('card-face') && !hasRezkaContent);
+        const isLiveRezka = (hasRezkaContent || isBlocked) && !isFakeLogin;
+        const isLiveSite = isLiveRezka && text.length > 200;
+        const isAvail = (rootRes.ok || isChallengeStatus) && isLiveSite;
+        return {
+          url: cleanUrl,
+          isAvailable: isAvail,
+          latencyMs: isAvail ? latency : 99999,
+          lastChecked: Date.now(),
+          needsVerification: isAvail && isBlocked,
+        };
+      } catch {
+        return {
+          url: cleanUrl,
+          isAvailable: false,
+          latencyMs: 99999,
+          lastChecked: Date.now(),
+          needsVerification: false,
+        };
+      }
+    };
+
+    const results: MirrorStatus[] = [];
+    for (let i = 0; i < list.length; i += 6) {
+      const batch = list.slice(i, i + 6);
+      const batchStatuses = await Promise.all(batch.map(checkOne));
+      results.push(...batchStatuses);
+    }
+    return results;
   }
 
   public async selectBestMirror(): Promise<string> {
@@ -1142,10 +1392,17 @@ export class RezkaProvider implements IProvider {
   private async findOnlineMirrorsUncached(): Promise<{ added: string[]; all: string[] }> {
     const candidateUrls = new Set<string>([...OPEN_MIRROR_SEEDS, ...HDREZKA_MIRRORS, ...RETIRED_MIRRORS]);
 
-    // Curated remote list from our repo: every entry is still verified below before use
-    await Promise.allSettled(
-      REMOTE_MIRROR_LIST_URLS.map(async (src) => {
-        const res = await appFetch(src, { signal: AbortSignal.timeout(10000) });
+    const sources = [
+      'https://raw.githubusercontent.com/MrIkso/hdrezka-fetcher/master/mirror.txt',
+      'https://raw.githubusercontent.com/thecapibara/RDX-TV/main/src/services/api.ts',
+      'https://raw.githubusercontent.com/thecapibara/RDX/main/src/services/api.ts',
+      'https://t.me/s/HDRezkaPC',
+    ];
+
+    // Fetch curated remote mirror lists & community sources concurrently with bounded timeout
+    await Promise.allSettled([
+      ...REMOTE_MIRROR_LIST_URLS.map(async (src) => {
+        const res = await appFetch(src, { signal: createTimeoutSignal(4500) });
         if (!res.ok) return;
         const data = await res.json();
         for (const m of Array.isArray(data?.mirrors) ? data.mirrors : []) {
@@ -1154,23 +1411,12 @@ export class RezkaProvider implements IProvider {
             if (u.protocol === 'http:' || u.protocol === 'https:') candidateUrls.add(u.origin);
           } catch {}
         }
-      })
-    );
-
-    // Online sources
-    const sources = [
-      'https://raw.githubusercontent.com/MrIkso/hdrezka-fetcher/master/mirror.txt',
-      'https://raw.githubusercontent.com/thecapibara/RDX-TV/main/src/services/api.ts',
-      'https://raw.githubusercontent.com/thecapibara/RDX/main/src/services/api.ts',
-      'https://t.me/s/HDRezkaPC',
-    ];
-
-    await Promise.allSettled(
-      sources.map(async (src) => {
+      }),
+      ...sources.map(async (src) => {
         try {
           const res = await appFetch(src, {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) HDRezka-Desktop' },
-            signal: AbortSignal.timeout(10000),
+            signal: createTimeoutSignal(4500),
           });
           if (res.ok) {
             const text = await res.text();
@@ -1183,43 +1429,49 @@ export class RezkaProvider implements IProvider {
             }
           }
         } catch {}
-      })
-    );
+      }),
+    ]);
 
-    // Test candidates in parallel and only accept open, non-bot-gated mirrors
+    // Test candidates in bounded batches and only accept open, non-bot-gated mirrors
     const verifiedNewMirrors: string[] = [];
     const currentSet = new Set(this.mirrors.map((m) => m.toLowerCase().replace(/\/$/, '')));
     const candidatesList = Array.from(candidateUrls).filter((c) => !isBadMirrorUrl(c) && !currentSet.has(c.toLowerCase()));
+    const probeTimeoutMs = Math.min(Math.max(this.timeoutMs, 4500), 5500);
 
-    await Promise.allSettled(
-      candidatesList.map(async (url) => {
-        try {
-          const res = await appFetch(url, {
-            headers: this.getHeaders(url),
-            signal: AbortSignal.timeout(Math.max(this.timeoutMs, 15000)),
-          });
-          if (!res.ok) return;
-          // Follow domain moves: old mirror redirecting to a new domain yields the new origin
-          const final = new URL(res.url || url);
-          if (/\/check(?:[/?#]|$)/i.test(final.pathname) || isBadMirrorUrl(final.origin)) return;
-          const text = await res.text();
-          if (!text || this.isAntiBot(text) || text.includes('Вход на HDrezka')) return;
-          const hasSite =
-            text.includes('b-content') ||
-            text.includes('kinobase') ||
-            text.includes('Кинобейс') ||
-            text.includes('kinovod') ||
-            text.includes('Киновод') ||
-            text.includes('hdstudio') ||
-            text.includes('item-box') ||
-            text.includes('shortStory') ||
-            text.includes('kinogo');
-          if (hasSite) {
-            verifiedNewMirrors.push(final.origin);
-          }
-        } catch {}
-      })
-    );
+    for (let i = 0; i < candidatesList.length; i += 8) {
+      const batch = candidatesList.slice(i, i + 8);
+      await Promise.allSettled(
+        batch.map(async (url) => {
+          try {
+            const res = await appFetch(url, {
+              headers: this.getHeaders(url),
+              signal: createTimeoutSignal(probeTimeoutMs),
+            });
+            if (!res.ok) return;
+            // Follow domain moves: old mirror redirecting to a new domain yields the new origin
+            const unwrappedUrl = unwrapCapacitorProxyUrl(res.url || url);
+            const final = new URL(unwrappedUrl);
+            if (final.hostname === 'localhost' && !url.includes('localhost')) return;
+            if (/\/check(?:[/?#]|$)/i.test(final.pathname) || isBadMirrorUrl(final.origin)) return;
+            const text = await res.text();
+            if (!text || this.isAntiBot(text) || text.includes('Вход на HDrezka')) return;
+            const hasSite =
+              text.includes('b-content') ||
+              text.includes('kinobase') ||
+              text.includes('Кинобейс') ||
+              text.includes('kinovod') ||
+              text.includes('Киновод') ||
+              text.includes('hdstudio') ||
+              text.includes('item-box') ||
+              text.includes('shortStory') ||
+              text.includes('kinogo');
+            if (hasSite) {
+              verifiedNewMirrors.push(final.origin);
+            }
+          } catch {}
+        })
+      );
+    }
 
     if (verifiedNewMirrors.length > 0) {
       this.mirrors = Array.from(new Set([...this.mirrors, ...verifiedNewMirrors]));
@@ -1317,7 +1569,7 @@ export class RezkaProvider implements IProvider {
   private async fetchItemsFromPath(path: string): Promise<MediaItem[]> {
     try {
       const url = path.startsWith('http') ? path : `${this.activeMirror}${path}`;
-      const html = await this.fetchHtml(url);
+      const html = await this.fetchHtml(url, 0, Math.min(this.timeoutMs, 7000));
       if (this.isAntiBot(html)) return [];
       const $ = cheerio.load(html);
       const items: MediaItem[] = [];
@@ -1507,7 +1759,7 @@ export class RezkaProvider implements IProvider {
       try {
         const res = await appFetch(`${base}${path}`, {
           headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: createTimeoutSignal(timeoutMs),
         });
         if (!res.ok) continue;
         const data = await res.json();
@@ -1532,7 +1784,7 @@ export class RezkaProvider implements IProvider {
             ...(formBody ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
           },
           ...(formBody ? { body: new URLSearchParams(formBody).toString() } : {}),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: createTimeoutSignal(timeoutMs),
         });
         if (!res.ok) continue;
         const data = await res.json();
@@ -1763,7 +2015,7 @@ export class RezkaProvider implements IProvider {
       try {
         const res = await appFetch(`${base}${path}`, {
           headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: createTimeoutSignal(timeoutMs),
         });
         if (!res.ok) continue;
         const json = await res.json();
@@ -2105,7 +2357,7 @@ export class RezkaProvider implements IProvider {
       try {
         const ir = await appFetch(`https://api.yani.tv/anime/${animeId}`, {
           headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-          signal: AbortSignal.timeout(3500),
+          signal: createTimeoutSignal(3500),
         });
         if (ir.ok) {
           const raw = ((await ir.json()) as any)?.response;
@@ -2123,7 +2375,7 @@ export class RezkaProvider implements IProvider {
     try {
       const vr = await appFetch(`https://api.yani.tv/anime/${animeId}/videos`, {
         headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-        signal: AbortSignal.timeout(4500),
+        signal: createTimeoutSignal(4500),
       });
       if (vr.ok) {
         const vj: any = await vr.json();
@@ -2138,7 +2390,7 @@ export class RezkaProvider implements IProvider {
       try {
         const ir = await appFetch(`https://api.yani.tv/anime/${animeId}`, {
           headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-          signal: AbortSignal.timeout(3500),
+          signal: createTimeoutSignal(3500),
         });
         if (ir.ok) {
           const raw = ((await ir.json()) as any)?.response;
@@ -2245,7 +2497,7 @@ export class RezkaProvider implements IProvider {
     try {
       const res = await appFetch(`https://api.yani.tv/search?q=${encodeURIComponent(q)}&limit=15`, {
         headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-        signal: AbortSignal.timeout(3200),
+        signal: createTimeoutSignal(3200),
       });
       if (!res.ok) return [];
       const json: any = await res.json();
@@ -2312,7 +2564,7 @@ export class RezkaProvider implements IProvider {
     try {
       const res = await appFetch(`https://animego.me/search/anime?q=${encodeURIComponent(q)}`, {
         headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept-Language': 'ru-RU,ru;q=0.9' },
-        signal: AbortSignal.timeout(3200),
+        signal: createTimeoutSignal(3200),
       });
       if (!res.ok) return [];
       const html = await res.text();
@@ -2390,7 +2642,7 @@ export class RezkaProvider implements IProvider {
           'Referer': 'https://uakino.biz/ua/',
         },
         body: new URLSearchParams({ do: 'search', subaction: 'search', story: q }).toString(),
-        signal: AbortSignal.timeout(3200),
+        signal: createTimeoutSignal(3200),
       });
       if (!res.ok) return [];
       const html = await res.text();
@@ -2473,7 +2725,7 @@ export class RezkaProvider implements IProvider {
         (async () => {
           const r = await appFetch(`https://api.yani.tv/anime?limit=16&offset=${offset}&sort=${sort}`, {
             headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-            signal: AbortSignal.timeout(4000),
+            signal: createTimeoutSignal(4000),
           });
           if (!r.ok) return [];
           const j: any = await r.json();
@@ -2483,7 +2735,7 @@ export class RezkaProvider implements IProvider {
           ? (async () => {
               const r = await appFetch('https://uakino.biz/animeukr/', {
                 headers: { 'User-Agent': BROWSER_USER_AGENT },
-                signal: AbortSignal.timeout(3500),
+                signal: createTimeoutSignal(3500),
               });
               if (!r.ok) return [];
               return this.parseUaKinoItems(await r.text());
@@ -2513,7 +2765,7 @@ export class RezkaProvider implements IProvider {
       if (isSpecificGenre) return null;
       const goRes = await appFetch(`https://animego.me/anime${filter.page > 1 ? `?page=${filter.page}` : ''}`, {
         headers: { 'User-Agent': BROWSER_USER_AGENT },
-        signal: AbortSignal.timeout(4000),
+        signal: createTimeoutSignal(4000),
       });
       if (goRes.ok) {
         const goItems = this.parseAnimeGoItems(await goRes.text());
@@ -2720,11 +2972,11 @@ export class RezkaProvider implements IProvider {
         const [infoRes, vidRes] = await Promise.all([
           appFetch(`https://api.yani.tv/anime/${animeId}`, {
             headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-            signal: AbortSignal.timeout(4500),
+            signal: createTimeoutSignal(4500),
           }),
           appFetch(`https://api.yani.tv/anime/${animeId}/videos`, {
             headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-            signal: AbortSignal.timeout(4500),
+            signal: createTimeoutSignal(4500),
           }).catch(() => null),
         ]);
         if (!infoRes.ok) return null;
@@ -2784,7 +3036,7 @@ export class RezkaProvider implements IProvider {
                 try {
                   const r = await appFetch(`https://api.yani.tv/anime/${entryId}/videos`, {
                     headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
-                    signal: AbortSignal.timeout(3500),
+                    signal: createTimeoutSignal(3500),
                   });
                   if (r.ok) {
                     const j = ((await r.json()) as any)?.response;
@@ -2901,7 +3153,7 @@ export class RezkaProvider implements IProvider {
       // AnimeGO / UAKino HTML details
       const res = await appFetch(target, {
         headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept-Language': 'ru-RU,ru;q=0.9,uk;q=0.8' },
-        signal: AbortSignal.timeout(4500),
+        signal: createTimeoutSignal(4500),
       });
       if (!res.ok) return null;
       const html = await res.text();
@@ -3029,7 +3281,7 @@ export class RezkaProvider implements IProvider {
     try {
       const res = await appFetch(url, {
         headers: { 'User-Agent': BROWSER_USER_AGENT },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: createTimeoutSignal(timeoutMs),
       });
       if (!res.ok) return null;
       const html = await res.text();
@@ -3462,7 +3714,7 @@ export class RezkaProvider implements IProvider {
             'Referer': filmUrl,
             ...(cookies ? { Cookie: cookies } : {}),
           },
-          signal: AbortSignal.timeout(4500),
+          signal: createTimeoutSignal(4500),
         });
         if (hsRes.ok) {
           const hsCode = await hsRes.text();
@@ -3545,7 +3797,7 @@ export class RezkaProvider implements IProvider {
                 'Referer': filmUrl,
                 ...(cookies ? { Cookie: cookies } : {}),
               },
-              signal: AbortSignal.timeout(4000),
+              signal: createTimeoutSignal(4000),
             });
             if (r1.ok) {
               ajaxCalls[0].success?.(await r1.text());
@@ -3561,7 +3813,7 @@ export class RezkaProvider implements IProvider {
                     'Referer': filmUrl,
                     ...(cookies ? { Cookie: cookies } : {}),
                   },
-                  signal: AbortSignal.timeout(4000),
+                  signal: createTimeoutSignal(4000),
                 });
                 if (r2.ok) {
                   ajaxCalls[1].success?.(await r2.text());
@@ -3598,11 +3850,11 @@ export class RezkaProvider implements IProvider {
     try {
       const m3u8Res = await appFetch(masterUrl, {
         headers,
-        signal: AbortSignal.timeout(3000),
+        signal: createTimeoutSignal(3000),
       });
       if (m3u8Res.ok) {
         const playlistText = await m3u8Res.text();
-        const effectiveUrl = m3u8Res.url || masterUrl;
+        const effectiveUrl = unwrapCapacitorProxyUrl(m3u8Res.url || masterUrl);
         const parsed = parseHlsMasterVariants(playlistText, effectiveUrl);
         if (parsed.length > 0) return parsed;
       }
@@ -3635,7 +3887,7 @@ export class RezkaProvider implements IProvider {
       if (!movieId) return null;
       const br = await appFetch(balancerSrc, {
         headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': 'https://kinobase.org/' },
-        signal: AbortSignal.timeout(4500),
+        signal: createTimeoutSignal(4500),
       });
       if (!br.ok) return null;
       const bh = await br.text();
@@ -3654,7 +3906,7 @@ export class RezkaProvider implements IProvider {
       };
       const er = await appFetch(`${baseUrl}/catalog-api/episodes?content-id=${movieId}`, {
         headers: apiHeaders,
-        signal: AbortSignal.timeout(4500),
+        signal: createTimeoutSignal(4500),
       });
       if (!er.ok) return null;
       const eJson: any[] = await er.json();
@@ -3721,10 +3973,10 @@ export class RezkaProvider implements IProvider {
       try {
         const mr = await appFetch(filepath, {
           headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
-          signal: AbortSignal.timeout(4500),
+          signal: createTimeoutSignal(4500),
         });
         if (mr.ok) {
-          finalM3u8 = mr.url || filepath;
+          finalM3u8 = unwrapCapacitorProxyUrl(mr.url || filepath);
           const playlistText = await mr.text();
           streams = parseHlsMasterVariants(playlistText, finalM3u8);
         }
@@ -3962,7 +4214,7 @@ export class RezkaProvider implements IProvider {
             'Referer': embedUrl.includes('embf.net') ? 'https://rezka.ac/' : 'http://hdstudio.org/',
             'Accept-Language': 'ru-RU,ru;q=0.9',
           },
-          signal: AbortSignal.timeout(4500),
+          signal: createTimeoutSignal(4500),
         });
         if (!res.ok) continue;
         const html = await res.text();
@@ -4024,7 +4276,7 @@ export class RezkaProvider implements IProvider {
     try {
       const res = await appFetch(url, {
         headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': 'http://hdstudio.org/' },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: createTimeoutSignal(timeoutMs),
       });
       if (!res.ok) return null;
       const html = await res.text();
@@ -4381,7 +4633,7 @@ export class RezkaProvider implements IProvider {
       const base = this.getKinogoBaseUrl(url);
       const res = await appFetch(url, {
         headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': `${base}/` },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: createTimeoutSignal(timeoutMs),
       });
       if (!res.ok) return null;
       const html = await res.text();
@@ -4674,7 +4926,7 @@ export class RezkaProvider implements IProvider {
     const base = this.getKinogoBaseUrl(filmUrl);
     const embedRes = await appFetch(embedUrl, {
       headers: { 'Referer': `${base}/`, 'User-Agent': BROWSER_USER_AGENT },
-      signal: AbortSignal.timeout(5000),
+      signal: createTimeoutSignal(5000),
     });
     if (!embedRes.ok) return null;
     const embedHtml = await embedRes.text();
@@ -4971,7 +5223,7 @@ export class RezkaProvider implements IProvider {
           'User-Agent': BROWSER_USER_AGENT,
         },
         body: JSON.stringify(targetData),
-        signal: AbortSignal.timeout(5000),
+        signal: createTimeoutSignal(5000),
       });
       if (!res.ok) return null;
 
@@ -5029,36 +5281,45 @@ export class RezkaProvider implements IProvider {
     return await promise;
   }
 
+  private async fetchFallbackHomeSections(
+    order: Array<'kinobase' | 'kinogo' | 'hdstudio'> = ['kinobase', 'kinogo', 'hdstudio']
+  ) {
+    const runners: Record<'kinobase' | 'kinogo' | 'hdstudio', Promise<any>> = {
+      kinobase: order.includes('kinobase') ? this.getKinobaseHomeSections().catch(() => null) : Promise.resolve(null),
+      kinogo: order.includes('kinogo') ? this.getKinogoHomeSections().catch(() => null) : Promise.resolve(null),
+      hdstudio: order.includes('hdstudio') ? this.getHdStudioHomeSections().catch(() => null) : Promise.resolve(null),
+    };
+    const results = await Promise.all(order.map((k) => runners[k]));
+    return results.find(Boolean) || null;
+  }
+
   private async getHomeSectionsUncached() {
     if (this.isHdStudio()) {
       const hHome =
         (await this.getHdStudioHomeSections()) ||
-        (await this.getKinobaseHomeSections()) ||
-        (await this.getKinogoHomeSections());
+        (await this.fetchFallbackHomeSections(['kinobase', 'kinogo']));
       if (hHome) return hHome;
       return FALLBACK_HOME_SECTIONS;
     }
     if (this.isKinobase()) {
       const kHome =
         (await this.getKinobaseHomeSections()) ||
-        (await this.getKinogoHomeSections()) ||
-        (await this.getHdStudioHomeSections());
+        (await this.fetchFallbackHomeSections(['kinogo', 'hdstudio']));
       if (kHome) return kHome;
       return FALLBACK_HOME_SECTIONS;
     }
     if (this.isKinogo()) {
       const gHome =
         (await this.getKinogoHomeSections()) ||
-        (await this.getKinobaseHomeSections()) ||
-        (await this.getHdStudioHomeSections());
+        (await this.fetchFallbackHomeSections(['kinobase', 'hdstudio']));
       if (gHome) return gHome;
       return FALLBACK_HOME_SECTIONS;
     }
     try {
-      const html = await this.fetchHtml(this.activeMirror);
+      const html = await this.fetchHtml(this.activeMirror, 0, Math.min(this.timeoutMs, 6000));
       if (this.isAntiBot(html)) {
-        console.warn('[RezkaProvider] Active mirror protected by anti-bot. Trying Kinobase / Kinogo fallback.');
-        const kHome = (await this.getKinobaseHomeSections()) || (await this.getKinogoHomeSections());
+        console.warn('[RezkaProvider] Active mirror protected by anti-bot. Trying Kinobase / Kinogo / HDStudio fallback.');
+        const kHome = await this.fetchFallbackHomeSections(['kinobase', 'kinogo', 'hdstudio']);
         if (kHome) return kHome;
         return await this.fetchLiveRezkaHomeSections();
       }
@@ -5076,8 +5337,8 @@ export class RezkaProvider implements IProvider {
       const allItems = this.filterNonCamRipItems(rawItems);
 
       if (allItems.length === 0) {
-        console.warn('[RezkaProvider] Parsed 0 items from mirror. Trying Kinobase / Kinogo fallback.');
-        const kHome = (await this.getKinobaseHomeSections()) || (await this.getKinogoHomeSections());
+        console.warn('[RezkaProvider] Parsed 0 items from mirror. Trying Kinobase / Kinogo / HDStudio fallback.');
+        const kHome = await this.fetchFallbackHomeSections(['kinobase', 'kinogo', 'hdstudio']);
         if (kHome) return kHome;
         return await this.fetchLiveRezkaHomeSections();
       }
@@ -5134,8 +5395,8 @@ export class RezkaProvider implements IProvider {
         expected: expected.slice(0, 16),
       };
     } catch (err) {
-      console.warn('[RezkaProvider] Error fetching home sections, trying Kinobase / Kinogo:', err);
-      const kHome = (await this.getKinobaseHomeSections()) || (await this.getKinogoHomeSections());
+      console.warn('[RezkaProvider] Error fetching home sections, trying Kinobase / Kinogo / HDStudio:', err);
+      const kHome = await this.fetchFallbackHomeSections(['kinobase', 'kinogo', 'hdstudio']);
       if (kHome) return kHome;
       return await this.fetchLiveRezkaHomeSections();
     }
@@ -5201,7 +5462,7 @@ export class RezkaProvider implements IProvider {
       }
 
       const targetUrl = `${this.activeMirror}${path}`;
-      const html = await this.fetchHtml(targetUrl);
+      const html = await this.fetchHtml(targetUrl, 1, Math.min(this.timeoutMs, 9000));
       if (this.isAntiBot(html)) {
         throw new Error('Anti-bot challenge active');
       }
@@ -5328,7 +5589,7 @@ export class RezkaProvider implements IProvider {
               'User-Agent': BROWSER_USER_AGENT,
             },
             body: formData.toString(),
-            signal: AbortSignal.timeout(2500),
+            signal: createTimeoutSignal(2500),
           });
 
           if (!res.ok) continue;
@@ -5623,7 +5884,7 @@ export class RezkaProvider implements IProvider {
               const tryUrl = urlPath ? `${mirror}${urlPath}` : targetUrl;
               const res = await appFetch(tryUrl, {
                 headers: this.getHeaders(mirror),
-                signal: AbortSignal.timeout(4000),
+                signal: createTimeoutSignal(4000),
               });
               if (!res.ok) throw new Error(`HTTP ${res.status}`);
               const body = await res.text();
@@ -6096,7 +6357,7 @@ export class RezkaProvider implements IProvider {
               'User-Agent': BROWSER_USER_AGENT,
             },
             body: formData.toString(),
-            signal: AbortSignal.timeout(this.timeoutMs),
+            signal: createTimeoutSignal(this.timeoutMs),
           });
 
           if (!res.ok) continue;
@@ -6341,7 +6602,7 @@ export class RezkaProvider implements IProvider {
       try {
         const ppRes = await appFetch(
           `https://ru.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(searchQuery)}&gsrlimit=4&prop=pageprops&ppprop=wikibase_item&format=json`,
-          { headers: wikiHeaders, signal: AbortSignal.timeout(2800) }
+          { headers: wikiHeaders, signal: createTimeoutSignal(2800) }
         );
         if (!ppRes.ok) continue;
         const ppJson: any = await ppRes.json();
@@ -6354,7 +6615,7 @@ export class RezkaProvider implements IProvider {
 
         const wdRes = await appFetch(
           `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(qids.join('|'))}&props=claims&format=json`,
-          { headers: wikiHeaders, signal: AbortSignal.timeout(2800) }
+          { headers: wikiHeaders, signal: createTimeoutSignal(2800) }
         );
         if (!wdRes.ok) continue;
         const wdJson: any = await wdRes.json();
@@ -6382,7 +6643,7 @@ export class RezkaProvider implements IProvider {
           'Accept-Language': 'ru-RU,ru;q=0.9',
         },
         skipCookies: true,
-        signal: AbortSignal.timeout(6000),
+        signal: createTimeoutSignal(6000),
       });
       if (!res.ok) return [];
       const html = await res.text();
@@ -6415,7 +6676,7 @@ export class RezkaProvider implements IProvider {
         const searchQuery = year ? `${cleanTitle} ${year} фильм` : `${cleanTitle} фильм`;
         const srRes = await appFetch(
           `https://ru.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchQuery)}&format=json`,
-          { headers: wikiHeaders, signal: AbortSignal.timeout(2800) }
+          { headers: wikiHeaders, signal: createTimeoutSignal(2800) }
         );
         if (srRes.ok) {
           const srJson: any = await srRes.json();
@@ -6423,7 +6684,7 @@ export class RezkaProvider implements IProvider {
           if (pageId) {
             const exRes = await appFetch(
               `https://ru.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&pageids=${pageId}&format=json`,
-              { headers: wikiHeaders, signal: AbortSignal.timeout(2800) }
+              { headers: wikiHeaders, signal: createTimeoutSignal(2800) }
             );
             if (exRes.ok) {
               const exJson: any = await exRes.json();
@@ -7004,7 +7265,7 @@ export class RezkaProvider implements IProvider {
                 'User-Agent': BROWSER_USER_AGENT,
               },
               body: formData.toString(),
-              signal: AbortSignal.timeout(isUnreleasedMovie ? 2500 : Math.min(this.timeoutMs, 4000)),
+              signal: createTimeoutSignal(isUnreleasedMovie ? 2500 : Math.min(this.timeoutMs, 4000)),
             });
 
             if (!res.ok) {
@@ -7145,7 +7406,7 @@ export class RezkaProvider implements IProvider {
           'Referer': this.activeMirror,
         },
         body: formData.toString(),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: createTimeoutSignal(this.timeoutMs),
       });
 
       const html = await res.text();
@@ -7256,7 +7517,7 @@ export class RezkaProvider implements IProvider {
     }
     try {
       const url = `${this.activeMirror}/search/?do=search&subaction=search&q=${encodeURIComponent(query)}&page=${page}`;
-      const html = await this.fetchHtml(url);
+      const html = await this.fetchHtml(url, 0, Math.min(this.timeoutMs, 8000));
       if (this.isAntiBot(html)) throw new Error('Anti-bot challenge');
       const $ = cheerio.load(html);
 

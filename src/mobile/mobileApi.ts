@@ -1,4 +1,5 @@
 import { ProviderManager } from '../core/providers/manager';
+import { appFetch, createTimeoutSignal } from '../core/providers/rezka/provider';
 import { translateTitlesBatch, fetchSubtitleTrack } from '../core/providers/rezka/localization';
 import {
   APP_VERSION,
@@ -10,7 +11,9 @@ import {
   DEFAULT_USER_SETTINGS,
   GITHUB_REPO,
   GITHUB_RELEASES_LATEST_URL,
+  HDREZKA_MIRRORS,
   OPEN_MIRROR_SEEDS,
+  RETIRED_MIRRORS,
   compareVersions,
   getUpdateTier,
   isBadMirrorUrl,
@@ -219,12 +222,25 @@ export function createMobileApi() {
 
   const providerManager = ProviderManager.getInstance();
 
+  const isStaleProxyMirror = (m?: string) => {
+    if (!m) return true;
+    if (isBadMirrorUrl(m)) return true;
+    try {
+      const h = new URL(m).hostname.toLowerCase();
+      return h === 'localhost' || h === '127.0.0.1';
+    } catch {
+      return false;
+    }
+  };
+
   const applyStoreMirrors = () => {
-    const cleanMirrors = (store.settings.app.mirrors || DEFAULT_MIRRORS).filter((m) => !isBadMirrorUrl(m));
+    const cleanMirrors = (store.settings.app.mirrors || DEFAULT_MIRRORS).filter((m) => !isStaleProxyMirror(m));
     if (cleanMirrors.length === 0) cleanMirrors.push(...OPEN_MIRROR_SEEDS);
-    const activeMirror = isBadMirrorUrl(store.settings.app.activeMirror)
+    const activeMirror = isStaleProxyMirror(store.settings.app.activeMirror)
       ? cleanMirrors[0]
       : store.settings.app.activeMirror;
+    store.settings.app.mirrors = cleanMirrors;
+    store.settings.app.activeMirror = activeMirror;
     providerManager.getProvider().setMirrors(cleanMirrors);
     providerManager.getProvider().setActiveMirror(activeMirror);
   };
@@ -519,11 +535,61 @@ export function createMobileApi() {
     searchAdvanced: (query: string, page = 1) => providerManager.getProvider().searchAdvanced(query, page),
     checkMirrors: async () => {
       const provider = providerManager.getProvider();
-      const baseMirrors = store.settings.app.mirrors || DEFAULT_MIRRORS;
-      const allMirrors = Array.from(new Set([...baseMirrors, ...ANIME_MIRROR_SEEDS]));
-      provider.setMirrors(baseMirrors);
-      const statuses = await provider.checkMirrors(allMirrors);
-      return statuses;
+      const cleanedMirrors = (store.settings.app.mirrors || DEFAULT_MIRRORS).filter((m) => !isStaleProxyMirror(m));
+      const animeMirrors = Array.from(new Set(ANIME_MIRROR_SEEDS.filter((m) => !isBadMirrorUrl(m))));
+      const animeSet = new Set(animeMirrors);
+      const mainMirrors = Array.from(
+        new Set([...OPEN_MIRROR_SEEDS, ...HDREZKA_MIRRORS, ...RETIRED_MIRRORS, ...cleanedMirrors])
+      ).filter((m) => !animeSet.has(m));
+      const allToCheck = Array.from(new Set([...mainMirrors, ...animeMirrors]));
+      const statuses = await provider.checkMirrors(allToCheck);
+      const mainStatuses = statuses.filter((s) => !animeSet.has(s.url));
+      const animeStatuses = statuses
+        .filter((s) => animeSet.has(s.url))
+        .sort((a, b) => {
+          const rank = (s: typeof a) => (s.isAvailable ? (s.needsVerification ? 1 : 0) : 2);
+          const diff = rank(a) - rank(b);
+          return diff !== 0 ? diff : a.latencyMs - b.latencyMs;
+        });
+      const cleanStatuses = mainStatuses.filter((s) => s.isAvailable && !s.needsVerification);
+
+      if (cleanStatuses.length > 0) {
+        const isRezkaOpen = (url: string) =>
+          !animeSet.has(url) &&
+          !url.includes('kinobase.org') &&
+          !url.includes('kinovod.pro') &&
+          !url.includes('kinogo.') &&
+          !url.includes('hdstudio.org');
+        const sortedClean = cleanStatuses.slice().sort((a, b) => {
+          const aRezka = isRezkaOpen(a.url) ? 0 : 1;
+          const bRezka = isRezkaOpen(b.url) ? 0 : 1;
+          if (aRezka !== bRezka) return aRezka - bRezka;
+          return a.latencyMs - b.latencyMs;
+        });
+        const prunedMirrors = sortedClean.map((s) => s.url);
+        const nextActive = isRezkaOpen(sortedClean[0].url)
+          ? sortedClean[0].url
+          : prunedMirrors.includes(provider.getActiveMirror())
+            ? provider.getActiveMirror()
+            : prunedMirrors[0];
+        provider.setMirrors(prunedMirrors);
+        provider.setActiveMirror(nextActive);
+        if (
+          nextActive !== store.settings.app.activeMirror ||
+          prunedMirrors.join('|') !== (store.settings.app.mirrors || []).join('|')
+        ) {
+          store.settings.app.activeMirror = nextActive;
+          store.settings.app.mirrors = prunedMirrors;
+          persistStore();
+        }
+        return [...sortedClean, ...animeStatuses];
+      }
+
+      if (mainMirrors.join('|') !== (store.settings.app.mirrors || []).join('|')) {
+        store.settings.app.mirrors = mainMirrors;
+        persistStore();
+      }
+      return [...mainStatuses, ...animeStatuses];
     },
     setActiveMirror: async (mirror: string) => {
       providerManager.getProvider().setActiveMirror(mirror);
@@ -536,15 +602,35 @@ export function createMobileApi() {
       return false;
     },
     findOnlineMirrors: async () => {
-      const res = await providerManager.getProvider().findOnlineMirrors();
-      if (res.all.length > 0) {
-        store.settings.app.mirrors = res.all;
-        persistStore();
+      const provider = providerManager.getProvider();
+      const result = await provider.findOnlineMirrors();
+      const merged = Array.from(
+        new Set([...(provider.getMirrors() || result.all || [])].filter((m) => !isStaleProxyMirror(m)))
+      );
+      const currentActive = provider.getActiveMirror();
+      const nextActive = merged.includes(currentActive)
+        ? currentActive
+        : merged.includes(store.settings.app.activeMirror)
+          ? store.settings.app.activeMirror
+          : (merged[0] || store.settings.app.activeMirror);
+      if (merged.length > 0) {
+        provider.setMirrors(merged);
+        if (nextActive) provider.setActiveMirror(nextActive);
+        if (
+          nextActive !== store.settings.app.activeMirror ||
+          merged.join('|') !== (store.settings.app.mirrors || []).join('|')
+        ) {
+          store.settings.app.activeMirror = nextActive;
+          store.settings.app.mirrors = merged;
+          persistStore();
+        }
       }
-      return res;
+      return { added: result.added, all: merged.length > 0 ? merged : result.all };
     },
-    translateTitles: (titles: string[], targetLang: 'uk' | 'en') => translateTitlesBatch(titles, targetLang),
-    getSubtitleTrack: (params: any) => fetchSubtitleTrack(params),
+    translateTitles: (titles: string[], targetLang: 'uk' | 'en') =>
+      translateTitlesBatch(titles, targetLang, appFetch as unknown as typeof fetch),
+    getSubtitleTrack: (params: any) =>
+      fetchSubtitleTrack(params, appFetch as unknown as typeof fetch),
 
     // Watch History
     getWatchHistory: async (limit = 100) => {
@@ -751,8 +837,9 @@ export function createMobileApi() {
     checkForUpdates: async (): Promise<UpdateInfo> => {
       const channel = store.settings.app.updateChannel === 'dev' ? 'dev' : 'stable';
       try {
-        const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=20`, {
+        const res = await appFetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=20`, {
           headers: { Accept: 'application/vnd.github+json' },
+          signal: createTimeoutSignal(8000),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const releases = await res.json();
@@ -1081,6 +1168,19 @@ export function createMobileApi() {
 export function installMobileBridgeIfNeeded(): boolean {
   if (typeof window === 'undefined') return false;
   if ((window as any).api) return false;
+
+  // Polyfill AbortSignal.timeout for older Android WebViews (< Chromium 103)
+  if (typeof AbortSignal !== 'undefined' && typeof (AbortSignal as any).timeout !== 'function') {
+    (AbortSignal as any).timeout = (ms: number) => {
+      const controller = new AbortController();
+      setTimeout(() => {
+        try {
+          controller.abort();
+        } catch {}
+      }, Math.max(0, ms));
+      return controller.signal;
+    };
+  }
 
   const mobileApi = createMobileApi();
   (window as any).api = mobileApi;

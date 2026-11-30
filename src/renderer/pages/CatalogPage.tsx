@@ -4,6 +4,7 @@ import { MediaItem, ContentType } from '../../shared/types';
 import { GENRES } from '../../shared/constants';
 import { ChevronLeft, ChevronRight, Film, Tv, Smile, Sparkles, Clapperboard, Flame } from 'lucide-react';
 import { useTranslation } from '../i18n';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import appLogo from '../assets/logo.png';
 
 interface CatalogPageProps {
@@ -12,6 +13,7 @@ interface CatalogPageProps {
 
 export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' }) => {
   const { t, translateGenre } = useTranslation();
+  const activeMirror = useSettingsStore((s) => s.settings.app.activeMirror);
   const [contentType, setContentType] = useState<ContentType>(initialType);
   const [selectedGenre, setSelectedGenre] = useState<string>('');
   const [selectedSort, setSelectedSort] = useState<'last' | 'popular' | 'watching'>('last');
@@ -28,7 +30,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
 
   useEffect(() => {
     loadCatalog();
-  }, [contentType, selectedGenre, selectedSort, page]);
+  }, [contentType, selectedGenre, selectedSort, page, activeMirror]);
 
   const loadCatalog = async () => {
     if (!window.api) return;

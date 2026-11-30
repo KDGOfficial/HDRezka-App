@@ -17,7 +17,7 @@ import appLogo from '../assets/logo.png';
 
 export const HomePage: React.FC = () => {
   const { setPage, watchHistory, loadWatchHistory, removeFromWatchHistory } = useMediaStore();
-  const { settings, mirrorsStatus, verificationEpoch, verifyMirror, setInterestsModalOpen } = useSettingsStore();
+  const { settings, mirrorsStatus, isFindingMirrors, verificationEpoch, verifyMirror, setInterestsModalOpen } = useSettingsStore();
   const { t } = useTranslation();
 
   const [activeTab, setActiveTab] = useState<'all' | 'continue'>('all');
@@ -31,11 +31,34 @@ export const HomePage: React.FC = () => {
   const [expected, setExpected] = useState<MediaItem[]>([]);
   const [tasteBoostItems, setTasteBoostItems] = useState<MediaItem[]>([]);
   const homeReqSeqRef = useRef(0);
+  const wasFindingMirrorsRef = useRef(false);
+  const pendingMirrorRecoveryRef = useRef(false);
 
   useEffect(() => {
+    pendingMirrorRecoveryRef.current = false;
     loadWatchHistory();
     loadHomeData();
   }, [settings.app.activeMirror, verificationEpoch]);
+
+  useEffect(() => {
+    if (isFindingMirrors) {
+      wasFindingMirrorsRef.current = true;
+      return;
+    }
+    if (wasFindingMirrorsRef.current) {
+      wasFindingMirrorsRef.current = false;
+      pendingMirrorRecoveryRef.current = true;
+    }
+    if (pendingMirrorRecoveryRef.current) {
+      const isEmpty = !hero && popular.length === 0 && newReleases.length === 0 && topMovies.length === 0;
+      if (!loading && isEmpty) {
+        pendingMirrorRecoveryRef.current = false;
+        loadHomeData();
+      } else if (!loading) {
+        pendingMirrorRecoveryRef.current = false;
+      }
+    }
+  }, [isFindingMirrors, loading]);
 
   // Fetch extra genre/type candidates aligned with the user's evolving taste profile
   const tasteKey = useMemo(() => {
