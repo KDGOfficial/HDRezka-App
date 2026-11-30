@@ -222,6 +222,9 @@ test('v0.7.1 Android project, separate CI workflow, rebranding, icons, and rules
   assert.match(gradle, /versionCode\s+701/);
   assert.match(gradle, /applicationId\s+"com\.hdrezka\.app"/);
 
+  const gradleWrapper = fs.readFileSync(path.join(rootDir, 'android/gradle/wrapper/gradle-wrapper.properties'), 'utf8');
+  assert.match(gradleWrapper, /gradle-8\.\d+/);
+
   const manifest = fs.readFileSync(path.join(rootDir, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
   assert.match(manifest, /android:usesCleartextTraffic="true"/);
 
