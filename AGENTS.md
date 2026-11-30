@@ -29,14 +29,15 @@
     - Android: отдельный тег `android-v<версия>` ➔ запускает `.github/workflows/release-android.yml` ➔ публикует **отдельный GitHub Release** `HDREZKA Android v<версия>` с установочным APK `HDREZKA-Android-<версия>.apk` и `SHA256SUMS-android.txt`.
     - Автообновление Windows-клиента (`selectReleaseForChannel`) обязано игнорировать теги `android-*`, а автообновление Android-клиента (`selectAndroidRelease`) — выбирать только теги `android-*` и `.apk` артефакты.
 
-- **Обязательное создание GitHub Release для каждого обновления версии (ДЕЛАЙ ВСЁ САМ)**:
+- **Обязательное создание GitHub Release (ПК + Android APK) для каждого обновления версии (ДЕЛАЙ ВСЁ САМ)**:
   - При каждом повышении версии **СТРОГО ОБЯЗАТЕЛЬНО** самостоятельно создавать коммит, **два тега** (`v<версия>` для ПК и `android-v<версия>` для Android) и пушить изменения в удаленный репозиторий: `git push origin main && git push origin v<версия> && git push origin android-v<версия>`.
+  - **Всегда выпускать APK-релиз на GitHub**: каждый релиз обязан сопровождаться публикацией установочного `HDREZKA-Android-<версия>.apk` на GitHub Releases через тег `android-v<версия>` (`.github/workflows/release-android.yml`). Запрещено выпускать ПК-релиз без Android APK-релиза.
   - **Полная автономность релизов**: Агент обязан выполнять весь процесс самостоятельно без ожидания подтверждения от пользователя и без откладывания («делай всё сам»). Не допускается завершать задачу словами «не создавался git-тег/релиз» — агент обязан закоммитить изменения, поставить оба тега и сделать push, запуская автоматические GitHub Actions workflow (`release.yml` и `release-android.yml`).
   - Без опубликованных на GitHub релизов клиенты ПК и Android не увидят обновление и не смогут получить новые сборки.
 
 ## CI/CD и исполняемые файлы в релизах на GitHub (СТРОГО ОБЯЗАТЕЛЬНО)
-- **Обязательная сборка дистрибутива в CI/CD**:
-  - В репозитории всегда должен быть настроен и поддерживаться рабочий GitHub Actions workflow (`.github/workflows/release.yml`), автоматически запускающий сборку приложения под Windows при пуше тегов `v*` (или ручном запуске через `workflow_dispatch`).
+- **Обязательная сборка дистрибутивов в CI/CD (Windows + Android APK)**:
+  - В репозитории всегда должны быть настроены и поддерживаться рабочие GitHub Actions workflow: `.github/workflows/release.yml` (сборка Windows при пуше тегов `v*`) и `.github/workflows/release-android.yml` (сборка `HDREZKA-Android-<версия>.apk` и публикация Android-релиза на GitHub при пуше тегов `android-v*` или через `workflow_dispatch`).
 - **Обязательное прикрепление `.exe` артефактов и резервного `NoSAC` `.zip` к релизу**:
   - Каждый GitHub Release **обязан содержать исполняемые файлы**: инсталлятор `HDREZKA-Setup-<версия>.exe` и портативную версию `HDREZKA-Portable-<версия>.exe` (Portable-версию **нельзя забрасывать**).
   - Рядом с ними CI собирает резервный архив `HDREZKA-NoSAC-<версия>.zip` с оригинальным немодифицированным `node_modules/electron/dist/electron.exe` (обход блокировки Windows 11 Smart App Control) и включает `.exe` и `.zip` в `SHA256SUMS.txt`.
