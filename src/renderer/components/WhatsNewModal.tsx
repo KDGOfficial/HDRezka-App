@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { UserCheck, Headphones, Cloud, RefreshCw, ShieldCheck, Check, X, ExternalLink, Send } from 'lucide-react';
+import { Tablet, Smartphone, LayoutGrid, PlayCircle, ShieldCheck, Check, X, ExternalLink, Send } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { APP_VERSION, TELEGRAM_CHANNEL_URL } from '../../shared/constants';
 import appLogo from '../assets/logo.png';
@@ -28,22 +28,22 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
 
   const features = [
     {
-      icon: <UserCheck className="w-4 h-4 text-brand-crimson" />,
+      icon: <Tablet className="w-4 h-4 text-brand-crimson" />,
       title: t.whatsNew.f1_title,
       desc: t.whatsNew.f1_desc,
     },
     {
-      icon: <Headphones className="w-4 h-4 text-brand-orange" />,
+      icon: <Smartphone className="w-4 h-4 text-brand-orange" />,
       title: t.whatsNew.f2_title,
       desc: t.whatsNew.f2_desc,
     },
     {
-      icon: <Cloud className="w-4 h-4 text-brand-gold" />,
+      icon: <LayoutGrid className="w-4 h-4 text-brand-gold" />,
       title: t.whatsNew.f3_title,
       desc: t.whatsNew.f3_desc,
     },
     {
-      icon: <RefreshCw className="w-4 h-4 text-emerald-400" />,
+      icon: <PlayCircle className="w-4 h-4 text-emerald-400" />,
       title: t.whatsNew.f4_title,
       desc: t.whatsNew.f4_desc,
     },

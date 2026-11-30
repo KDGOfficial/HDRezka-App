@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Heart } from 'lucide-react';
 import { MediaCard } from '../components/MediaCard';
+import { MobileLibrarySwitcher } from '../components/MobileNav';
 import { useMediaStore } from '../stores/useMediaStore';
 import { MediaItem } from '../../shared/types';
 import { useTranslation } from '../i18n';
@@ -29,6 +30,7 @@ export const FavoritesPage: React.FC = () => {
 
   return (
     <div className="w-full pb-16 text-left select-none animate-fadeIn">
+      <MobileLibrarySwitcher />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 pb-5 border-b border-white/[0.06]">
         <div>

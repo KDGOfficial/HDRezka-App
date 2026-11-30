@@ -8,6 +8,8 @@ import {
   Search,
   ChevronLeft,
   RefreshCw,
+  Layers,
+  History,
 } from 'lucide-react';
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
@@ -39,24 +41,30 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
 
   return (
     <header
-      className="sticky top-0 z-40 flex items-center justify-between px-3.5 py-2.5 bg-[#0B070A]/92 backdrop-blur-xl border-b border-white/[0.08]"
-      style={{ paddingTop: 'max(0.625rem, env(safe-area-inset-top))' }}
+      className="mobile-top-bar sticky top-0 z-40 flex items-center justify-between gap-2 px-3.5 py-2 bg-[#0B070A]/92 backdrop-blur-xl border-b border-white/[0.08]"
+      style={{
+        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+        paddingLeft: 'max(0.875rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.875rem, env(safe-area-inset-right))',
+      }}
     >
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center gap-2 min-w-0">
         {showBack ? (
           <button
+            type="button"
             onClick={goBack}
             aria-label={t.common.back}
-            className="w-10 h-10 rounded-xl flex items-center justify-center bg-white/[0.06] active:scale-95 text-white transition-transform"
+            className="w-10 h-10 rounded-xl flex items-center justify-center bg-white/[0.06] active:scale-95 text-white transition-transform shrink-0"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
         ) : null}
         <button
+          type="button"
           onClick={() => setPage('home')}
-          className="flex items-center gap-2.5 min-w-0 active:opacity-80"
+          className="flex items-center gap-2 min-w-0 active:opacity-80"
         >
-          <div className="logo-ring w-9 h-9 rounded-full p-[2px] shrink-0">
+          <div className="logo-ring w-8 h-8 sm:w-9 sm:h-9 rounded-full p-[2px] shrink-0">
             <img
               src={appLogo}
               alt="HDREZKA"
@@ -64,17 +72,17 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             />
           </div>
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-display font-black text-base tracking-tight text-white truncate">
+            <span className="font-display font-black text-sm sm:text-base tracking-tight text-white truncate">
               HDREZKA
             </span>
-            <span className="logo-pill px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white/90">
+            <span className="hidden min-[360px]:inline-flex logo-pill px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white/90 shrink-0">
               Android
             </span>
           </div>
         </button>
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => setProfileModalOpen(true)}
@@ -91,6 +99,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
         </button>
         {syncEnabled && !activeProfile?.localOnly && onSyncNow && (
           <button
+            type="button"
             onClick={onSyncNow}
             aria-label={t.sync.syncNow}
             className="w-10 h-10 rounded-xl flex items-center justify-center bg-white/[0.06] active:scale-95 text-white/85 transition-transform"
@@ -99,6 +108,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
           </button>
         )}
         <button
+          type="button"
           onClick={() => setPage('search')}
           aria-label={t.nav.search}
           className="w-10 h-10 rounded-xl flex items-center justify-center bg-white/[0.06] active:scale-95 text-white transition-transform"
@@ -160,25 +170,32 @@ export const MobileBottomNav: React.FC = () => {
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-40 bg-[#0E090D]/95 backdrop-blur-xl border-t border-white/[0.09] px-1.5 pt-1.5"
-      style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+      aria-label={t.nav.mainNavigation}
+      className="mobile-bottom-nav fixed bottom-0 left-0 right-0 z-40 bg-[#0E090D]/95 backdrop-blur-xl border-t border-white/[0.09] px-1.5 pt-1.5"
+      style={{
+        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(0.375rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.375rem, env(safe-area-inset-right))',
+      }}
     >
-      <div className="grid grid-cols-5 gap-1 max-w-lg mx-auto">
+      <div className="grid grid-cols-5 gap-1 max-w-xl mx-auto">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = tab.activePages.includes(currentPage);
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={tab.onClick}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-all active:scale-95 ${
+              aria-current={isActive ? 'page' : undefined}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-all active:scale-95 ${
                 isActive
                   ? 'text-white bg-gradient-to-br from-[#FF124F]/25 via-[#FF333D]/20 to-[#FF7A00]/25 border border-[#FF333D]/35'
                   : 'text-white/55 hover:text-white/85'
               }`}
             >
               <Icon className={`w-5 h-5 ${isActive ? 'text-[#FF4D4D]' : ''}`} />
-              <span className="text-[10px] font-semibold leading-tight truncate max-w-full">
+              <span className="mobile-bottom-nav-label text-[10px] font-semibold leading-tight truncate max-w-full">
                 {tab.label}
               </span>
             </button>
@@ -186,5 +203,39 @@ export const MobileBottomNav: React.FC = () => {
         })}
       </div>
     </nav>
+  );
+};
+
+export const MobileLibrarySwitcher: React.FC = () => {
+  const { currentPage, setPage } = useMediaStore();
+  const { t } = useTranslation();
+
+  const items: Array<{ id: AppPage; label: string; icon: React.FC<{ className?: string }> }> = [
+    { id: 'favorites', label: t.nav.favorites, icon: Heart },
+    { id: 'collections', label: t.nav.collections, icon: Layers },
+    { id: 'history', label: t.nav.history, icon: History },
+  ];
+
+  return (
+    <div className="mobile-library-switcher hidden mb-4 p-1 rounded-2xl cinema-panel grid-cols-3 gap-1">
+      {items.map((item) => {
+        const Icon = item.icon;
+        const active = currentPage === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setPage(item.id)}
+            aria-current={active ? 'page' : undefined}
+            className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold transition-all active:scale-95 ${
+              active ? 'btn-ember text-white' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 };

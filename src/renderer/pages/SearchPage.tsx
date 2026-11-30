@@ -125,8 +125,8 @@ export const SearchPage: React.FC = () => {
       {/* Spotlight Search Hero */}
       <div className="max-w-2xl mx-auto mb-9">
         <form onSubmit={handleSearchSubmit} className="relative">
-          <div className="flex items-center cinema-panel rounded-full p-2 pl-5 focus-within:border-brand-ember focus-within:ring-2 focus-within:ring-brand-crimson/25">
-            <Search className="w-5 h-5 text-brand-orange mr-3 flex-shrink-0" aria-hidden="true" />
+          <div className="flex items-center cinema-panel rounded-full p-1.5 pl-3.5 sm:p-2 sm:pl-5 focus-within:border-brand-ember focus-within:ring-2 focus-within:ring-brand-crimson/25">
+            <Search className="w-4 h-4 sm:w-5 sm:h-5 text-brand-orange mr-2.5 sm:mr-3 flex-shrink-0" aria-hidden="true" />
             <input
               type="text"
               value={query}
@@ -139,7 +139,7 @@ export const SearchPage: React.FC = () => {
               }}
               aria-label={t.search.placeholder}
               placeholder={t.search.placeholder}
-              className="bg-transparent border-none outline-none text-white w-full text-sm placeholder-zinc-500 font-semibold"
+              className="bg-transparent border-none outline-none text-white w-full text-sm placeholder-zinc-500 font-semibold min-w-0"
               autoFocus
             />
             {query && (
@@ -157,7 +157,7 @@ export const SearchPage: React.FC = () => {
             )}
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 flex-shrink-0 cursor-pointer"
+              className="px-4 sm:px-6 py-2 sm:py-2.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 flex-shrink-0 cursor-pointer"
             >
               {t.nav.search}
             </button>

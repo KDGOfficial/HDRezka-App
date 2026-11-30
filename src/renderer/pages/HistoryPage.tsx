@@ -3,6 +3,7 @@ import { History, Play, Trash2, Clock } from 'lucide-react';
 import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { MobileLibrarySwitcher } from '../components/MobileNav';
 import { formatRelativeTime, formatDuration, getResumableTime, selectPreferredTranslatorId } from '../../shared/utils';
 import { useTranslation } from '../i18n';
 import appLogo from '../assets/logo.png';
@@ -65,8 +66,9 @@ export const HistoryPage: React.FC = () => {
 
   return (
     <div className="w-full pb-16 text-left select-none animate-fadeIn">
+      <MobileLibrarySwitcher />
       {/* Header */}
-      <div className="flex items-center justify-between mb-8 pb-5 border-b border-white/[0.06]">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6 sm:mb-8 pb-4 sm:pb-5 border-b border-white/[0.06]">
         <div>
           <h1 className="font-display text-2xl md:text-3xl font-black text-white flex items-center gap-3">
             <span className="w-9 h-9 rounded-2xl play-squircle flex items-center justify-center flex-shrink-0">
@@ -107,13 +109,13 @@ export const HistoryPage: React.FC = () => {
           {watchHistory.map((item) => (
             <div
               key={item.id}
-              className="group flex items-center justify-between p-4 rounded-3xl cinema-panel hover:border-brand-ember/45 transition-all"
+              className="group flex items-center justify-between gap-2 sm:gap-3 p-3 sm:p-4 rounded-2xl sm:rounded-3xl cinema-panel hover:border-brand-ember/45 transition-all"
             >
               <div
-                className="flex items-center gap-4 cursor-pointer flex-1 min-w-0"
+                className="flex items-center gap-3 sm:gap-4 cursor-pointer flex-1 min-w-0"
                 onClick={() => openDetails(item.url || item.mediaId, item)}
               >
-                <div className="cinema-player-surface relative w-16 h-24 rounded-2xl overflow-hidden flex-shrink-0 shadow-md border border-white/[0.08]">
+                <div className="cinema-player-surface relative w-16 h-24 rounded-xl sm:rounded-2xl overflow-hidden flex-shrink-0 shadow-md border border-white/[0.08]">
                   {item.poster && !failedPosters[item.id] ? (
                     <img
                       src={item.poster}
@@ -137,7 +139,7 @@ export const HistoryPage: React.FC = () => {
                   <h3 className="font-display text-sm md:text-base font-black text-white group-hover:text-brand-orange transition-colors truncate">
                     {item.title}
                   </h3>
-                  <div className="flex items-center gap-2 text-xs text-zinc-400 mt-1">
+                  <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-zinc-400 mt-1">
                     {item.season && item.episode ? (
                       <span className="font-bold text-zinc-200">
                         {t.details.season} {item.season}, {t.details.episode} {item.episode}
@@ -150,8 +152,8 @@ export const HistoryPage: React.FC = () => {
                   </div>
 
                   {/* Ember Progress Bar */}
-                  <div className="mt-3 flex items-center gap-3 max-w-md">
-                    <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
+                  <div className="mt-2.5 sm:mt-3 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 max-w-md">
+                    <div className="w-full sm:flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
                       <div
                         className="h-full rounded-full"
                         style={{
@@ -160,18 +162,19 @@ export const HistoryPage: React.FC = () => {
                         }}
                       />
                     </div>
-                    <span className="text-[11px] font-mono text-zinc-400 flex-shrink-0 tabular-nums">
+                    <span className="text-[10px] sm:text-[11px] font-mono text-zinc-400 flex-shrink-0 tabular-nums">
                       {formatDuration(item.currentTime)} / {formatDuration(item.duration)} ({item.percent}%)
                     </span>
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5 pl-4 flex-shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2.5 pl-1 sm:pl-4 flex-shrink-0">
                 <button
                   type="button"
                   onClick={() => handleResume(item.url || item.mediaId, item.season, item.episode, item.currentTime, item.duration)}
-                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-full btn-ember text-white text-xs font-extrabold active:scale-95 cursor-pointer"
+                  aria-label={t.history.resume}
+                  className="flex items-center gap-1.5 p-2.5 sm:px-4 sm:py-2.5 rounded-full btn-ember text-white text-xs font-extrabold active:scale-95 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-white" />
                   <span className="hidden sm:inline">{t.history.resume}</span>
@@ -181,7 +184,7 @@ export const HistoryPage: React.FC = () => {
                   type="button"
                   onClick={() => handleDelete(item.id)}
                   aria-label={t.history.deleteEntry}
-                  className="p-2.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.1] cursor-pointer"
+                  className="p-2 sm:p-2.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.1] cursor-pointer"
                   title={t.history.deleteEntry}
                 >
                   <Trash2 className="w-4 h-4" />

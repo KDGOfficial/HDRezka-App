@@ -81,9 +81,9 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
           {/* Category Pills */}
-          <div className="flex items-center flex-wrap gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto sm:flex-wrap scrollbar-none pb-1 sm:pb-0 max-w-full">
             {categories.map((cat) => {
               const Icon = cat.icon;
               const isActive = contentType === cat.id;
@@ -96,7 +96,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
                     setContentType(cat.id);
                     setPage(1);
                   }}
-                  className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap flex-shrink-0 cursor-pointer ${
                     isActive
                       ? 'btn-ember text-white'
                       : 'bg-white/[0.05] text-zinc-300 hover:text-white hover:bg-white/[0.1] border border-white/[0.08]'
@@ -110,7 +110,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
           </div>
 
           {/* Genre & Sort Dropdowns */}
-          <div className="flex items-center gap-2 flex-wrap flex-shrink-0">
+          <div className="flex items-center gap-2 w-full sm:w-auto flex-shrink-0">
             <select
               aria-label={t.details.genre}
               value={selectedGenre}
@@ -118,7 +118,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
                 setSelectedGenre(e.target.value);
                 setPage(1);
               }}
-              className="bg-dark-surface border border-white/[0.1] rounded-full px-4 py-2 text-xs font-bold text-zinc-200 outline-none hover:border-brand-ember/50 focus:border-brand-ember cursor-pointer"
+              className="flex-1 sm:flex-none min-w-0 bg-dark-surface border border-white/[0.1] rounded-full px-3.5 sm:px-4 py-2 text-xs font-bold text-zinc-200 outline-none hover:border-brand-ember/50 focus:border-brand-ember cursor-pointer"
             >
               {GENRES.map((g) => (
                 <option key={g.id} value={g.id} className="bg-[#140E12] text-white">
@@ -134,7 +134,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
                 setSelectedSort(e.target.value as any);
                 setPage(1);
               }}
-              className="bg-dark-surface border border-white/[0.1] rounded-full px-4 py-2 text-xs font-bold text-zinc-200 outline-none hover:border-brand-ember/50 focus:border-brand-ember cursor-pointer"
+              className="flex-1 sm:flex-none min-w-0 bg-dark-surface border border-white/[0.1] rounded-full px-3.5 sm:px-4 py-2 text-xs font-bold text-zinc-200 outline-none hover:border-brand-ember/50 focus:border-brand-ember cursor-pointer"
             >
               <option value="last" className="bg-[#140E12] text-white">
                 {t.catalog.sortLast}
@@ -162,7 +162,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
           </div>
           <div className="cinema-grid">
             {Array.from({ length: 12 }).map((_, idx) => (
-              <div key={idx} className="w-full min-w-[152px] max-w-[198px] mx-auto space-y-2.5">
+              <div key={idx} className="w-full max-w-[220px] mx-auto space-y-2.5">
                 <div className="w-full aspect-[2/3] rounded-2xl ember-shimmer border border-white/[0.06]" />
                 <div className="h-3.5 w-4/5 rounded-full ember-shimmer" />
                 <div className="h-3 w-1/2 rounded-full ember-shimmer" />

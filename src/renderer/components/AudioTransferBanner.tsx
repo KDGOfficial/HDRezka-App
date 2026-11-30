@@ -27,7 +27,7 @@ export const AudioTransferBanner: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-16 sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 sm:max-w-md z-50 rounded-2xl cinema-glass border border-[#FF333D]/55 shadow-elevated px-4 py-3 flex flex-col gap-2.5 animate-fadeIn select-none"
+      className="floating-bottom-bar fixed left-3 right-3 sm:left-auto sm:right-5 sm:max-w-md z-50 rounded-2xl cinema-glass border border-[#FF333D]/55 shadow-elevated px-4 py-3 flex flex-col gap-2.5 animate-fadeIn select-none"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Layers, Plus, Trash2, Edit2, Folder, ArrowLeft, Download } from 'lucide-react';
 import { Collection, CollectionItem, MediaItem } from '../../shared/types';
 import { MediaCard } from '../components/MediaCard';
+import { MobileLibrarySwitcher } from '../components/MobileNav';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
 
@@ -96,6 +97,7 @@ export const CollectionsPage: React.FC = () => {
 
   return (
     <div className="w-full pb-16 text-left select-none animate-fadeIn">
+      <MobileLibrarySwitcher />
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8 pb-5 border-b border-white/[0.06]">
         <div className="flex items-center gap-3">
@@ -150,7 +152,7 @@ export const CollectionsPage: React.FC = () => {
 
       {/* Create form */}
       {isCreating && (
-        <div className="mb-6 p-4 rounded-3xl cinema-panel border-brand-ember/40 flex items-center gap-3">
+        <div className="mb-6 p-4 rounded-2xl sm:rounded-3xl cinema-panel border-brand-ember/40 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
           <input
             type="text"
             value={newColName}
@@ -160,20 +162,22 @@ export const CollectionsPage: React.FC = () => {
             className="flex-1 bg-[#0B070A] border border-white/[0.12] rounded-full px-4 py-2 text-xs text-white outline-none focus:border-brand-ember"
             autoFocus
           />
-          <button
-            type="button"
-            onClick={handleCreateCollection}
-            className="px-5 py-2 rounded-full btn-ember text-white text-xs font-extrabold cursor-pointer"
-          >
-            {t.collections.create}
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsCreating(false)}
-            className="px-3 py-2 text-xs font-bold text-zinc-400 hover:text-white cursor-pointer"
-          >
-            {t.collections.cancel}
-          </button>
+          <div className="flex items-center gap-2 justify-end">
+            <button
+              type="button"
+              onClick={handleCreateCollection}
+              className="px-5 py-2 rounded-full btn-ember text-white text-xs font-extrabold cursor-pointer"
+            >
+              {t.collections.create}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsCreating(false)}
+              className="px-3 py-2 text-xs font-bold text-zinc-400 hover:text-white cursor-pointer"
+            >
+              {t.collections.cancel}
+            </button>
+          </div>
         </div>
       )}
 
@@ -227,7 +231,7 @@ export const CollectionsPage: React.FC = () => {
                   <div className="w-11 h-11 rounded-2xl bg-brand-crimson/15 border border-brand-ember/35 text-brand-orange flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
                     <Folder className="w-5 h-5" />
                   </div>
-                  <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                     <button
                       type="button"
                       onClick={(e) => {

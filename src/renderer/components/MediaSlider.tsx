@@ -35,25 +35,25 @@ export const MediaSlider: React.FC<MediaSliderProps> = ({
   if (!items || items.length === 0) return null;
 
   return (
-    <section className="w-full mb-11 select-none">
+    <section className="w-full mb-8 sm:mb-11 select-none">
       {/* Row Header */}
-      <div className="flex items-center justify-between mb-4 px-0.5">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center justify-between gap-2 mb-3.5 sm:mb-4 px-0.5">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <span
             className="w-1.5 h-5 rounded-full flex-shrink-0 shadow-glow-sm"
             style={{ background: 'linear-gradient(180deg, #FF124F 0%, #FF7A00 100%)' }}
           />
-          <h2 className="font-display text-lg md:text-xl font-black text-white tracking-tight truncate">
+          <h2 className="font-display text-base sm:text-lg md:text-xl font-black text-white tracking-tight truncate">
             {title}
           </h2>
         </div>
 
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           {onViewAll && (
             <button
               type="button"
               onClick={onViewAll}
-              className="group flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] text-xs font-bold text-zinc-300 hover:text-brand-orange mr-1 cursor-pointer"
+              className="group flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] text-xs font-bold text-zinc-300 hover:text-brand-orange sm:mr-1 cursor-pointer"
             >
               <span>{t.home.viewAll}</span>
               <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
@@ -63,7 +63,7 @@ export const MediaSlider: React.FC<MediaSliderProps> = ({
           <button
             type="button"
             onClick={() => scroll('left')}
-            className="p-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer active:scale-95"
+            className="hidden sm:inline-flex p-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer active:scale-95"
             aria-label={t.common.scrollLeft}
           >
             <ChevronLeft className="w-4 h-4" />
@@ -71,7 +71,7 @@ export const MediaSlider: React.FC<MediaSliderProps> = ({
           <button
             type="button"
             onClick={() => scroll('right')}
-            className="p-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer active:scale-95"
+            className="hidden sm:inline-flex p-2 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer active:scale-95"
             aria-label={t.common.scrollRight}
           >
             <ChevronRight className="w-4 h-4" />
@@ -82,10 +82,10 @@ export const MediaSlider: React.FC<MediaSliderProps> = ({
       {/* Horizontal Filmstrip */}
       <div
         ref={scrollRef}
-        className="flex items-start gap-4 overflow-x-auto pb-4 pt-1.5 px-0.5 scrollbar-none scroll-smooth cinema-stagger"
+        className="flex items-start gap-3 sm:gap-4 overflow-x-auto pb-3 sm:pb-4 pt-1.5 px-0.5 scrollbar-none scroll-smooth cinema-stagger"
       >
         {items.map((item, idx) => (
-          <div key={item.historyId || (item.id ? `${item.id}-${idx}` : idx)} className="flex-shrink-0 w-[168px] md:w-[192px]">
+          <div key={item.historyId || (item.id ? `${item.id}-${idx}` : idx)} className="flex-shrink-0 w-[136px] sm:w-[158px] md:w-[176px] lg:w-[192px]">
             <MediaCard item={item} showProgress={showProgress} onRemove={onRemoveItem} />
           </div>
         ))}

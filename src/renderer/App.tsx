@@ -19,7 +19,13 @@ import { useSettingsStore } from './stores/useSettingsStore';
 import { useAudioBridgeStore } from './stores/useAudioBridgeStore';
 import { useTranslation } from './i18n';
 import { APP_VERSION } from '../shared/constants';
-import { isMobileUI, isCapacitorNative } from '../shared/platform';
+import {
+  getLayoutMode,
+  isAndroidPlatform,
+  isCapacitorNative,
+  LayoutMode,
+  resolveResponsiveLayoutMode,
+} from '../shared/platform';
 
 // Pages
 import { HomePage } from './pages/HomePage';
@@ -70,19 +76,44 @@ export const App: React.FC = () => {
   const { t } = useTranslation();
   const [isWhatsNewOpen, setIsWhatsNewOpen] = React.useState(false);
   const [whatsNewChecked, setWhatsNewChecked] = React.useState(false);
-  const [isMobile, setIsMobile] = React.useState(() => isMobileUI());
+  const [layoutMode, setLayoutMode] = React.useState<LayoutMode>(() => getLayoutMode());
+  const isPhone = layoutMode === 'phone';
+  const isDesktop = layoutMode === 'desktop';
   const [isSyncingNow, setIsSyncingNow] = React.useState(false);
   const promptedInterestsRef = React.useRef(false);
   const promptedGDriveRef = React.useRef(false);
   const mainScrollRef = React.useRef<HTMLElement>(null);
   const lastMouseNavRef = React.useRef(0);
 
-  // Track responsive mobile mode
+  const lastWidthRef = React.useRef<number>(typeof window !== 'undefined' ? window.innerWidth : 0);
+
+  // Track responsive phone / tablet / desktop layout mode & expose dataset attributes for CSS
   useEffect(() => {
-    const onResize = () => setIsMobile(isMobileUI());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const isEditableFocused = () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    };
+    const syncLayout = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      setLayoutMode((prev) => resolveResponsiveLayoutMode(prev, w, h, lastWidthRef.current, isEditableFocused()));
+      lastWidthRef.current = w;
+    };
+    syncLayout();
+    window.addEventListener('resize', syncLayout);
+    window.addEventListener('orientationchange', syncLayout);
+    return () => {
+      window.removeEventListener('resize', syncLayout);
+      window.removeEventListener('orientationchange', syncLayout);
+    };
   }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.layout = layoutMode;
+    document.documentElement.dataset.platform = isAndroidPlatform() ? 'android' : 'desktop';
+  }, [layoutMode]);
 
   // Android hardware back button handling
   useEffect(() => {
@@ -404,16 +435,16 @@ export const App: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen h-[100dvh] w-screen w-[100dvw] bg-dark-void text-white overflow-hidden">
-      {/* Frameless Integrated TitleBar (Desktop) or Mobile Top Bar (Android) */}
-      {isMobile ? (
+      {/* Frameless Integrated TitleBar (Desktop) or Mobile Top Bar (Phone) */}
+      {isPhone ? (
         <MobileTopBar
           onSyncNow={handleManualSync}
           isSyncing={isSyncingNow}
           syncEnabled={Boolean(settings.sync?.enabled || settings.sync?.googleDrive?.connected)}
         />
-      ) : (
+      ) : isDesktop ? (
         <TitleBar />
-      )}
+      ) : null}
 
       {/* Global Update Notification Strip */}
       {updateInfo?.hasUpdate && settings.app?.checkUpdatesOnStart && !isUpdateModalOpen && (() => {
@@ -434,16 +465,16 @@ export const App: React.FC = () => {
             : t.header.downloadUpdateBtn;
 
         return (
-          <div className="btn-ember relative overflow-hidden px-6 py-2 flex items-center justify-between text-xs font-semibold z-30 select-none border-b border-white/15">
+          <div className="btn-ember relative overflow-hidden px-3.5 sm:px-6 py-2 flex items-center justify-between text-xs font-semibold z-30 select-none border-b border-white/15">
             <div className="flex items-center gap-2.5 min-w-0">
               <Sparkles className="w-4 h-4 text-[#FFE29A] animate-pulse flex-shrink-0" aria-hidden="true" />
               <span className="truncate">{bannerText}</span>
             </div>
-            <div className="flex items-center gap-2 flex-shrink-0 ml-4">
+            <div className="flex items-center gap-2 flex-shrink-0 ml-3 sm:ml-4">
               <button
                 type="button"
                 onClick={() => setUpdateModalOpen(true)}
-                className="px-3.5 py-1 rounded-full bg-white text-[#140A0E] font-extrabold text-[11px] hover:bg-amber-50 transition-all shadow-md active:scale-95 cursor-pointer"
+                className="px-3 sm:px-3.5 py-1 rounded-full bg-white text-[#140A0E] font-extrabold text-[11px] hover:bg-amber-50 transition-all shadow-md active:scale-95 cursor-pointer"
               >
                 {ctaLabel}
               </button>
@@ -460,22 +491,24 @@ export const App: React.FC = () => {
 
       {/* Main Cinema Layout */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Collapsible Navigation Rail (Desktop only) */}
-        {!isMobile && <Sidebar />}
+        {/* Collapsible Navigation Rail (Desktop & Android Tablet) */}
+        {!isPhone && <Sidebar />}
 
         {/* Right Cinema Viewport */}
         <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden cinema-canvas">
-          {/* Translucent Floating Command Header (Desktop only) */}
-          {!isMobile && <Header />}
+          {/* Translucent Floating Command Header (Desktop & Android Tablet) */}
+          {!isPhone && <Header />}
 
           {/* Main Scrollable Cinema Canvas (keeps previous listing page mounted when viewing Details so filters & state never reset) */}
           <main
             ref={mainScrollRef}
             data-main-scroll
             className={
-              isMobile
-                ? 'flex-1 overflow-y-auto px-3.5 pt-3 pb-24 scroll-smooth'
-                : 'flex-1 overflow-y-auto px-7 lg:px-9 py-6 scroll-smooth'
+              isPhone
+                ? 'main-phone-scroll flex-1 overflow-y-auto px-3.5 pt-3 pb-24 scroll-smooth'
+                : layoutMode === 'tablet'
+                  ? 'main-tablet-scroll flex-1 overflow-y-auto px-5 md:px-6 lg:px-8 py-5 scroll-smooth'
+                  : 'main-desktop-scroll flex-1 overflow-y-auto px-7 lg:px-9 py-6 scroll-smooth'
             }
           >
             <div className={currentPage === 'details' ? 'hidden' : ''}>
@@ -497,7 +530,7 @@ export const App: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="toast-enter fixed bottom-5 right-5 z-40 inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full cinema-glass border border-brand-ember/45 shadow-elevated text-xs font-bold text-zinc-100 pointer-events-none select-none"
+          className="toast-enter floating-bottom-bar fixed right-3.5 sm:right-5 z-40 inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full cinema-glass border border-brand-ember/45 shadow-elevated text-xs font-bold text-zinc-100 pointer-events-none select-none"
         >
           <span
             className="w-4 h-4 rounded-full border-[2.5px] border-brand-crimson/25 border-t-brand-orange border-r-brand-crimson animate-spin flex-shrink-0"
@@ -547,8 +580,8 @@ export const App: React.FC = () => {
       {/* Wi-Fi Audio Transfer Floating Controls */}
       <AudioTransferBanner />
 
-      {/* Mobile Bottom Navigation Bar (Android / Mobile) */}
-      {isMobile && <MobileBottomNav />}
+      {/* Mobile Bottom Navigation Bar (Android / Phone) */}
+      {isPhone && <MobileBottomNav />}
 
       {/* Overlays & Native Modal Dialogs */}
       <StartupSplash />

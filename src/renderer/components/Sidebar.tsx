@@ -22,6 +22,7 @@ import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation, Locale } from '../i18n';
 import appLogo from '../assets/logo.png';
 import { APP_VERSION } from '../../shared/constants';
+import { isAndroidPlatform } from '../../shared/platform';
 
 interface NavItem {
   id: AppPage;
@@ -50,18 +51,24 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export const Sidebar: React.FC = () => {
-  const { currentPage, setPage, sidebarCollapsed: collapsed, setSidebarCollapsed } = useMediaStore();
+  const { currentPage, setPage, openBrowser, sidebarCollapsed: collapsed, setSidebarCollapsed } = useMediaStore();
   const { activeProfile, setProfileModalOpen } = useSettingsStore();
   const { t, language, setLanguage } = useTranslation();
+  const isAndroid = isAndroidPlatform();
 
   useEffect(() => {
-    const onResize = () => {
+    const syncCollapse = () => {
       if (localStorage.getItem('hdrezka_rail_collapsed') !== null) return;
-      setSidebarCollapsed(window.innerWidth < 960);
+      setSidebarCollapsed(window.innerWidth < (isAndroid ? 1024 : 960));
     };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [setSidebarCollapsed]);
+    syncCollapse();
+    window.addEventListener('resize', syncCollapse);
+    window.addEventListener('orientationchange', syncCollapse);
+    return () => {
+      window.removeEventListener('resize', syncCollapse);
+      window.removeEventListener('orientationchange', syncCollapse);
+    };
+  }, [setSidebarCollapsed, isAndroid]);
 
   const languages: Array<{ code: Locale; label: string }> = [
     { code: 'ru', label: 'RU' },
@@ -87,7 +94,13 @@ export const Sidebar: React.FC = () => {
             <button
               key={item.id}
               type="button"
-              onClick={() => setPage(item.id)}
+              onClick={() => {
+                if (item.id === 'browser' && isAndroid) {
+                  openBrowser();
+                } else {
+                  setPage(item.id);
+                }
+              }}
               title={collapsed ? label : undefined}
               aria-current={isActive ? 'page' : undefined}
               className={`w-full relative flex items-center ${
@@ -116,6 +129,15 @@ export const Sidebar: React.FC = () => {
       className={`${
         collapsed ? 'w-[76px] px-2.5' : 'w-[232px] px-3.5'
       } h-full cinema-rail flex flex-col justify-between py-4 select-none flex-shrink-0 transition-[width] duration-200`}
+      style={
+        isAndroid
+          ? {
+              paddingTop: 'max(1rem, env(safe-area-inset-top))',
+              paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+              paddingLeft: 'max(0.625rem, env(safe-area-inset-left))',
+            }
+          : undefined
+      }
     >
       {/* Top Brand Emblem (Logo Circle + Neon Ring) */}
       <div className={`pb-4 mb-3 border-b border-white/[0.06] flex items-center ${collapsed ? 'justify-center' : 'justify-start'}`}>
@@ -123,13 +145,13 @@ export const Sidebar: React.FC = () => {
           type="button"
           onClick={() => setPage('home')}
           className="flex items-center gap-3 cursor-pointer group text-left min-w-0 rounded-2xl"
-          title="HDREZKA Desktop"
+          title={isAndroid ? 'HDREZKA Android' : 'HDREZKA Desktop'}
         >
           <div className="relative flex-shrink-0">
             <div className="logo-ring rounded-full transition-transform duration-300 group-hover:scale-105">
               <img
                 src={appLogo}
-                alt="HDRezka Desktop"
+                alt="HDREZKA"
                 className="w-10 h-10 rounded-full object-cover block"
               />
             </div>
@@ -145,7 +167,7 @@ export const Sidebar: React.FC = () => {
               </div>
               <div className="flex items-center gap-1.5 mt-1">
                 <span className="logo-pill px-2 py-[1px] rounded-full text-[9px] font-display font-extrabold text-white tracking-wider">
-                  PC
+                  {isAndroid ? 'Android' : 'PC'}
                 </span>
                 <span className="text-[10px] font-mono text-zinc-400 font-semibold">v{APP_VERSION}</span>
               </div>

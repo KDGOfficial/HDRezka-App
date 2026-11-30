@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Search, Bell, Sparkles, X, Star, Settings, Globe, ArrowLeft, ArrowRight, Film, Sun, Moon, Wand2 } from 'lucide-react';
+import { Search, Bell, Sparkles, X, Star, Settings, Globe, ArrowLeft, ArrowRight, Film, Sun, Moon, Wand2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
 import { debounce, getT9Correction, matchesShortcut, formatShortcutLabel, parseShortcut } from '../../shared/utils';
 import { DEFAULT_HOTKEYS } from '../../shared/constants';
+import { isAndroidPlatform } from '../../shared/platform';
 import appLogo from '../assets/logo.png';
 
 export const Header: React.FC = () => {
@@ -21,6 +22,8 @@ export const Header: React.FC = () => {
     openDetails,
     openBrowser,
     watchHistory,
+    sidebarCollapsed,
+    toggleSidebar,
   } = useMediaStore();
   const canGoBack = navIndex > 0;
   const canGoForward = navIndex < navHistory.length - 1;
@@ -177,10 +180,33 @@ export const Header: React.FC = () => {
     openDetails(item.url || item.id, item);
   };
 
+  const isAndroid = isAndroidPlatform();
+
   return (
-    <header className="app-header h-16 w-full border-b border-white/[0.06] px-7 lg:px-9 flex items-center justify-between gap-4 relative z-40 bg-[#0B070A]/92 backdrop-blur-2xl flex-shrink-0">
-      {/* Left: Back / Forward Navigation (preserves scroll & filters) + Spotlight Search */}
-      <div className="flex items-center gap-3 flex-1 min-w-0">
+    <header
+      className="app-header min-h-16 w-full border-b border-white/[0.06] px-4 md:px-6 lg:px-9 py-2.5 flex items-center justify-between gap-2.5 sm:gap-4 relative z-40 bg-[#0B070A]/92 backdrop-blur-2xl flex-shrink-0"
+      style={
+        isAndroid
+          ? {
+              paddingTop: 'max(0.625rem, env(safe-area-inset-top))',
+              paddingRight: 'max(1rem, env(safe-area-inset-right))',
+            }
+          : undefined
+      }
+    >
+      {/* Left: Tablet Rail Toggle + Back / Forward Navigation + Spotlight Search */}
+      <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
+        {isAndroid && (
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={sidebarCollapsed ? t.nav.expandSidebar : t.nav.collapseSidebar}
+            aria-expanded={!sidebarCollapsed}
+            className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] active:scale-95 text-zinc-200 hover:text-white cursor-pointer flex-shrink-0"
+          >
+            {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
+        )}
         {(canGoBack || canGoForward || currentPage === 'details') && (
           <div className="inline-flex items-center gap-1 flex-shrink-0">
             <button
@@ -237,11 +263,11 @@ export const Header: React.FC = () => {
               >
                 <X className="w-3.5 h-3.5" />
               </button>
-            ) : (
+            ) : !isAndroid ? (
               <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 text-[10px] font-mono font-semibold text-zinc-400 bg-white/[0.06] border border-white/[0.08] rounded-full whitespace-nowrap">
                 {focusSearchLabel}
               </kbd>
-            )}
+            ) : null}
           </div>
 
           {/* 100% Opaque Autocomplete Dropdown with T9 + Poster Thumbnails */}
@@ -401,7 +427,7 @@ export const Header: React.FC = () => {
           type="button"
           onClick={() => setPage('settings')}
           className="pl-2.5 border-l border-white/[0.08] cursor-pointer group rounded-full"
-          title="HDREZKA Desktop"
+          title={isAndroid ? 'HDREZKA Android' : 'HDREZKA Desktop'}
           aria-label={t.header.profileAndSettings}
         >
           <span className="logo-ring rounded-full block transition-transform duration-300 group-hover:scale-105">

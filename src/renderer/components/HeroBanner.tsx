@@ -115,33 +115,33 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
       {/* Left: Editorial Cinema Typography & Actions with Staggered Cascade */}
       <div className={`max-w-2xl flex flex-col justify-end text-left flex-1 min-w-0 ${textAnimClass}`}>
         {/* 1. Logo-inspired Dynamic Metadata Pill Row */}
-        <div className="hero-stagger-1 flex items-center flex-wrap gap-2 mb-4">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full btn-ember text-[11px] font-display font-black uppercase tracking-[0.12em]">
+        <div className="hero-stagger-1 flex items-center flex-wrap gap-1.5 sm:gap-2 mb-2.5 sm:mb-4">
+          <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full btn-ember text-[10px] sm:text-[11px] font-display font-black uppercase tracking-[0.1em] sm:tracking-[0.12em]">
             <BadgeIcon className="w-3 h-3 text-[#FFE29A]" aria-hidden="true" />
             <span>{badgeMeta.label}</span>
           </span>
 
           {Boolean(slideItem.rating && slideItem.rating > 0) && (
-            <span className="logo-pill inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-brand-gold text-xs font-extrabold tabular-nums">
-              <Star className="w-3.5 h-3.5 fill-brand-gold" aria-hidden="true" />
+            <span className="logo-pill inline-flex items-center gap-1 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-brand-gold text-[11px] sm:text-xs font-extrabold tabular-nums">
+              <Star className="w-3 sm:w-3.5 h-3 sm:h-3.5 fill-brand-gold" aria-hidden="true" />
               <span>{slideItem.rating!.toFixed(1)}</span>
             </span>
           )}
 
           {slideItem.year && (
-            <span className="logo-pill px-2.5 py-1 rounded-full text-zinc-200 text-xs font-bold tabular-nums">
+            <span className="logo-pill px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-zinc-200 text-[11px] sm:text-xs font-bold tabular-nums">
               {slideItem.year}
             </span>
           )}
 
           {slideItem.country && (
-            <span className="logo-pill px-2.5 py-1 rounded-full text-zinc-300 text-xs font-semibold truncate max-w-[180px]">
+            <span className="hidden sm:inline-flex logo-pill px-2.5 py-1 rounded-full text-zinc-300 text-xs font-semibold truncate max-w-[180px]">
               {slideItem.country}
             </span>
           )}
 
           <span
-            className={`px-2.5 py-1 rounded-full text-[11px] font-display font-black tabular-nums ${getAgeRatingBadgeClass(
+            className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-display font-black tabular-nums ${getAgeRatingBadgeClass(
               ageRating
             )}`}
             title={`${t.details.ageRating}: ${ageRating}`}
@@ -149,28 +149,28 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
             {ageRating}
           </span>
 
-          <span className="logo-pill px-2.5 py-1 rounded-full text-[10px] font-display font-extrabold tracking-widest text-white uppercase">
+          <span className="hidden sm:inline-flex logo-pill px-2.5 py-1 rounded-full text-[10px] font-display font-extrabold tracking-widest text-white uppercase">
             Full HD · 4K
           </span>
         </div>
 
         {/* 2. Bold Geometric Display Title */}
-        <h1 className="hero-stagger-2 font-display text-[clamp(1.75rem,3.2vw,3.15rem)] font-black text-white tracking-tight leading-[1.08] mb-3.5 line-clamp-2 drop-shadow-[0_6px_24px_rgba(0,0,0,0.88)]">
+        <h1 className="hero-stagger-2 font-display text-[clamp(1.35rem,5.2vw,3.15rem)] font-black text-white tracking-tight leading-[1.1] mb-2.5 sm:mb-3.5 line-clamp-2 drop-shadow-[0_6px_24px_rgba(0,0,0,0.88)]">
           {displayTitle}
         </h1>
 
         {/* 3. Synopsis */}
-        <p className="hero-stagger-3 text-xs sm:text-sm text-zinc-200/95 line-clamp-3 mb-7 max-w-xl font-medium leading-relaxed drop-shadow">
+        <p className="hero-stagger-3 text-xs sm:text-sm text-zinc-200/95 line-clamp-2 sm:line-clamp-3 mb-4 sm:mb-7 max-w-xl font-medium leading-relaxed drop-shadow">
           {slideItem.info || t.home.defaultHeroDesc}
         </p>
 
         {/* 4. Primary Cinema CTA Bar (blur-free translucent obsidian glass for 60 FPS) */}
-        <div className="hero-stagger-4 flex items-center flex-wrap gap-3">
+        <div className="hero-stagger-4 flex items-center flex-wrap gap-2 sm:gap-3">
           <button
             type="button"
             tabIndex={!isActive ? -1 : undefined}
             onClick={() => onOpenDetails(slideItem)}
-            className="flex items-center gap-2.5 px-7 py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
+            className="flex items-center gap-2 sm:gap-2.5 px-5 sm:px-7 py-2.5 sm:py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
           >
             <Play className="w-4 h-4 fill-white" aria-hidden="true" />
             <span>{t.home.watch}</span>
@@ -180,7 +180,7 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
             type="button"
             tabIndex={!isActive ? -1 : undefined}
             onClick={() => onOpenDetails(slideItem)}
-            className="flex items-center gap-2 px-5 py-3.5 rounded-full bg-[#160F14]/90 hover:bg-[#241820] text-white font-bold text-xs border border-white/[0.16] shadow-md active:scale-95 cursor-pointer"
+            className="flex items-center gap-1.5 sm:gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full bg-[#160F14]/90 hover:bg-[#241820] text-white font-bold text-xs border border-white/[0.16] shadow-md active:scale-95 cursor-pointer"
           >
             <Info className="w-4 h-4 text-brand-orange" aria-hidden="true" />
             <span>{t.home.details}</span>
@@ -192,7 +192,7 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
             onClick={() => onToggleFavorite(slideItem)}
             aria-label={isFav ? t.home.inFavorites : t.home.addToFavorites}
             aria-pressed={isFav}
-            className={`p-3.5 rounded-full border shadow-md active:scale-95 cursor-pointer ${
+            className={`p-2.5 sm:p-3.5 rounded-full border shadow-md active:scale-95 cursor-pointer ${
               isFav
                 ? 'bg-brand-crimson/25 text-brand-crimson border-brand-crimson/60 shadow-glow-sm'
                 : 'bg-[#160F14]/90 hover:bg-[#241820] text-zinc-200 border-white/[0.15]'
@@ -207,7 +207,7 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
             tabIndex={!isActive ? -1 : undefined}
             onClick={() => onOpenCollection(slideItem)}
             aria-label={t.home.addToCollection}
-            className="p-3.5 rounded-full bg-[#160F14]/90 hover:bg-[#241820] text-zinc-200 border border-white/[0.15] shadow-md active:scale-95 cursor-pointer"
+            className="p-2.5 sm:p-3.5 rounded-full bg-[#160F14]/90 hover:bg-[#241820] text-zinc-200 border border-white/[0.15] shadow-md active:scale-95 cursor-pointer"
             title={t.home.addToCollection}
           >
             <Plus className="w-4 h-4" />
@@ -242,7 +242,7 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
                 src={nextSlide.item.poster}
                 alt=""
                 aria-hidden="true"
-                className="w-56 lg:w-64 h-[335px] lg:h-[380px] object-cover block brightness-75"
+                className="w-44 lg:w-64 h-[264px] lg:h-[380px] object-cover block brightness-75"
               />
             </div>
           </button>
@@ -261,7 +261,7 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
               <img
                 src={slideItem.poster}
                 alt={slideItem.title}
-                className="w-56 lg:w-64 h-[335px] lg:h-[380px] object-cover block"
+                className="w-44 lg:w-64 h-[264px] lg:h-[380px] object-cover block"
                 loading="eager"
               />
               {/* Hover Play Squircle (echoes 3D play button from logo) */}
@@ -441,7 +441,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ item, slides }) => {
           setIsHoveredOrFocused(false);
         }
       }}
-      className="cinema-player-surface relative -mx-7 lg:-mx-9 -mt-6 mb-9 min-h-[clamp(360px,46dvh,540px)] overflow-hidden select-none border-b border-white/[0.06]"
+      className="cinema-player-surface cinema-bleed relative mb-7 sm:mb-9 min-h-[clamp(290px,40dvh,440px)] md:min-h-[clamp(360px,46dvh,540px)] overflow-hidden select-none border-b border-white/[0.06]"
     >
       {/* Persistent Full-Bleed Cinema Backdrop Crossfade Stack (zero blur-filter lag, 60 FPS) */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -494,7 +494,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ item, slides }) => {
       </p>
 
       {/* Main Content Stage: All deck slides stay permanently mounted in the 1-cell Grid */}
-      <div className="relative z-10 w-full min-h-[clamp(360px,46dvh,540px)] px-7 lg:px-12 py-8 lg:py-10 flex flex-col justify-center">
+      <div className="relative z-10 w-full min-h-[clamp(290px,40dvh,440px)] md:min-h-[clamp(360px,46dvh,540px)] px-4 sm:px-6 lg:px-12 py-5 sm:py-8 lg:py-10 flex flex-col justify-center">
         <div className="grid grid-cols-1 grid-rows-1 items-center">
           {deck.map((slide, idx) => {
             const isCurrent = idx === safeIndex;

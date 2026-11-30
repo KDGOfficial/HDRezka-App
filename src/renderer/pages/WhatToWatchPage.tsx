@@ -1146,13 +1146,13 @@ export const WhatToWatchPage: React.FC = () => {
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#0B070A] via-[#0B070A]/90 to-[#0B070A]/55 pointer-events-none" />
 
-          <div className="relative z-10 p-6 sm:p-9 flex flex-col md:flex-row items-center md:items-start gap-7 sm:gap-8">
+          <div className="relative z-10 p-4 sm:p-6 md:p-9 flex flex-col md:flex-row items-center md:items-start gap-5 sm:gap-7 md:gap-8">
             {/* Interactive Poster */}
             <button
               type="button"
               onClick={() => openDetails(pickedItem.url || pickedItem.id, pickedItem)}
               aria-label={`${t.whatToWatch.watchNow} ${pickedItem.title}`}
-              className="wtw-poster-trigger w-52 sm:w-60 flex-shrink-0 group cursor-pointer rounded-[22px] p-[2px] bg-gradient-to-br from-white/30 via-brand-ember/55 to-brand-crimson/55 shadow-[0_24px_60px_rgba(0,0,0,0.9)] active:scale-[0.98]"
+              className="wtw-poster-trigger w-40 sm:w-52 md:w-60 flex-shrink-0 group cursor-pointer rounded-[22px] p-[2px] bg-gradient-to-br from-white/30 via-brand-ember/55 to-brand-crimson/55 shadow-[0_24px_60px_rgba(0,0,0,0.9)] active:scale-[0.98]"
             >
               <div className="relative rounded-[20px] overflow-hidden bg-dark-surface">
                 <img
@@ -1244,7 +1244,7 @@ export const WhatToWatchPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openDetails(pickedItem.url || pickedItem.id, pickedItem)}
-                  className="flex items-center gap-2.5 px-7 py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
+                  className="flex items-center gap-2 sm:gap-2.5 px-5 sm:px-7 py-2.5 sm:py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-white" aria-hidden="true" />
                   <span>{t.whatToWatch.watchNow}</span>

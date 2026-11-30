@@ -353,7 +353,7 @@ export const SettingsPage: React.FC = () => {
         <SyncSettingsCard />
 
         {/* Section: Theme (Light / Dark / System) */}
-        <section className="p-6 rounded-3xl cinema-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-2xl bg-brand-crimson/15 border border-brand-ember/30 flex items-center justify-center text-brand-orange">
               {settings.theme === 'light' ? (
@@ -399,7 +399,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Section: Language */}
-        <section className="p-6 rounded-3xl cinema-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-2xl bg-brand-crimson/15 border border-brand-ember/30 flex items-center justify-center text-brand-orange">
               <Globe className="w-5 h-5" />
@@ -434,7 +434,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Section: Auto-Update via GitHub */}
-        <section className="p-6 rounded-3xl cinema-panel space-y-5">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-5">
           <div className="flex items-center justify-between pb-4 border-b border-white/[0.06] flex-wrap gap-2">
             <div className="flex items-center gap-3.5">
               <div className="w-10 h-10 rounded-2xl play-squircle flex items-center justify-center text-white">
@@ -602,7 +602,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Section: Mirrors & Network */}
-        <section className="p-6 rounded-3xl cinema-panel space-y-5">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-5">
           <div className="flex items-center justify-between pb-4 border-b border-white/[0.06] flex-wrap gap-2">
             <div>
               <h2 className="font-display text-sm font-black text-white flex items-center gap-2">
@@ -868,7 +868,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Section: Video Player */}
-        <section className="p-6 rounded-3xl cinema-panel space-y-4">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <h2 className="font-display text-sm font-black text-white flex items-center gap-2 pb-3 border-b border-white/[0.06]">
             <Tv className="w-4 h-4 text-brand-orange" />
             <span>{t.settings.player}</span>
@@ -930,7 +930,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Section: Keyboard Shortcuts */}
-        <section className="p-6 rounded-3xl cinema-panel space-y-4">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-white/[0.06] flex-wrap gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-brand-crimson/15 border border-brand-ember/30 flex items-center justify-center text-brand-orange flex-shrink-0">
@@ -1019,7 +1019,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Section: Interests & Adaptive Recommendations */}
-        <section className="p-6 rounded-3xl cinema-panel space-y-4">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-white/[0.06] flex-wrap gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-brand-crimson/15 border border-brand-ember/30 flex items-center justify-center text-brand-orange flex-shrink-0">
@@ -1106,7 +1106,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Section: Home Sections */}
-        <section className="p-6 rounded-3xl cinema-panel space-y-4">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <h2 className="font-display text-sm font-black text-white pb-3 border-b border-white/[0.06]">
             {t.settings.homeSections}
           </h2>
@@ -1144,7 +1144,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Section: Data Management */}
-        <section className="p-6 rounded-3xl cinema-panel space-y-4">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <h2 className="font-display text-sm font-black text-white flex items-center gap-2 pb-3 border-b border-white/[0.06]">
             <Database className="w-4 h-4 text-brand-orange" />
             <span>{t.settings.dataManagement}</span>
@@ -1184,7 +1184,7 @@ export const SettingsPage: React.FC = () => {
         </section>
 
         {/* Section: About */}
-        <section className="p-6 rounded-3xl cinema-panel space-y-5">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
             <div className="flex items-center gap-4">
               <div className="logo-ring rounded-full flex-shrink-0">

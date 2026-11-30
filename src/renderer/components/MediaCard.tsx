@@ -52,9 +52,9 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', sho
   };
 
   const sizeClasses = {
-    small: 'w-36 md:w-40',
-    medium: 'w-full min-w-[152px] max-w-[198px]',
-    large: 'w-52 md:w-60',
+    small: 'w-32 sm:w-36 md:w-40',
+    medium: 'w-full max-w-[220px]',
+    large: 'w-44 sm:w-52 md:w-60',
   }[size];
 
   const handleCardClick = () => {

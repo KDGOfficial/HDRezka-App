@@ -351,7 +351,7 @@ export const DetailsPage: React.FC = () => {
   return (
     <div className="w-full pb-20 text-left select-none animate-fadeIn">
       {/* Full-Bleed Theater Backdrop Stage */}
-      <section className="cinema-player-surface relative -mx-7 lg:-mx-9 -mt-6 mb-6 overflow-hidden border-b border-white/[0.06]">
+      <section className="cinema-player-surface cinema-bleed relative mb-6 overflow-hidden border-b border-white/[0.06]">
         {backdropSrc && !backdropFailed && (
           <img
             src={backdropSrc}
@@ -374,13 +374,13 @@ export const DetailsPage: React.FC = () => {
         <div className="absolute inset-0 bg-gradient-to-t from-[#0B070A] via-[#0B070A]/78 to-[#070507]/35 pointer-events-none" />
         <div className="absolute inset-0 bg-gradient-to-r from-[#0B070A] via-[#0B070A]/65 to-transparent pointer-events-none" />
 
-        <div className="relative z-10 px-7 lg:px-10 py-6 lg:py-7 flex flex-col md:flex-row gap-6 lg:gap-8 items-start md:items-stretch">
+        <div className="relative z-10 px-4 sm:px-6 lg:px-10 py-5 lg:py-7 flex flex-col md:flex-row gap-5 sm:gap-6 lg:gap-8 items-start md:items-stretch">
           {/* Poster Card with Ember Rim */}
           <button
             type="button"
             onClick={() => handleWatch()}
             aria-label={`${t.details.watch} ${details.title}`}
-            className="w-48 md:w-56 flex-shrink-0 group relative cursor-pointer rounded-[20px] p-[2px] bg-gradient-to-br from-white/25 via-brand-ember/55 to-brand-crimson/55 shadow-[0_24px_60px_rgba(0,0,0,0.9)] self-start"
+            className="w-40 sm:w-44 md:w-52 lg:w-56 flex-shrink-0 group relative cursor-pointer rounded-[20px] p-[2px] bg-gradient-to-br from-white/25 via-brand-ember/55 to-brand-crimson/55 shadow-[0_24px_60px_rgba(0,0,0,0.9)] mx-auto md:mx-0 md:self-start"
           >
             <div className="relative rounded-[18px] overflow-hidden bg-dark-surface aspect-[2/3]">
               {!posterFailed && posterSrc ? (
@@ -522,11 +522,11 @@ export const DetailsPage: React.FC = () => {
 
             {/* Bottom Block: Action Buttons aligned flush with bottom of poster */}
             <div className="space-y-3 pt-2">
-            <div className="flex items-center flex-wrap gap-2.5">
+            <div className="flex items-center flex-wrap gap-2 sm:gap-2.5">
               <button
                 type="button"
                 onClick={() => handleWatch()}
-                className="flex items-center gap-2.5 px-7 py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
+                className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3 sm:py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-white" aria-hidden="true" />
                 <span>
@@ -553,7 +553,7 @@ export const DetailsPage: React.FC = () => {
                   })
                 }
                 aria-pressed={isFav}
-                className={`flex items-center gap-2 px-5 py-3.5 rounded-full border active:scale-95 text-xs font-bold cursor-pointer ${
+                className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full border active:scale-95 text-xs font-bold cursor-pointer ${
                   isFav
                     ? 'bg-brand-crimson/20 border-brand-crimson/60 text-brand-crimson shadow-glow-sm'
                     : 'bg-white/[0.07] hover:bg-white/[0.13] border-white/[0.12] text-zinc-200'
@@ -577,7 +577,7 @@ export const DetailsPage: React.FC = () => {
                   })
                 }
                 aria-label={t.details.addToCollection}
-                className="p-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-zinc-200 active:scale-95 cursor-pointer"
+                className="p-2.5 sm:p-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-zinc-200 active:scale-95 cursor-pointer"
                 title={t.details.addToCollection}
               >
                 <Plus className="w-4 h-4" />
@@ -587,7 +587,7 @@ export const DetailsPage: React.FC = () => {
                 type="button"
                 onClick={handleCopyLink}
                 aria-label={isCopied ? t.details.linkCopied : t.details.copyLink}
-                className="p-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-zinc-200 active:scale-95 cursor-pointer"
+                className="p-2.5 sm:p-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-zinc-200 active:scale-95 cursor-pointer"
                 title={isCopied ? t.details.linkCopied : t.details.copyLink}
               >
                 {isCopied ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
@@ -596,7 +596,7 @@ export const DetailsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openBrowser(`${details.title}${details.year ? ` ${details.year}` : ''}`)}
-                className="flex items-center gap-2 px-5 py-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-zinc-200 hover:text-white text-xs font-bold active:scale-95 cursor-pointer"
+                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] text-zinc-200 hover:text-white text-xs font-bold active:scale-95 cursor-pointer"
                 title={t.details.findAlternativeGoogle}
               >
                 <Globe className="w-4 h-4 text-brand-orange" aria-hidden="true" />
@@ -621,7 +621,7 @@ export const DetailsPage: React.FC = () => {
 
             {/* Anti-bot notice */}
             {details.antiBot && (
-              <div className="p-3.5 rounded-2xl bg-amber-950/35 border border-amber-500/35 flex items-center justify-between gap-3 text-xs text-amber-200 max-w-xl">
+              <div className="p-3.5 rounded-2xl bg-amber-950/35 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-200 max-w-xl">
                 <div className="flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-400" />
                   <span>{t.details.antiBotWarning}</span>
@@ -656,8 +656,8 @@ export const DetailsPage: React.FC = () => {
       />
 
       {/* Description & Cast */}
-      <div className="mb-10 grid grid-cols-1 md:grid-cols-3 gap-6">
-        <section className="md:col-span-2 p-6 rounded-3xl cinema-panel">
+      <div className="mb-8 sm:mb-10 grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+        <section className="md:col-span-2 p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel">
           <h2 className="font-display text-sm font-black text-white uppercase tracking-wider mb-3.5 flex items-center gap-2.5">
             <span
               className="w-1.5 h-4 rounded-full"
@@ -670,7 +670,7 @@ export const DetailsPage: React.FC = () => {
           </p>
         </section>
 
-        <section className="p-6 rounded-3xl cinema-panel space-y-5">
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-5">
           {details.directors && details.directors.length > 0 && (
             <div>
               <h3 className="text-[11px] font-extrabold text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
@@ -709,7 +709,7 @@ export const DetailsPage: React.FC = () => {
 
       {/* Critic Reviews & User Comments */}
       {details.reviews && details.reviews.length > 0 && (
-        <section className="mb-10 p-6 rounded-3xl cinema-panel">
+        <section className="mb-10 p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pb-4 border-b border-white/[0.06]">
             <h2 className="font-display text-sm font-black text-white uppercase tracking-wider flex items-center gap-2.5">
               <span

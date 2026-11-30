@@ -1741,15 +1741,208 @@ html[data-theme="light"] .ember-shimmer:not(.cinema-player-surface *)::after {
   }
 }
 
-/* Mobile / Android touch polish */
+/* Mobile / Android Phone & Tablet Responsive Adaptation */
+html[data-platform="android"],
 .platform-mobile {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
 
+html[data-platform="android"] [data-main-scroll],
 .platform-mobile [data-main-scroll] {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+}
+
+/* Exact full-bleed stage margins synced to active main-scroll padding (phone / tablet / desktop) */
+html[data-layout="phone"] {
+  --main-pl: max(0.875rem, env(safe-area-inset-left));
+  --main-pr: max(0.875rem, env(safe-area-inset-right));
+  --main-pt: 0.75rem;
+}
+
+html[data-layout="tablet"] {
+  --main-pl: 1.25rem;
+  --main-pr: max(1.25rem, env(safe-area-inset-right));
+  --main-pt: 1.25rem;
+}
+
+@media (min-width: 768px) {
+  html[data-layout="tablet"] {
+    --main-pl: 1.5rem;
+    --main-pr: max(1.5rem, env(safe-area-inset-right));
+  }
+}
+
+@media (min-width: 1024px) {
+  html[data-layout="tablet"] {
+    --main-pl: 2rem;
+    --main-pr: max(2rem, env(safe-area-inset-right));
+  }
+}
+
+html:not([data-layout="phone"]):not([data-layout="tablet"]) {
+  --main-pl: 1.75rem;
+  --main-pr: 1.75rem;
+  --main-pt: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  html:not([data-layout="phone"]):not([data-layout="tablet"]) {
+    --main-pl: 2.25rem;
+    --main-pr: 2.25rem;
+  }
+}
+
+.cinema-bleed {
+  margin-left: calc(-1 * var(--main-pl, 1.75rem));
+  margin-right: calc(-1 * var(--main-pr, 1.75rem));
+  margin-top: calc(-1 * var(--main-pt, 1.5rem));
+}
+
+/* Safe-area padding for notched phones & tablets (always matched to --main-pl / --main-pr) */
+.main-phone-scroll {
+  padding-left: var(--main-pl);
+  padding-right: var(--main-pr);
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+}
+
+.main-tablet-scroll {
+  padding-left: var(--main-pl);
+  padding-right: var(--main-pr);
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+}
+
+/* Layout-aware bottom clearance for floating banners/toasts (avoids MobileBottomNav on portrait & landscape phones) */
+.floating-bottom-bar {
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+}
+
+html[data-layout="phone"] .floating-bottom-bar {
+  bottom: calc(4.75rem + env(safe-area-inset-bottom));
+}
+
+/* Phone-only Library switcher (Favorites / Collections / History) */
+html[data-layout="phone"] .mobile-library-switcher {
+  display: grid;
+}
+
+/* Responsive poster grid for phones (2-3 cols) & tablets (4-5 cols) */
+@media (max-width: 639px) {
+  .cinema-grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(124px, 42vw, 164px), 1fr));
+    gap: 0.75rem;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .cinema-grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(144px, 20vw, 184px), 1fr));
+    gap: 1rem;
+  }
+}
+
+/* Touch devices: eliminate sticky hover lift and keep touch tap feedback crisp */
+@media (hover: none) {
+  .cinema-card:hover .cinema-card-inner {
+    transform: none;
+  }
+
+  .cinema-card:active .cinema-card-inner {
+    transform: scale(0.97);
+  }
+
+  .player-seek-thumb {
+    transform: translateX(-50%) scale(1) !important;
+  }
+}
+
+/* Compact chrome on landscape phones (short viewport height) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .mobile-top-bar {
+    padding-top: max(0.25rem, env(safe-area-inset-top)) !important;
+    padding-bottom: 0.25rem !important;
+  }
+
+  .mobile-bottom-nav {
+    padding-top: 0.25rem !important;
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom)) !important;
+  }
+
+  .mobile-bottom-nav button {
+    min-height: 36px;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .mobile-bottom-nav-label {
+    display: none;
+  }
+
+  .main-phone-scroll {
+    padding-bottom: calc(3.5rem + env(safe-area-inset-bottom));
+  }
+
+  html[data-layout="phone"] .floating-bottom-bar {
+    bottom: calc(3.25rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Mobile & portrait phone VideoPlayer: keep Quality / Subtitles / Audio / Episodes accessible when not in PiP */
+html[data-platform="android"] .cinema-player-stage .player-top-bar {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+html[data-platform="android"] .cinema-player-stage .player-bottom-dock {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+@container player (max-width: 520px) {
+  .cinema-player-stage:not([data-pinned="true"]) .player-quality-btn,
+  .cinema-player-stage:not([data-pinned="true"]) .player-subtitles-btn,
+  .cinema-player-stage:not([data-pinned="true"]) .player-translator-btn,
+  .cinema-player-stage:not([data-pinned="true"]) .player-episodes-btn {
+    display: inline-flex;
+  }
+
+  .cinema-player-stage:not([data-pinned="true"]) .player-action-row {
+    flex-wrap: wrap;
+    row-gap: 0.35rem;
+  }
+
+  .cinema-player-stage:not([data-pinned="true"]) .player-controls-group {
+    min-width: 0;
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .cinema-player-stage:not([data-pinned="true"]) .player-translator-label {
+    max-width: 5.5rem;
+  }
+
+  .cinema-player-stage:not([data-pinned="true"]) .player-popup {
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 7.5rem;
+    width: auto;
+    max-width: calc(100cqi - 1.5rem);
+  }
+}
+
+/* Modal safe bounds & scrollability on small phones & landscape viewports */
+@media (max-width: 639px), (max-height: 540px) {
+  dialog:modal {
+    max-width: min(94vw, 34rem);
+    max-height: calc(100dvh - 1.5rem);
+    overflow-y: auto;
+    overflow-x: hidden;
+    border-radius: 1.5rem;
+  }
 }
 
 .platform-mobile .cinema-card:hover .cinema-card-inner {

@@ -359,10 +359,10 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
   const totalEpisodesAllSeasons = seasons.reduce((sum, s) => sum + (s.episodes?.length || 0), 0);
 
   return (
-    <section className="mb-8 rounded-3xl cinema-panel overflow-hidden">
+    <section className="mb-7 sm:mb-8 rounded-2xl sm:rounded-3xl cinema-panel overflow-hidden">
       {/* Voiceover / Translator Selector */}
       {hasTranslators && (
-        <div className={`p-5 sm:p-6 ${hasSeasons ? 'border-b border-white/[0.06]' : ''}`}>
+        <div className={`p-4 sm:p-6 ${hasSeasons ? 'border-b border-white/[0.06]' : ''}`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div className="flex items-center flex-wrap gap-2.5">
               <h2 className="font-display text-sm font-black text-white uppercase tracking-wider flex items-center gap-2.5">
@@ -440,7 +440,7 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
 
       {/* Seasons & Episodes Navigator */}
       {hasSeasons && (
-        <div className="p-5 sm:p-6">
+        <div className="p-4 sm:p-6">
           {/* Header Row: Title, Total Count, Quick Resume, Season Dropdown (if many), Sort & Episode Jump */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
             <div className="flex items-center flex-wrap gap-2.5">
@@ -635,7 +635,7 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
             <div
               role="tabpanel"
               aria-label={currentSeason.title || `${t.details.season} ${currentSeason.id}`}
-              className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-10 gap-2 max-h-[340px] overflow-y-auto overscroll-contain pr-1"
+              className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-10 gap-2 max-h-[340px] overflow-y-auto overscroll-contain pr-1"
             >
               {visibleEpisodes.map((ep) => {
                 const isLastWatched =

@@ -188,7 +188,7 @@ export const HomePage: React.FC = () => {
     return (
       <div className="w-full pb-16 space-y-10 select-none" role="status" aria-live="polite">
         {/* Neon Ember Shimmering Hero Showcase Skeleton */}
-        <div className="cinema-player-surface relative -mx-7 lg:-mx-9 -mt-6 min-h-[clamp(360px,46dvh,520px)] overflow-hidden border-b border-white/[0.06] flex items-center justify-between gap-8 px-7 lg:px-12 py-10">
+        <div className="cinema-player-surface cinema-bleed relative min-h-[clamp(290px,40dvh,440px)] md:min-h-[clamp(360px,46dvh,520px)] overflow-hidden border-b border-white/[0.06] flex items-center justify-between gap-6 lg:gap-8 px-4 sm:px-6 lg:px-12 py-6 sm:py-10">
           <div className="max-w-xl flex-1 space-y-4">
             <div className="flex items-center gap-2">
               <span className="h-6 w-28 rounded-full ember-shimmer" />
@@ -227,9 +227,9 @@ export const HomePage: React.FC = () => {
               <span className="w-1.5 h-5 rounded-full ember-shimmer" />
               <span className="h-6 w-48 rounded-xl ember-shimmer" />
             </div>
-            <div className="flex items-start gap-4 overflow-hidden">
+            <div className="flex items-start gap-3 sm:gap-4 overflow-hidden">
               {Array.from({ length: 7 }).map((_, idx) => (
-                <div key={idx} className="flex-shrink-0 w-[168px] md:w-[192px] space-y-2.5">
+                <div key={idx} className="flex-shrink-0 w-[136px] sm:w-[158px] md:w-[176px] lg:w-[192px] space-y-2.5">
                   <div className="w-full aspect-[2/3] rounded-2xl ember-shimmer border border-white/[0.06]" />
                   <div className="h-3.5 w-4/5 rounded-full ember-shimmer" />
                   <div className="h-3 w-1/2 rounded-full ember-shimmer" />
@@ -381,13 +381,13 @@ export const HomePage: React.FC = () => {
         <>
           {/* Full-Bleed Dynamic Hero Showcase */}
           {homeSections.hero && primaryHeroItem && (
-            <div className="mt-6">
+            <div className="mt-3 sm:mt-6">
               <HeroBanner item={primaryHeroItem} slides={heroSlides} />
             </div>
           )}
 
           {showVerifyBanner && (
-            <div className="mb-8 p-4 rounded-2xl bg-amber-950/35 border border-amber-500/35 text-amber-200 text-xs flex items-center justify-between gap-3">
+            <div className="mb-8 p-4 rounded-2xl bg-amber-950/35 border border-amber-500/35 text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <ShieldCheck className="w-4 h-4 text-amber-400 flex-shrink-0" />
                 <span className="leading-snug font-medium">{t.details.antiBotWarning}</span>

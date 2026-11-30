@@ -39,7 +39,7 @@ import { buildEpisodeChunks, SeasonScrollTrack } from './SeriesNavigationPanel';
 import { HorizontalSlider } from './HorizontalSlider';
 import { useTranslation } from '../i18n';
 import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
-import { isElectronPlatform, isCapacitorNative } from '../../shared/platform';
+import { isElectronPlatform, isCapacitorNative, isAndroidPlatform } from '../../shared/platform';
 import {
   getAndroidStreamProxyBaseUrl,
   wrapStreamUrlForAndroidProxy,
@@ -2024,20 +2024,22 @@ export const VideoPlayer: React.FC = () => {
               <EyeOff className="w-4 h-4" />
             </button>
 
-            <button
-              type="button"
-              onClick={handleTogglePin}
-              aria-label={isPinned ? t.player.unpinWindow : t.player.pinWindow}
-              aria-pressed={isPinned}
-              className={`player-ctrl-btn p-2.5 rounded-full border cursor-pointer ${
-                isPinned
-                  ? 'btn-ember border-white/25 text-white'
-                  : 'bg-[#140E12]/85 hover:bg-white/[0.2] border-white/10 text-zinc-200 hover:text-white'
-              }`}
-              title={`${(isPinned ? t.player.unpinWindow : t.player.pinWindow).replace(/\s*\([^)]*\)\s*$/, '')} (${formatShortcutLabel(hotkeys.togglePin)})`}
-            >
-              <Pin className={`w-4 h-4 ${isPinned ? 'fill-current rotate-45' : ''}`} />
-            </button>
+            {!isAndroidPlatform() && (
+              <button
+                type="button"
+                onClick={handleTogglePin}
+                aria-label={isPinned ? t.player.unpinWindow : t.player.pinWindow}
+                aria-pressed={isPinned}
+                className={`player-ctrl-btn p-2.5 rounded-full border cursor-pointer ${
+                  isPinned
+                    ? 'btn-ember border-white/25 text-white'
+                    : 'bg-[#140E12]/85 hover:bg-white/[0.2] border-white/10 text-zinc-200 hover:text-white'
+                }`}
+                title={`${(isPinned ? t.player.unpinWindow : t.player.pinWindow).replace(/\s*\([^)]*\)\s*$/, '')} (${formatShortcutLabel(hotkeys.togglePin)})`}
+              >
+                <Pin className={`w-4 h-4 ${isPinned ? 'fill-current rotate-45' : ''}`} />
+              </button>
+            )}
           </div>
         </div>
 
@@ -2072,7 +2074,7 @@ export const VideoPlayer: React.FC = () => {
             </div>
             {/* Glowing Scrubber Thumb */}
             <div
-              className="absolute w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,122,0,0.95)] pointer-events-none transform -translate-x-1/2 scale-0 group-hover:scale-100 transition-transform"
+              className="player-seek-thumb absolute w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,122,0,0.95)] pointer-events-none transform -translate-x-1/2 scale-0 group-hover:scale-100 transition-transform"
               style={{ left: `${progressPercent}%` }}
             />
             <input
@@ -2766,26 +2768,28 @@ export const VideoPlayer: React.FC = () => {
         />
       )}
 
-      {/* Corner Resize Handle */}
-      <div
-        onMouseDown={handleStartResize}
-        className="absolute bottom-0 right-0 w-8 h-8 cursor-se-resize z-50 flex items-end justify-end p-2 opacity-40 hover:opacity-100 transition-opacity no-drag group"
-        title={t.player.pinnedPresets}
-      >
-        <svg
-          className="w-4 h-4 text-white/70 group-hover:text-brand-orange drop-shadow transition-colors"
-          viewBox="0 0 16 16"
-          fill="currentColor"
-          aria-hidden="true"
+      {/* Corner Resize Handle (Desktop Electron only) */}
+      {!isAndroidPlatform() && (
+        <div
+          onMouseDown={handleStartResize}
+          className="absolute bottom-0 right-0 w-8 h-8 cursor-se-resize z-50 flex items-end justify-end p-2 opacity-40 hover:opacity-100 transition-opacity no-drag group"
+          title={t.player.pinnedPresets}
         >
-          <circle cx="14" cy="14" r="1.5" />
-          <circle cx="14" cy="9" r="1.5" />
-          <circle cx="9" cy="14" r="1.5" />
-          <circle cx="14" cy="4" r="1.5" />
-          <circle cx="9" cy="9" r="1.5" />
-          <circle cx="4" cy="14" r="1.5" />
-        </svg>
-      </div>
+          <svg
+            className="w-4 h-4 text-white/70 group-hover:text-brand-orange drop-shadow transition-colors"
+            viewBox="0 0 16 16"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <circle cx="14" cy="14" r="1.5" />
+            <circle cx="14" cy="9" r="1.5" />
+            <circle cx="9" cy="14" r="1.5" />
+            <circle cx="14" cy="4" r="1.5" />
+            <circle cx="9" cy="9" r="1.5" />
+            <circle cx="4" cy="14" r="1.5" />
+          </svg>
+        </div>
+      )}
     </div>
   );
 };
