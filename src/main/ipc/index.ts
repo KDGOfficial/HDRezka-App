@@ -4,9 +4,11 @@ import path from 'path';
 import https from 'https';
 import http from 'http';
 import { spawn } from 'child_process';
-import { IPC_CHANNELS, APP_VERSION, GITHUB_RELEASES_LATEST_URL, compareVersions, getUpdateTier, DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, ANIME_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, isBadMirrorUrl, BROWSER_USER_AGENT } from '../../shared/constants';
+import { IPC_CHANNELS, APP_VERSION, GITHUB_REPO, GITHUB_RELEASES_LATEST_URL, compareVersions, getUpdateTier, DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, ANIME_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, isBadMirrorUrl, BROWSER_USER_AGENT } from '../../shared/constants';
 import { getMainWindow, restoreDefaultWindowBounds } from '../window';
 import { setBrowserAdBlockEnabled, getBrowserAdBlockStats } from '../main';
+import { startLanSyncServer, getDesktopSyncStatus, runDesktopCloudSync } from '../syncServer';
+import { createDefaultSyncConfig, parseSyncCode } from '../../shared/sync';
 import { ProviderManager } from '../../core/providers/manager';
 import { clearStaleAnubisCookies } from '../../core/providers/rezka/provider';
 import { translateTitlesBatch, fetchSubtitleTrack, collectVoiceoverSubtitles } from '../../core/providers/rezka/localization';
@@ -18,9 +20,17 @@ export function isPortableRuntime(): boolean {
   return Boolean(process.env.PORTABLE_EXECUTABLE_FILE && process.env.PORTABLE_EXECUTABLE_FILE.trim());
 }
 
-export function selectReleaseForChannel(releases: any[], channel: 'stable' | 'dev'): any | null {
+export function selectReleaseForChannel(
+  releases: any[],
+  channel: 'stable' | 'dev',
+  platform: 'windows' | 'android' = 'windows'
+): any | null {
   if (!Array.isArray(releases) || releases.length === 0) return null;
-  const nonDrafts = releases.filter((r) => r && !r.draft && typeof r.tag_name === 'string');
+  const nonDrafts = releases.filter((r) => {
+    if (!r || r.draft || typeof r.tag_name !== 'string') return false;
+    const isAndroidTag = /^android-/i.test(r.tag_name);
+    return platform === 'android' ? isAndroidTag : !isAndroidTag;
+  });
   if (nonDrafts.length === 0) return null;
   if (channel === 'dev') {
     return nonDrafts[0] || null;
@@ -91,7 +101,7 @@ export function parseGitHubReleasesAtom(xml: string): any[] {
       draft: false,
       prerelease: /(?:^|-)(?:dev|beta|alpha|rc)\b/i.test(tagName),
       published_at: publishedAt,
-      html_url: htmlUrl || `https://github.com/KDGOfficial/HDRezka-Desktop/releases/tag/${encodeURIComponent(tagName)}`,
+      html_url: htmlUrl || `https://github.com/${GITHUB_REPO}/releases/tag/${encodeURIComponent(tagName)}`,
       body: decodeAtomContentToText(rawContent),
       assets: [],
     });
@@ -111,19 +121,16 @@ interface ResolvedRelease {
 }
 
 async function resolveLatestRelease(channel: 'stable' | 'dev', portable: boolean): Promise<ResolvedRelease | null> {
-  const headers = { 'User-Agent': 'HDRezka-Desktop' };
+  const headers = { 'User-Agent': 'HDRezka-App' };
   let release: any = null;
 
-  // 1. Primary: GitHub REST API (gives exact asset list + size)
+  // 1. Primary: GitHub REST API (fetch list so separate android-v* releases never shadow Windows releases)
   try {
-    const endpoint =
-      channel === 'dev'
-        ? 'https://api.github.com/repos/KDGOfficial/HDRezka-Desktop/releases?per_page=10'
-        : 'https://api.github.com/repos/KDGOfficial/HDRezka-Desktop/releases/latest';
+    const endpoint = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=15`;
     const res = await fetch(endpoint, { headers, signal: AbortSignal.timeout(5000) });
     if (res.ok) {
       const payload = await res.json();
-      release = Array.isArray(payload) ? selectReleaseForChannel(payload, channel) : payload;
+      release = Array.isArray(payload) ? selectReleaseForChannel(payload, channel, 'windows') : payload;
     } else {
       console.warn(`[AutoUpdate] GitHub API returned ${res.status}; falling back to Atom/redirect`);
     }
@@ -134,13 +141,13 @@ async function resolveLatestRelease(channel: 'stable' | 'dev', portable: boolean
   // 2. Fallback 1: GitHub Releases Atom feed (exempt from REST API rate limits)
   if (!release) {
     try {
-      const atomRes = await fetch('https://github.com/KDGOfficial/HDRezka-Desktop/releases.atom', {
+      const atomRes = await fetch(`https://github.com/${GITHUB_REPO}/releases.atom`, {
         headers,
         signal: AbortSignal.timeout(6000),
       });
       if (atomRes.ok) {
         const parsed = parseGitHubReleasesAtom(await atomRes.text());
-        release = selectReleaseForChannel(parsed, channel);
+        release = selectReleaseForChannel(parsed, channel, 'windows');
       }
     } catch (e) {
       console.warn('[AutoUpdate] Atom feed fallback failed:', e);
@@ -150,14 +157,14 @@ async function resolveLatestRelease(channel: 'stable' | 'dev', portable: boolean
   // 3. Fallback 2: /releases/latest 302 redirect Location header (stable only, zero rate limit)
   if (!release && channel === 'stable') {
     try {
-      const redirectRes = await fetch('https://github.com/KDGOfficial/HDRezka-Desktop/releases/latest', {
+      const redirectRes = await fetch(`https://github.com/${GITHUB_REPO}/releases/latest`, {
         redirect: 'manual',
         headers,
         signal: AbortSignal.timeout(5000),
       });
       const location = redirectRes.headers.get('location') || '';
       const tagMatch = location.match(/\/releases\/tag\/([^/?#]+)/i);
-      if (tagMatch?.[1]) {
+      if (tagMatch?.[1] && !/^android-/i.test(tagMatch[1].trim())) {
         const rawTag = tagMatch[1].trim();
         release = {
           tag_name: rawTag,
@@ -181,7 +188,7 @@ async function resolveLatestRelease(channel: 'stable' | 'dev', portable: boolean
   // When falling back to Atom/redirect (no API asset list), verify the deterministic .exe URL via HEAD
   if (!selectedAsset && assets.length === 0) {
     const expectedName = portable ? `HDREZKA-Portable-${cleanTag}.exe` : `HDREZKA-Setup-${cleanTag}.exe`;
-    const expectedUrl = `https://github.com/KDGOfficial/HDRezka-Desktop/releases/download/v${cleanTag}/${expectedName}`;
+    const expectedUrl = `https://github.com/${GITHUB_REPO}/releases/download/v${cleanTag}/${expectedName}`;
     try {
       const headRes = await fetch(expectedUrl, { method: 'HEAD', headers, signal: AbortSignal.timeout(5000) });
       if (headRes.ok) {
@@ -1201,6 +1208,11 @@ export function registerIpcHandlers(): void {
     if (settings.app?.activeMirror) {
       providerManager.getProvider().setActiveMirror(settings.app.activeMirror);
     }
+    if (settings.sync) {
+      startLanSyncServer(db, (peerName) => {
+        getMainWindow()?.webContents.send(IPC_CHANNELS.SYNC_ON_UPDATED, { peerName, at: Date.now() });
+      });
+    }
     return updated;
   });
 
@@ -1230,7 +1242,7 @@ export function registerIpcHandlers(): void {
           currentUrl,
           {
             headers: {
-              'User-Agent': 'HDRezka-Desktop',
+              'User-Agent': 'HDRezka-App',
               'Accept': 'application/octet-stream, */*',
             },
           },
@@ -1349,7 +1361,7 @@ export function registerIpcHandlers(): void {
       if (!targetUrl) {
         // If no direct .exe asset is attached to GitHub release yet,
         // open the GitHub releases page in default browser
-        const fallbackUrl = 'https://github.com/KDGOfficial/HDRezka-Desktop/releases/latest';
+        const fallbackUrl = GITHUB_RELEASES_LATEST_URL;
         shell.openExternal(fallbackUrl);
         return {
           success: true,
@@ -1526,5 +1538,37 @@ export function registerIpcHandlers(): void {
       return true;
     }
     return false;
+  });
+
+  // --- Auto-Sync (PC <-> Android) ---
+  const notifyRendererSynced = (peerName: string) => {
+    getMainWindow()?.webContents.send(IPC_CHANNELS.SYNC_ON_UPDATED, { peerName, at: Date.now() });
+  };
+  startLanSyncServer(db, notifyRendererSynced);
+
+  ipcMain.handle(IPC_CHANNELS.SYNC_GET_STATUS, () => {
+    return getDesktopSyncStatus(db);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SYNC_NOW, async () => {
+    return await runDesktopCloudSync(db, notifyRendererSynced);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SYNC_APPLY_CODE, async (_, code: string) => {
+    const parsed = parseSyncCode(code);
+    if (!parsed) {
+      return { ok: false, error: 'Invalid sync code format' };
+    }
+    const current = db.getSettings();
+    const nextSync = {
+      ...createDefaultSyncConfig('windows'),
+      ...(current.sync || {}),
+      enabled: true,
+      mode: 'lan' as const,
+      lanHostUrl: parsed.hostUrl,
+      lanPin: parsed.pin,
+    };
+    db.saveSettings({ sync: nextSync });
+    return { ok: true, status: getDesktopSyncStatus(db) };
   });
 }

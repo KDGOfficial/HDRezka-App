@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
+import { MobileTopBar, MobileBottomNav } from './components/MobileNav';
 import { VideoPlayer } from './components/VideoPlayer';
 import { CollectionModal } from './components/CollectionModal';
 import { UpdateModal } from './components/UpdateModal';
@@ -14,6 +15,7 @@ import { usePlayerStore } from './stores/usePlayerStore';
 import { useSettingsStore } from './stores/useSettingsStore';
 import { useTranslation } from './i18n';
 import { APP_VERSION } from '../shared/constants';
+import { isMobileUI, isCapacitorNative } from '../shared/platform';
 
 // Pages
 import { HomePage } from './pages/HomePage';
@@ -58,9 +60,87 @@ export const App: React.FC = () => {
   const { t } = useTranslation();
   const [isWhatsNewOpen, setIsWhatsNewOpen] = React.useState(false);
   const [whatsNewChecked, setWhatsNewChecked] = React.useState(false);
+  const [isMobile, setIsMobile] = React.useState(() => isMobileUI());
+  const [isSyncingNow, setIsSyncingNow] = React.useState(false);
   const promptedInterestsRef = React.useRef(false);
   const mainScrollRef = React.useRef<HTMLElement>(null);
   const lastMouseNavRef = React.useRef(0);
+
+  // Track responsive mobile mode
+  useEffect(() => {
+    const onResize = () => setIsMobile(isMobileUI());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Android hardware back button handling
+  useEffect(() => {
+    if (!isCapacitorNative()) return;
+    let removeListener: (() => void) | undefined;
+    import('@capacitor/app')
+      .then(({ App: CapApp }) => {
+        CapApp.addListener('backButton', ({ canGoBack }) => {
+          if (usePlayerStore.getState().isOpen) {
+            usePlayerStore.getState().closePlayer();
+            return;
+          }
+          const st = useMediaStore.getState();
+          if (st.navIndex > 0) {
+            st.goBack();
+            return;
+          }
+          if (!canGoBack) {
+            CapApp.minimizeApp().catch(() => {});
+          }
+        }).then((handle) => {
+          removeListener = () => handle.remove();
+        });
+      })
+      .catch(() => {});
+    return () => {
+      removeListener?.();
+    };
+  }, []);
+
+  // Live Auto-Sync (PC <-> Android): refresh watch history & favorites when remote changes arrive + periodic sync
+  useEffect(() => {
+    const unsubSync = window.api?.onSyncUpdated?.(() => {
+      loadWatchHistory();
+      loadFavorites();
+    });
+
+    const triggerSync = async () => {
+      if (!useSettingsStore.getState().settings.sync?.enabled) return;
+      if (!window.api?.syncNow) return;
+      setIsSyncingNow(true);
+      try {
+        await window.api.syncNow();
+        await loadWatchHistory();
+        await loadFavorites();
+      } catch {} finally {
+        setIsSyncingNow(false);
+      }
+    };
+
+    const syncIntervalSec = Math.max(15, settings.sync?.autoSyncIntervalSec || 30);
+    let syncTimer: ReturnType<typeof setInterval> | null = null;
+    if (settings.sync?.enabled) {
+      triggerSync();
+      syncTimer = setInterval(triggerSync, syncIntervalSec * 1000);
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSync();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      unsubSync?.();
+      if (syncTimer) clearInterval(syncTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [settings.sync?.enabled, settings.sync?.autoSyncIntervalSec, loadWatchHistory, loadFavorites]);
 
   // Restore scroll position after page/history transitions (keeps scroll intact when returning from Details)
   useEffect(() => {
@@ -225,10 +305,30 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleManualSync = async () => {
+    if (!window.api?.syncNow || isSyncingNow) return;
+    setIsSyncingNow(true);
+    try {
+      await window.api.syncNow();
+      await loadWatchHistory();
+      await loadFavorites();
+    } catch {} finally {
+      setIsSyncingNow(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-screen h-[100dvh] w-screen w-[100dvw] bg-dark-void text-white overflow-hidden">
-      {/* Frameless Integrated TitleBar */}
-      <TitleBar />
+      {/* Frameless Integrated TitleBar (Desktop) or Mobile Top Bar (Android) */}
+      {isMobile ? (
+        <MobileTopBar
+          onSyncNow={handleManualSync}
+          isSyncing={isSyncingNow}
+          syncEnabled={Boolean(settings.sync?.enabled)}
+        />
+      ) : (
+        <TitleBar />
+      )}
 
       {/* Global Update Notification Strip */}
       {updateInfo?.hasUpdate && settings.app?.checkUpdatesOnStart && !isUpdateModalOpen && (() => {
@@ -275,19 +375,23 @@ export const App: React.FC = () => {
 
       {/* Main Cinema Layout */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Collapsible Navigation Rail */}
-        <Sidebar />
+        {/* Collapsible Navigation Rail (Desktop only) */}
+        {!isMobile && <Sidebar />}
 
         {/* Right Cinema Viewport */}
         <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden cinema-canvas">
-          {/* Translucent Floating Command Header */}
-          <Header />
+          {/* Translucent Floating Command Header (Desktop only) */}
+          {!isMobile && <Header />}
 
           {/* Main Scrollable Cinema Canvas (keeps previous listing page mounted when viewing Details so filters & state never reset) */}
           <main
             ref={mainScrollRef}
             data-main-scroll
-            className="flex-1 overflow-y-auto px-7 lg:px-9 py-6 scroll-smooth"
+            className={
+              isMobile
+                ? 'flex-1 overflow-y-auto px-3.5 pt-3 pb-24 scroll-smooth'
+                : 'flex-1 overflow-y-auto px-7 lg:px-9 py-6 scroll-smooth'
+            }
           >
             <div className={currentPage === 'details' ? 'hidden' : ''}>
               <div key={lastContentPage} className="page-stage-enter">
@@ -317,6 +421,9 @@ export const App: React.FC = () => {
           <span>{t.settings.findingOnlineMirrors}</span>
         </div>
       )}
+
+      {/* Mobile Bottom Navigation Bar (Android / Mobile) */}
+      {isMobile && <MobileBottomNav />}
 
       {/* Overlays & Native Modal Dialogs */}
       <StartupSplash />

@@ -26,9 +26,18 @@ import {
   getFallbackDetails,
 } from './fallbackData';
 
+function getElectronModule(): any {
+  try {
+    if (typeof process !== 'undefined' && (process as any).versions?.electron) {
+      const modName = 'electron';
+      return (0, eval)('require')(modName);
+    }
+  } catch (_) {}
+  return null;
+}
+
 export async function clearStaleAnubisCookies(targetUrlOrHost?: string): Promise<void> {
-  let electron: any;
-  try { electron = require('electron'); } catch (_) {}
+  const electron = getElectronModule();
   if (!electron?.session?.defaultSession?.cookies) return;
 
   let targetHost = '';
@@ -73,10 +82,7 @@ export async function clearStaleAnubisCookies(targetUrlOrHost?: string): Promise
 
 async function appFetch(input: string | URL | Request, init?: RequestInit & { skipCookies?: boolean }): Promise<Response> {
   const urlStr = typeof input === 'string' ? input : (input as any).url || input.toString();
-  let electron: any;
-  try {
-    electron = require('electron');
-  } catch (_) {}
+  const electron = getElectronModule();
 
   const makeReq = async (forceSkipCookies = false) => {
     if (electron && electron.net && typeof electron.net.fetch === 'function') {
@@ -667,7 +673,7 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.6.0';
+  public version = '0.7.0';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -3510,8 +3516,10 @@ export class RezkaProvider implements IProvider {
             Uppod: function (cfg: any) {
               playerConfig = cfg;
             },
-            atob: (s: string) => Buffer.from(s, 'base64').toString('binary'),
-            btoa: (s: string) => Buffer.from(s, 'binary').toString('base64'),
+            atob: (s: string) =>
+              typeof Buffer !== 'undefined' ? Buffer.from(s, 'base64').toString('binary') : globalThis.atob(s),
+            btoa: (s: string) =>
+              typeof Buffer !== 'undefined' ? Buffer.from(s, 'binary').toString('base64') : globalThis.btoa(s),
             setTimeout: () => {},
             Image: function () {},
             PLAYER_TYPE: 'new',
@@ -4325,11 +4333,20 @@ export class RezkaProvider implements IProvider {
       const cleaned = b64Input.trim();
       const pad = cleaned.length % 4;
       const padded = pad ? cleaned + '='.repeat(4 - pad) : cleaned;
-      const utf8 = Buffer.from(padded, 'base64').toString('utf8');
+      let utf8 = '';
+      let bin = '';
+      if (typeof Buffer !== 'undefined') {
+        utf8 = Buffer.from(padded, 'base64').toString('utf8');
+        bin = Buffer.from(padded, 'base64').toString('binary');
+      } else {
+        bin = globalThis.atob(padded);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        utf8 = new TextDecoder('utf-8').decode(bytes);
+      }
       try {
         return JSON.parse(utf8);
       } catch {
-        const bin = Buffer.from(padded, 'base64').toString('binary');
         return JSON.parse(decodeURIComponent(escape(bin)));
       }
     };
@@ -6305,7 +6322,7 @@ export class RezkaProvider implements IProvider {
     if (!cleanTitle) return null;
 
     const wikiHeaders = {
-      'User-Agent': `HDRezkaDesktop/${this.version} (https://github.com/KDGOfficial/HDRezka-Desktop)`,
+      'User-Agent': `HDRezkaApp/${this.version} (https://github.com/KDGOfficial/HDRezka-App)`,
       'Accept': 'application/json',
     };
     const queries = Array.from(
@@ -6392,7 +6409,7 @@ export class RezkaProvider implements IProvider {
     if (cleanTitle) {
       try {
         const wikiHeaders = {
-          'User-Agent': `HDRezkaDesktop/${this.version} (https://github.com/KDGOfficial/HDRezka-Desktop)`,
+          'User-Agent': `HDRezkaApp/${this.version} (https://github.com/KDGOfficial/HDRezka-App)`,
           'Accept': 'application/json',
         };
         const searchQuery = year ? `${cleanTitle} ${year} фильм` : `${cleanTitle} фильм`;

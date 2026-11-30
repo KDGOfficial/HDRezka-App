@@ -222,6 +222,23 @@ export interface UserInterestsProfile {
 export type UpdateChannel = 'stable' | 'dev';
 export type UpdateTier = 'major' | 'minor' | 'patch';
 
+export interface SyncConfig {
+  enabled: boolean;
+  mode: 'lan' | 'gist' | 'custom';
+  deviceId: string;
+  deviceName: string;
+  lanServerEnabled: boolean;
+  lanServerPort: number;
+  lanPin: string;
+  lanHostUrl: string;
+  gistToken?: string;
+  gistId?: string;
+  customUrl?: string;
+  customToken?: string;
+  autoSyncIntervalSec: number;
+  lastSyncedAt?: number;
+}
+
 export interface UserSettings {
   theme: 'dark' | 'light' | 'oled' | 'system';
   cardSize: 'small' | 'medium' | 'large';
@@ -247,6 +264,7 @@ export interface UserSettings {
   hotkeys: HotkeysConfig;
   subtitleStyle?: SubtitleStyle;
   interests?: UserInterestsProfile;
+  sync?: SyncConfig;
   app: {
     autoLaunch: boolean;
     checkUpdatesOnStart: boolean;

@@ -11,6 +11,7 @@ import {
   UserSettings,
 } from '../../shared/types';
 import { DEFAULT_USER_SETTINGS, DEFAULT_HOTKEYS, DEFAULT_USER_INTERESTS, DEFAULT_SUBTITLE_STYLE } from '../../shared/constants';
+import { createDefaultSyncConfig, SyncPayload, SyncProgressEntry } from '../../shared/sync';
 
 let DatabaseSync: any = null;
 try {
@@ -87,12 +88,14 @@ export function sanitizeStorageMojibake(data: StorageData): StorageData {
 
 interface StorageData {
   watchHistory: WatchHistoryEntry[];
-  playbackProgress: Record<string, { currentTime: number; duration: number }>;
+  playbackProgress: Record<string, { currentTime: number; duration: number; updatedAt?: number }>;
   favorites: FavoriteItem[];
   collections: Collection[];
   collectionItems: CollectionItem[];
   searchHistory: SearchHistoryEntry[];
   settings: UserSettings;
+  deletedFavorites?: Record<string, number>;
+  deletedHistory?: Record<string, number>;
 }
 
 export class AppDatabase {
@@ -765,6 +768,7 @@ export class AppDatabase {
             hotkeys: { ...DEFAULT_HOTKEYS, ...(parsed.hotkeys || {}) },
             subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE, ...(parsed.subtitleStyle || {}) },
             interests: { ...DEFAULT_USER_INTERESTS, ...(parsed.interests || {}) },
+            sync: { ...createDefaultSyncConfig('windows'), ...(parsed.sync || {}) },
             app: { ...DEFAULT_USER_SETTINGS.app, ...(parsed.app || {}) },
           };
         } catch {}
@@ -774,6 +778,7 @@ export class AppDatabase {
         hotkeys: { ...DEFAULT_HOTKEYS },
         subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE },
         interests: { ...DEFAULT_USER_INTERESTS },
+        sync: createDefaultSyncConfig('windows'),
       };
     }
     const stored = this.storage?.settings || ({} as Partial<UserSettings>);
@@ -785,6 +790,7 @@ export class AppDatabase {
       hotkeys: { ...DEFAULT_HOTKEYS, ...(stored.hotkeys || {}) },
       subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE, ...(stored.subtitleStyle || {}) },
       interests: { ...DEFAULT_USER_INTERESTS, ...(stored.interests || {}) },
+      sync: { ...createDefaultSyncConfig('windows'), ...(stored.sync || {}) },
       app: { ...DEFAULT_USER_SETTINGS.app, ...(stored.app || {}) },
     };
   }
@@ -801,6 +807,7 @@ export class AppDatabase {
       interests: settings.interests
         ? { ...DEFAULT_USER_INTERESTS, ...(current.interests || {}), ...settings.interests }
         : { ...DEFAULT_USER_INTERESTS, ...(current.interests || {}) },
+      sync: { ...createDefaultSyncConfig('windows'), ...(current.sync || {}), ...(settings.sync || {}) },
       app: { ...current.app, ...(settings.app || {}) },
     };
 
@@ -886,5 +893,102 @@ export class AppDatabase {
       console.error('[AppDatabase] Import failed:', err);
       return false;
     }
+  }
+
+  // --- Auto-Sync Payload Export & Apply ---
+  public exportSyncPayload(): SyncPayload {
+    const settings = this.getSettings();
+    const syncCfg = settings.sync || createDefaultSyncConfig('windows');
+    const watchHistory = this.getWatchHistory(500);
+    const favorites = this.getFavorites();
+    const playbackProgress: Record<string, SyncProgressEntry> = {};
+
+    if (this.db) {
+      try {
+        const rows = this.db.prepare('SELECT media_id, season, episode, current_time, duration, updated_at FROM playback_progress').all();
+        for (const row of rows) {
+          const key = `${row.media_id}:${row.season || 0}:${row.episode || 0}`;
+          playbackProgress[key] = {
+            currentTime: Number(row.current_time) || 0,
+            duration: Number(row.duration) || 0,
+            updatedAt: Number(row.updated_at) || Date.now(),
+          };
+        }
+      } catch {}
+    } else if (this.storage?.playbackProgress) {
+      for (const [key, val] of Object.entries(this.storage.playbackProgress)) {
+        playbackProgress[key] = {
+          currentTime: Number(val?.currentTime) || 0,
+          duration: Number(val?.duration) || 0,
+          updatedAt: Number(val?.updatedAt) || Date.now(),
+        };
+      }
+    }
+
+    return {
+      schemaVersion: 1,
+      deviceId: syncCfg.deviceId,
+      deviceName: syncCfg.deviceName || 'Windows PC',
+      platform: 'windows',
+      updatedAt: Date.now(),
+      watchHistory,
+      playbackProgress,
+      favorites,
+      deletedFavorites: this.storage?.deletedFavorites || {},
+      deletedHistory: this.storage?.deletedHistory || {},
+    };
+  }
+
+  public applySyncPayload(payload: SyncPayload): void {
+    if (!payload || payload.schemaVersion !== 1) return;
+
+    if (this.db) {
+      try {
+        // Apply watch history
+        for (const w of payload.watchHistory || []) {
+          this.saveWatchHistory(w);
+        }
+        // Remove tombstoned history
+        for (const [id, delTs] of Object.entries(payload.deletedHistory || {})) {
+          const alive = (payload.watchHistory || []).find((h) => h.id === id && (h.lastWatchedAt || 0) > delTs);
+          if (!alive) this.deleteWatchHistory(id);
+        }
+        // Apply playback progress
+        for (const [key, prog] of Object.entries(payload.playbackProgress || {})) {
+          const parts = key.split(':');
+          const episode = Number(parts.pop() || 0);
+          const season = Number(parts.pop() || 0);
+          const mediaId = parts.join(':');
+          if (mediaId) {
+            this.saveProgress(mediaId, season, episode, prog.currentTime || 0, prog.duration || 0);
+          }
+        }
+        // Apply favorites
+        for (const f of payload.favorites || []) {
+          this.addFavorite(f);
+        }
+        for (const [mediaId, delTs] of Object.entries(payload.deletedFavorites || {})) {
+          const alive = (payload.favorites || []).find((f) => f.mediaId === mediaId && (f.addedAt || 0) > delTs);
+          if (!alive) this.removeFavorite(mediaId);
+        }
+      } catch (err) {
+        console.error('[AppDatabase] Failed to apply sync payload to SQLite:', err);
+      }
+    }
+
+    if (!this.storage) this.storage = this.createDefaultStorage();
+    this.storage.watchHistory = payload.watchHistory || [];
+    this.storage.playbackProgress = {};
+    for (const [key, prog] of Object.entries(payload.playbackProgress || {})) {
+      this.storage.playbackProgress[key] = {
+        currentTime: prog.currentTime || 0,
+        duration: prog.duration || 0,
+        updatedAt: prog.updatedAt || Date.now(),
+      };
+    }
+    this.storage.favorites = payload.favorites || [];
+    this.storage.deletedFavorites = payload.deletedFavorites || {};
+    this.storage.deletedHistory = payload.deletedHistory || {};
+    this.saveStorage();
   }
 }

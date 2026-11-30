@@ -99,8 +99,8 @@ test('selectUpdateAsset picks Portable .exe for Portable runtime and Setup .exe 
   assert.equal(mod.exports.selectUpdateAsset([], true), null);
 });
 
-test('v0.6.0 UX, mirror latency, navigation, PiP, hover-controls, AV hardening, and release config are wired', () => {
-  assert.equal(constants.APP_VERSION, '0.6.0');
+test('v0.7.0 UX, mirror latency, navigation, PiP, hover-controls, AV hardening, and release config are wired', () => {
+  assert.equal(constants.APP_VERSION, '0.7.0');
   assert.ok(constants.DEFAULT_USER_SETTINGS.app.requestTimeoutMs >= 20000);
 
   const mainSrc = fs.readFileSync(path.resolve(__dirname, '../src/main/main.ts'), 'utf8');
@@ -237,7 +237,7 @@ test('RezkaProvider resolves relative /uploads/posts posters and data:image lazy
 
 test('v0.0.78 compareVersions, stable/dev channel selection, backdrop dismiss, dontRemind & releases/latest', () => {
   const { compareVersions, GITHUB_RELEASES_LATEST_URL } = constants;
-  assert.equal(GITHUB_RELEASES_LATEST_URL, 'https://github.com/KDGOfficial/HDRezka-Desktop/releases/latest');
+  assert.equal(GITHUB_RELEASES_LATEST_URL, 'https://github.com/KDGOfficial/HDRezka-App/releases/latest');
 
   // Semver + prerelease ordering
   assert.ok(compareVersions('0.0.78', '0.0.77') > 0);

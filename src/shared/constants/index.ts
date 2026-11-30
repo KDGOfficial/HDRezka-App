@@ -1,8 +1,9 @@
 import { UserSettings, HotkeysConfig, SubtitleStyle, UpdateTier } from '../types';
 
-export const APP_NAME = 'HDREZKA Desktop';
-export const APP_VERSION = '0.6.0';
-export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-Desktop/releases/latest';
+export const APP_NAME = 'HDREZKA';
+export const APP_VERSION = '0.7.0';
+export const GITHUB_REPO = 'KDGOfficial/HDRezka-App';
+export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-App/releases/latest';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/HDRezkaPC';
 export const AUTHOR_YOUTUBE_URL = 'https://www.youtube.com/@KanalDobrogoGamera';
 export const AUTHOR_TELEGRAM_URL = 'https://t.me/kdg_yt';
@@ -46,8 +47,8 @@ export const RETIRED_MIRRORS = [
 
 /** Remote curated mirror list (edit mirrors.json in the repo: all clients pick it up without a new release). jsDelivr is a fallback when raw.githubusercontent is blocked. */
 export const REMOTE_MIRROR_LIST_URLS = [
-  'https://raw.githubusercontent.com/KDGOfficial/HDRezka-Desktop/main/mirrors.json',
-  'https://cdn.jsdelivr.net/gh/KDGOfficial/HDRezka-Desktop@main/mirrors.json',
+  'https://raw.githubusercontent.com/KDGOfficial/HDRezka-App/main/mirrors.json',
+  'https://cdn.jsdelivr.net/gh/KDGOfficial/HDRezka-App@main/mirrors.json',
 ];
 
 export const ANIME_MIRROR_SEEDS = [
@@ -342,6 +343,12 @@ export const IPC_CHANNELS = {
   BROWSER_SET_ADBLOCK: 'browser:setAdBlock',
   BROWSER_GET_ADBLOCK: 'browser:getAdBlock',
   BROWSER_WEBVIEW_KEY: 'browser:webviewKey',
+
+  // Auto-Sync (PC <-> Android)
+  SYNC_NOW: 'sync:now',
+  SYNC_GET_STATUS: 'sync:getStatus',
+  SYNC_APPLY_CODE: 'sync:applyCode',
+  SYNC_ON_UPDATED: 'sync:onUpdated',
 };
 
 export const GENRES = [

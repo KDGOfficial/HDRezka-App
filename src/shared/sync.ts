@@ -1,0 +1,510 @@
+import { WatchHistoryEntry, FavoriteItem, SyncConfig } from './types';
+import { AppPlatform } from './platform';
+
+export interface SyncProgressEntry {
+  currentTime: number;
+  duration: number;
+  updatedAt: number;
+}
+
+export interface SyncPayload {
+  schemaVersion: 1;
+  deviceId: string;
+  deviceName: string;
+  platform: AppPlatform;
+  updatedAt: number;
+  watchHistory: WatchHistoryEntry[];
+  playbackProgress: Record<string, SyncProgressEntry>;
+  favorites: FavoriteItem[];
+  deletedFavorites: Record<string, number>;
+  deletedHistory: Record<string, number>;
+}
+
+export interface SyncMergeResult {
+  merged: SyncPayload;
+  localChanged: boolean;
+  remoteChanged: boolean;
+  stats: {
+    historyCount: number;
+    progressCount: number;
+    favoritesCount: number;
+  };
+}
+
+export interface SyncStatus {
+  state: 'idle' | 'syncing' | 'synced' | 'error';
+  lastSyncedAt?: number;
+  error?: string;
+  peerName?: string;
+  lanUrls?: string[];
+  lanPin?: string;
+  lanPort?: number;
+  lanServerRunning?: boolean;
+}
+
+export const DEFAULT_SYNC_PORT = 38472;
+
+export function generateDeviceId(): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  const ts = Date.now().toString(36);
+  return `dev_${ts}_${rand}`;
+}
+
+export function generateSyncPin(): string {
+  const num = Math.floor(100000 + Math.random() * 900000);
+  return String(num);
+}
+
+export function createDefaultSyncConfig(platform: AppPlatform = 'windows'): SyncConfig {
+  return {
+    enabled: false,
+    mode: 'lan',
+    deviceId: generateDeviceId(),
+    deviceName: platform === 'android' ? 'Android' : 'Windows PC',
+    lanServerEnabled: platform === 'windows',
+    lanServerPort: DEFAULT_SYNC_PORT,
+    lanPin: generateSyncPin(),
+    lanHostUrl: '',
+    gistToken: '',
+    gistId: '',
+    customUrl: '',
+    customToken: '',
+    autoSyncIntervalSec: 30,
+  };
+}
+
+export function formatSyncCode(hostIp: string, port: number, pin: string): string {
+  const cleanHost = hostIp.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  return `hdrezka-sync://${cleanHost}:${port}/${pin}`;
+}
+
+export function parseSyncCode(raw: string): { hostUrl: string; pin: string } | null {
+  const input = (raw || '').trim();
+  if (!input) return null;
+
+  // Format 1: hdrezka-sync://192.168.1.5:38472/482910
+  const uriMatch = input.match(/^hdrezka-sync:\/\/([^/\s]+)\/(\d{4,12})$/i);
+  if (uriMatch) {
+    return {
+      hostUrl: `http://${uriMatch[1]}`,
+      pin: uriMatch[2],
+    };
+  }
+
+  // Format 2: http(s)://192.168.1.5:38472#482910 or 192.168.1.5:38472#482910
+  const hashMatch = input.match(/^(?:(https?:\/\/))?([^#\s/]+)(?:\/[^#]*)?#(\d{4,12})$/i);
+  if (hashMatch) {
+    const proto = hashMatch[1] || 'http://';
+    return {
+      hostUrl: `${proto}${hashMatch[2]}`,
+      pin: hashMatch[3],
+    };
+  }
+
+  // Format 3: 192.168.1.5:38472 482910
+  const spaceMatch = input.match(/^(?:(https?:\/\/))?([^\s/]+)\s+(\d{4,12})$/i);
+  if (spaceMatch) {
+    const proto = spaceMatch[1] || 'http://';
+    return {
+      hostUrl: `${proto}${spaceMatch[2]}`,
+      pin: spaceMatch[3],
+    };
+  }
+
+  return null;
+}
+
+function normalizeProgressEntry(
+  raw: { currentTime?: number; duration?: number; updatedAt?: number } | undefined,
+  fallbackTs: number
+): SyncProgressEntry {
+  return {
+    currentTime: Number(raw?.currentTime) || 0,
+    duration: Number(raw?.duration) || 0,
+    updatedAt: Number(raw?.updatedAt) || fallbackTs,
+  };
+}
+
+/**
+ * Deterministic, conflict-free CRDT-style timestamp merge of watch history,
+ * playback progress, and favorites between two devices (e.g. PC <-> Android).
+ */
+export function mergeSyncPayloads(local: SyncPayload, remote: SyncPayload): SyncMergeResult {
+  const now = Date.now();
+  let localChanged = false;
+  let remoteChanged = false;
+
+  // 1. Merge deletion tombstones (keep latest deletion timestamp per item)
+  const deletedHistory: Record<string, number> = { ...(local.deletedHistory || {}) };
+  for (const [id, ts] of Object.entries(remote.deletedHistory || {})) {
+    const numTs = Number(ts) || 0;
+    if (numTs > (deletedHistory[id] || 0)) {
+      deletedHistory[id] = numTs;
+      localChanged = true;
+    }
+  }
+  for (const [id, ts] of Object.entries(local.deletedHistory || {})) {
+    if ((Number(ts) || 0) > (remote.deletedHistory?.[id] || 0)) {
+      remoteChanged = true;
+    }
+  }
+
+  const deletedFavorites: Record<string, number> = { ...(local.deletedFavorites || {}) };
+  for (const [id, ts] of Object.entries(remote.deletedFavorites || {})) {
+    const numTs = Number(ts) || 0;
+    if (numTs > (deletedFavorites[id] || 0)) {
+      deletedFavorites[id] = numTs;
+      localChanged = true;
+    }
+  }
+  for (const [id, ts] of Object.entries(local.deletedFavorites || {})) {
+    if ((Number(ts) || 0) > (remote.deletedFavorites?.[id] || 0)) {
+      remoteChanged = true;
+    }
+  }
+
+  // 2. Merge watchHistory by id (newest watchedAt wins; tie-breaker: further currentTime)
+  const localHistMap = new Map<string, WatchHistoryEntry>();
+  for (const h of local.watchHistory || []) {
+    if (h && h.id) localHistMap.set(h.id, h);
+  }
+  const remoteHistMap = new Map<string, WatchHistoryEntry>();
+  for (const h of remote.watchHistory || []) {
+    if (h && h.id) remoteHistMap.set(h.id, h);
+  }
+
+  const mergedHistMap = new Map<string, WatchHistoryEntry>();
+  const allHistIds = new Set([...localHistMap.keys(), ...remoteHistMap.keys()]);
+
+  for (const id of allHistIds) {
+    const l = localHistMap.get(id);
+    const r = remoteHistMap.get(id);
+    const delTs = deletedHistory[id] || 0;
+
+    const lAlive = l && (Number(l.lastWatchedAt) || 0) > delTs ? l : undefined;
+    const rAlive = r && (Number(r.lastWatchedAt) || 0) > delTs ? r : undefined;
+
+    if (!lAlive && !rAlive) {
+      if (l) localChanged = true;
+      if (r) remoteChanged = true;
+      continue;
+    }
+
+    if (lAlive && !rAlive) {
+      mergedHistMap.set(id, lAlive);
+      remoteChanged = true;
+      continue;
+    }
+    if (!lAlive && rAlive) {
+      mergedHistMap.set(id, rAlive);
+      localChanged = true;
+      continue;
+    }
+
+    // Both alive
+    const lTs = Number(lAlive!.lastWatchedAt) || 0;
+    const rTs = Number(rAlive!.lastWatchedAt) || 0;
+    if (rTs > lTs || (rTs === lTs && (rAlive!.currentTime || 0) > (lAlive!.currentTime || 0))) {
+      mergedHistMap.set(id, rAlive!);
+      localChanged = true;
+    } else if (lTs > rTs || (lTs === rTs && (lAlive!.currentTime || 0) > (rAlive!.currentTime || 0))) {
+      mergedHistMap.set(id, lAlive!);
+      remoteChanged = true;
+    } else {
+      mergedHistMap.set(id, lAlive!);
+    }
+  }
+
+  const mergedWatchHistory = Array.from(mergedHistMap.values())
+    .sort((a, b) => (b.lastWatchedAt || 0) - (a.lastWatchedAt || 0))
+    .slice(0, 500);
+
+  // 3. Merge playbackProgress by key (latest updatedAt wins; tie-breaker: further currentTime)
+  const localProg = local.playbackProgress || {};
+  const remoteProg = remote.playbackProgress || {};
+  const mergedProgress: Record<string, SyncProgressEntry> = {};
+  const allProgKeys = new Set([...Object.keys(localProg), ...Object.keys(remoteProg)]);
+
+  for (const key of allProgKeys) {
+    const lRaw = localProg[key];
+    const rRaw = remoteProg[key];
+    if (lRaw && !rRaw) {
+      mergedProgress[key] = normalizeProgressEntry(lRaw, local.updatedAt || now);
+      remoteChanged = true;
+    } else if (!lRaw && rRaw) {
+      mergedProgress[key] = normalizeProgressEntry(rRaw, remote.updatedAt || now);
+      localChanged = true;
+    } else if (lRaw && rRaw) {
+      const l = normalizeProgressEntry(lRaw, local.updatedAt || 0);
+      const r = normalizeProgressEntry(rRaw, remote.updatedAt || 0);
+      if (r.updatedAt > l.updatedAt || (r.updatedAt === l.updatedAt && r.currentTime > l.currentTime)) {
+        mergedProgress[key] = r;
+        localChanged = true;
+      } else if (l.updatedAt > r.updatedAt || (l.updatedAt === r.updatedAt && l.currentTime > r.currentTime)) {
+        mergedProgress[key] = l;
+        remoteChanged = true;
+      } else {
+        mergedProgress[key] = l;
+      }
+    }
+  }
+
+  // 4. Merge favorites by mediaId with deletion tombstones
+  const localFavMap = new Map<string, FavoriteItem>();
+  for (const f of local.favorites || []) {
+    if (f && f.mediaId) localFavMap.set(f.mediaId, f);
+  }
+  const remoteFavMap = new Map<string, FavoriteItem>();
+  for (const f of remote.favorites || []) {
+    if (f && f.mediaId) remoteFavMap.set(f.mediaId, f);
+  }
+
+  const mergedFavMap = new Map<string, FavoriteItem>();
+  const allFavIds = new Set([...localFavMap.keys(), ...remoteFavMap.keys()]);
+
+  for (const mediaId of allFavIds) {
+    const l = localFavMap.get(mediaId);
+    const r = remoteFavMap.get(mediaId);
+    const delTs = deletedFavorites[mediaId] || 0;
+
+    const lAlive = l && (Number(l.addedAt) || 0) > delTs ? l : undefined;
+    const rAlive = r && (Number(r.addedAt) || 0) > delTs ? r : undefined;
+
+    if (!lAlive && !rAlive) {
+      if (l) localChanged = true;
+      if (r) remoteChanged = true;
+      continue;
+    }
+    if (lAlive && !rAlive) {
+      mergedFavMap.set(mediaId, lAlive);
+      remoteChanged = true;
+      continue;
+    }
+    if (!lAlive && rAlive) {
+      mergedFavMap.set(mediaId, rAlive);
+      localChanged = true;
+      continue;
+    }
+    if ((rAlive!.addedAt || 0) > (lAlive!.addedAt || 0)) {
+      mergedFavMap.set(mediaId, rAlive!);
+      localChanged = true;
+    } else {
+      mergedFavMap.set(mediaId, lAlive!);
+      if ((lAlive!.addedAt || 0) > (rAlive!.addedAt || 0)) {
+        remoteChanged = true;
+      }
+    }
+  }
+
+  const mergedFavorites = Array.from(mergedFavMap.values()).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+
+  const merged: SyncPayload = {
+    schemaVersion: 1,
+    deviceId: local.deviceId,
+    deviceName: local.deviceName,
+    platform: local.platform,
+    updatedAt: Math.max(now, local.updatedAt || 0, remote.updatedAt || 0),
+    watchHistory: mergedWatchHistory,
+    playbackProgress: mergedProgress,
+    favorites: mergedFavorites,
+    deletedFavorites,
+    deletedHistory,
+  };
+
+  return {
+    merged,
+    localChanged,
+    remoteChanged,
+    stats: {
+      historyCount: mergedWatchHistory.length,
+      progressCount: Object.keys(mergedProgress).length,
+      favoritesCount: mergedFavorites.length,
+    },
+  };
+}
+
+const GIST_FILENAME = 'hdrezka-sync.json';
+
+/**
+ * Performs a two-way sync against the configured transport:
+ * - 'lan': POST local payload to PC LAN Sync Server, receive merged payload
+ * - 'gist': GET private GitHub Gist, merge locally, PATCH if remoteChanged (auto-creates gist if gistId empty)
+ * - 'custom': GET/PUT JSON payload to a user-provided HTTP endpoint
+ */
+export async function syncWithRemote(
+  config: SyncConfig,
+  localPayload: SyncPayload,
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<{ merged: SyncPayload; localChanged: boolean; peerName?: string; createdGistId?: string }> {
+  if (!config.enabled) {
+    return { merged: localPayload, localChanged: false };
+  }
+
+  if (config.mode === 'lan') {
+    const baseUrl = (config.lanHostUrl || '').trim().replace(/\/+$/, '');
+    const pin = (config.lanPin || '').trim();
+    if (!baseUrl) {
+      throw new Error('LAN host URL is not configured');
+    }
+    const res = await fetchImpl(`${baseUrl}/api/sync`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Sync-Pin': pin,
+      },
+      body: JSON.stringify(localPayload),
+    });
+    if (res.status === 401 || res.status === 403) {
+      throw new Error('Invalid Sync PIN');
+    }
+    if (!res.ok) {
+      throw new Error(`LAN sync failed (HTTP ${res.status})`);
+    }
+    const data = (await res.json()) as { merged?: SyncPayload; peerName?: string };
+    if (!data?.merged) {
+      throw new Error('Invalid response from LAN sync server');
+    }
+    const check = mergeSyncPayloads(localPayload, data.merged);
+    return {
+      merged: check.merged,
+      localChanged: check.localChanged,
+      peerName: data.peerName || 'Windows PC',
+    };
+  }
+
+  if (config.mode === 'gist') {
+    const token = (config.gistToken || '').trim();
+    if (!token) {
+      throw new Error('GitHub token is required for Gist sync');
+    }
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      'User-Agent': 'HDREZKA-App',
+    };
+
+    const gistId = (config.gistId || '').trim();
+    if (!gistId) {
+      // Create a new private Gist automatically
+      const createRes = await fetchImpl('https://api.github.com/gists', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          description: 'HDREZKA Watch History & Progress Auto-Sync',
+          public: false,
+          files: {
+            [GIST_FILENAME]: {
+              content: JSON.stringify(localPayload, null, 2),
+            },
+          },
+        }),
+      });
+      if (!createRes.ok) {
+        throw new Error(`Failed to create GitHub Gist (HTTP ${createRes.status})`);
+      }
+      const created = (await createRes.json()) as { id?: string };
+      return {
+        merged: localPayload,
+        localChanged: false,
+        peerName: 'GitHub Gist',
+        createdGistId: created.id,
+      };
+    }
+
+    const getRes = await fetchImpl(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      method: 'GET',
+      headers,
+    });
+    if (!getRes.ok) {
+      throw new Error(`Failed to read GitHub Gist (HTTP ${getRes.status})`);
+    }
+    const gistData = (await getRes.json()) as {
+      files?: Record<string, { content?: string }>;
+    };
+    const rawContent = gistData?.files?.[GIST_FILENAME]?.content;
+    let remotePayload: SyncPayload | null = null;
+    if (rawContent) {
+      try {
+        remotePayload = JSON.parse(rawContent) as SyncPayload;
+      } catch {
+        remotePayload = null;
+      }
+    }
+
+    const result = remotePayload
+      ? mergeSyncPayloads(localPayload, remotePayload)
+      : { merged: localPayload, localChanged: false, remoteChanged: true };
+
+    if (result.remoteChanged || !remotePayload) {
+      const patchRes = await fetchImpl(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          files: {
+            [GIST_FILENAME]: {
+              content: JSON.stringify(result.merged, null, 2),
+            },
+          },
+        }),
+      });
+      if (!patchRes.ok) {
+        throw new Error(`Failed to update GitHub Gist (HTTP ${patchRes.status})`);
+      }
+    }
+
+    return {
+      merged: result.merged,
+      localChanged: result.localChanged,
+      peerName: remotePayload?.deviceName || 'GitHub Gist',
+    };
+  }
+
+  // Custom HTTP Sync Endpoint
+  const customUrl = (config.customUrl || '').trim();
+  if (!customUrl) {
+    throw new Error('Custom sync URL is not configured');
+  }
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (config.customToken?.trim()) {
+    headers['Authorization'] = `Bearer ${config.customToken.trim()}`;
+  }
+
+  let remotePayload: SyncPayload | null = null;
+  const getRes = await fetchImpl(customUrl, { method: 'GET', headers });
+  if (getRes.ok) {
+    try {
+      const parsed = (await getRes.json()) as SyncPayload;
+      if (parsed && parsed.schemaVersion === 1) {
+        remotePayload = parsed;
+      }
+    } catch {
+      remotePayload = null;
+    }
+  } else if (getRes.status !== 404) {
+    throw new Error(`Custom sync GET failed (HTTP ${getRes.status})`);
+  }
+
+  const result = remotePayload
+    ? mergeSyncPayloads(localPayload, remotePayload)
+    : { merged: localPayload, localChanged: false, remoteChanged: true };
+
+  if (result.remoteChanged || !remotePayload) {
+    const putRes = await fetchImpl(customUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(result.merged),
+    });
+    if (!putRes.ok) {
+      throw new Error(`Custom sync PUT failed (HTTP ${putRes.status})`);
+    }
+  }
+
+  return {
+    merged: result.merged,
+    localChanged: result.localChanged,
+    peerName: remotePayload?.deviceName || 'Custom Sync',
+  };
+}

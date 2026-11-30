@@ -39,6 +39,7 @@ import {
 import { HotkeyAction } from '../../shared/types';
 import { buildShortcutFromEvent, formatShortcutLabel } from '../../shared/utils';
 import { useTranslation } from '../i18n';
+import { SyncSettingsCard } from '../components/SyncSettingsCard';
 import appLogo from '../assets/logo.png';
 import authorPhoto from '../assets/author.jpg';
 
@@ -304,6 +305,9 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       <div className="space-y-7">
+        {/* Section: PC <-> Android Watch Auto-Sync */}
+        <SyncSettingsCard />
+
         {/* Section: Theme (Light / Dark / System) */}
         <section className="p-6 rounded-3xl cinema-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">

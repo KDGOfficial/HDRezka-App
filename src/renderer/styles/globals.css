@@ -1740,3 +1740,22 @@ html[data-theme="light"] .ember-shimmer:not(.cinema-player-surface *)::after {
     outline-offset: 2px;
   }
 }
+
+/* Mobile / Android touch polish */
+.platform-mobile {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.platform-mobile [data-main-scroll] {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+.platform-mobile .cinema-card:hover .cinema-card-inner {
+  transform: none;
+}
+
+.platform-mobile .cinema-card:active .cinema-card-inner {
+  transform: scale(0.97);
+}

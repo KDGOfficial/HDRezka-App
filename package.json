@@ -1,20 +1,25 @@
 {
-  "name": "hdrezka-desktop",
-  "version": "0.6.0",
-  "description": "HDREZKA Desktop — Unofficial Windows Client",
+  "name": "hdrezka-app",
+  "version": "0.7.0",
+  "description": "HDREZKA — Unofficial Windows & Android Client",
   "main": "dist/main/main.js",
-  "author": "HDRezka Desktop Team",
+  "author": "HDRezka App Team",
   "license": "MIT",
   "scripts": {
     "dev": "node scripts/dev.js",
     "build:renderer": "vite build",
     "build:main": "node scripts/build-electron.js",
     "build": "npm run build:renderer && npm run build:main",
+    "sync:android": "npm run build:renderer && npx cap sync android",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder --win --publish never",
     "test": "node --test tests/**/*.test.js"
   },
   "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/status-bar": "^8.0.4",
     "cheerio": "^1.0.0",
     "clsx": "^2.1.1",
     "hls.js": "^1.5.18",
@@ -26,6 +31,8 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
     "@types/node": "^22.13.4",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
@@ -41,8 +48,8 @@
     "vite": "^6.1.0"
   },
   "build": {
-    "appId": "com.hdrezka.desktop",
-    "productName": "HDREZKA Desktop",
+    "appId": "com.hdrezka.app",
+    "productName": "HDREZKA",
     "copyright": "Copyright © 2026",
     "directories": {
       "output": "release"
@@ -50,7 +57,7 @@
     "publish": {
       "provider": "github",
       "owner": "KDGOfficial",
-      "repo": "HDRezka-Desktop"
+      "repo": "HDRezka-App"
     },
     "files": [
       "dist/**/*",
@@ -84,12 +91,12 @@
       "createStartMenuShortcut": true,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "shortcutName": "HDREZKA Desktop",
+      "shortcutName": "HDREZKA",
       "artifactName": "HDREZKA-Setup-${version}.${ext}"
     },
     "portable": {
       "artifactName": "HDREZKA-Portable-${version}.${ext}",
-      "unpackDirName": "HDREZKA-Desktop-Portable"
+      "unpackDirName": "HDREZKA-Portable"
     }
   }
 }

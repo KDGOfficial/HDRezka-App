@@ -182,6 +182,21 @@ export const api = {
       ipcRenderer.removeListener(IPC_CHANNELS.BROWSER_WEBVIEW_KEY, handler);
     };
   },
+
+  // Auto-Sync (PC <-> Android)
+  syncNow: (): Promise<import('../shared/sync').SyncStatus> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SYNC_NOW),
+  getSyncStatus: (): Promise<import('../shared/sync').SyncStatus> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SYNC_GET_STATUS),
+  applySyncCode: (code: string): Promise<{ ok: boolean; status?: import('../shared/sync').SyncStatus; error?: string }> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SYNC_APPLY_CODE, code),
+  onSyncUpdated: (callback: (info: { peerName?: string; at: number }) => void) => {
+    const handler = (_: any, info: { peerName?: string; at: number }) => callback(info);
+    ipcRenderer.on(IPC_CHANNELS.SYNC_ON_UPDATED, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.SYNC_ON_UPDATED, handler);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld('api', api);

@@ -116,6 +116,7 @@ jobs:
           $stage = "release/nosac-stage"
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
           Copy-Item "release/win-unpacked" -Destination $stage -Recurse -Force
+          Remove-Item "$stage/HDREZKA.exe" -Force -ErrorAction SilentlyContinue
           Remove-Item "$stage/HDREZKA Desktop.exe" -Force -ErrorAction SilentlyContinue
           Copy-Item "node_modules/electron/dist/electron.exe" -Destination "$stage/electron.exe" -Force
           Compress-Archive -Path "$stage/*" -DestinationPath "release/HDREZKA-NoSAC-$version.zip" -CompressionLevel Optimal -Force

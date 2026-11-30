@@ -14,3 +14,11 @@ yarn-error.log*
 # OS files
 .DS_Store
 Thumbs.db
+
+# Android generated build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/release.keystore
