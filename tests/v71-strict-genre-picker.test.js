@@ -429,8 +429,8 @@ test('Anime item parsers populate genres for genre-aware filtering', () => {
   assert.deepEqual(yummy[0].genres, ['Детектив', 'Триллер']);
 });
 
-test('v0.8.2 translations, WhatToWatchPage guards, and Light Mode contrast are complete', () => {
-  assert.equal(constants.APP_VERSION, '0.8.2');
+test('v0.8.3 translations, WhatToWatchPage guards, and Light Mode contrast are complete', () => {
+  assert.equal(constants.APP_VERSION, '0.8.3');
   for (const loc of ['ru', 'uk', 'en']) {
     const w = translations[loc].whatToWatch;
     assert.ok(w.genresLabel);

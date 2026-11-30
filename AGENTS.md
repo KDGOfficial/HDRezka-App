@@ -24,22 +24,22 @@
 
 - **Синхронные обновления ПК + Android и раздельные релизы для Android (СТРОГО ОБЯЗАТЕЛЬНО)**:
   - **Если делается обновление на ПК — сразу обновляется и Android-версия**: при КАЖДОМ обновлении версии для Windows агент **СТРОГО ОБЯЗАН** одновременно обновить версию в `android/app/build.gradle` (`versionName` и `versionCode`), убедиться, что мобильный интерфейс и автосинхронизация (ПК ↔ Android) работают без ошибок, и выпустить **отдельный GitHub Release для Android**.
-  - **Раздельные теги и workflow**:
-    - Windows (ПК): тег `v<версия>` ➔ запускает `.github/workflows/release.yml` ➔ публикует GitHub Release с `HDREZKA-Setup-<версия>.exe`, `HDREZKA-Portable-<версия>.exe`, `HDREZKA-NoSAC-<версия>.zip`.
-    - Android: отдельный тег `android-v<версия>` ➔ запускает `.github/workflows/release-android.yml` ➔ публикует **отдельный GitHub Release** `HDREZKA Android v<версия>` с установочным APK `HDREZKA-Android-<версия>.apk` и `SHA256SUMS-android.txt`.
+  - **Раздельные теги и обязательное включение APK в основной релиз**:
+    - Основной релиз (Windows + Android APK): тег `v<версия>` ➔ запускает `.github/workflows/release.yml` ➔ собирает Windows-артефакты и Android APK и публикует в основном GitHub Release `HDREZKA-Setup-<версия>.exe`, `HDREZKA-Portable-<версия>.exe`, `HDREZKA-NoSAC-<версия>.zip` **и обязательно `HDREZKA-Android-<версия>.apk`**.
+    - Android-канал автообновления: отдельный тег `android-v<версия>` ➔ запускает `.github/workflows/release-android.yml` ➔ публикует **отдельный GitHub Release** `HDREZKA Android v<версия>` с установочным APK `HDREZKA-Android-<версия>.apk` и `SHA256SUMS-android.txt`.
     - Автообновление Windows-клиента (`selectReleaseForChannel`) обязано игнорировать теги `android-*`, а автообновление Android-клиента (`selectAndroidRelease`) — выбирать только теги `android-*` и `.apk` артефакты.
 
 - **Обязательное создание GitHub Release (ПК + Android APK) для каждого обновления версии (ДЕЛАЙ ВСЁ САМ)**:
   - При каждом повышении версии **СТРОГО ОБЯЗАТЕЛЬНО** самостоятельно создавать коммит, **два тега** (`v<версия>` для ПК и `android-v<версия>` для Android) и пушить изменения в удаленный репозиторий: `git push origin main && git push origin v<версия> && git push origin android-v<версия>`.
-  - **Всегда выпускать APK-релиз на GitHub**: каждый релиз обязан сопровождаться публикацией установочного `HDREZKA-Android-<версия>.apk` на GitHub Releases через тег `android-v<версия>` (`.github/workflows/release-android.yml`). Запрещено выпускать ПК-релиз без Android APK-релиза.
+  - **Всегда добавлять `.apk` файл в каждый релиз на GitHub**: каждый основной GitHub Release (`v<версия>` / `releases/latest` через `.github/workflows/release.yml`) **СТРОГО ОБЯЗАН** содержать готовый файл `HDREZKA-Android-<версия>.apk` наряду с `.exe` артефактами, а также сопровождаться отдельным Android-релизом `android-v<версия>` (`.github/workflows/release-android.yml`). Запрещено публиковать любой релиз на GitHub без `.apk` файла.
   - **Полная автономность релизов**: Агент обязан выполнять весь процесс самостоятельно без ожидания подтверждения от пользователя и без откладывания («делай всё сам»). Не допускается завершать задачу словами «не создавался git-тег/релиз» — агент обязан закоммитить изменения, поставить оба тега и сделать push, запуская автоматические GitHub Actions workflow (`release.yml` и `release-android.yml`).
   - Без опубликованных на GitHub релизов клиенты ПК и Android не увидят обновление и не смогут получить новые сборки.
 
 ## CI/CD и исполняемые файлы в релизах на GitHub (СТРОГО ОБЯЗАТЕЛЬНО)
 - **Обязательная сборка дистрибутивов в CI/CD (Windows + Android APK)**:
-  - В репозитории всегда должны быть настроены и поддерживаться рабочие GitHub Actions workflow: `.github/workflows/release.yml` (сборка Windows при пуше тегов `v*`) и `.github/workflows/release-android.yml` (сборка `HDREZKA-Android-<версия>.apk` и публикация Android-релиза на GitHub при пуше тегов `android-v*` или через `workflow_dispatch`).
-- **Обязательное прикрепление `.exe` артефактов и резервного `NoSAC` `.zip` к релизу**:
-  - Каждый GitHub Release **обязан содержать исполняемые файлы**: инсталлятор `HDREZKA-Setup-<версия>.exe` и портативную версию `HDREZKA-Portable-<версия>.exe` (Portable-версию **нельзя забрасывать**).
+  - В репозитории всегда должны быть настроены и поддерживаться рабочие GitHub Actions workflow: `.github/workflows/release.yml` (сборка Windows `.exe` + `NoSAC` `.zip` **и `HDREZKA-Android-<версия>.apk`** при пуше тегов `v*`) и `.github/workflows/release-android.yml` (сборка `HDREZKA-Android-<версия>.apk` и публикация отдельного Android-релиза на GitHub при пуше тегов `android-v*` или через `workflow_dispatch`).
+- **Обязательное прикрепление `.exe` артефактов, `.apk` и резервного `NoSAC` `.zip` к релизу**:
+  - Каждый основной GitHub Release **обязан содержать исполняемые файлы и Android APK**: инсталлятор `HDREZKA-Setup-<версия>.exe`, портативную версию `HDREZKA-Portable-<версия>.exe` (Portable-версию **нельзя забрасывать**), резервный `HDREZKA-NoSAC-<версия>.zip` **и установочный Android-файл `HDREZKA-Android-<версия>.apk`**.
   - Рядом с ними CI собирает резервный архив `HDREZKA-NoSAC-<версия>.zip` с оригинальным немодифицированным `node_modules/electron/dist/electron.exe` (обход блокировки Windows 11 Smart App Control) и включает `.exe` и `.zip` в `SHA256SUMS.txt`.
   - Встроенный механизм автообновления (`src/main/ipc/index.ts`) обязан выбирать только `.exe` (не `.zip`), а в `README.md` упоминание `NoSAC.zip` должно оставаться скрытым в свёрнутом спойлере `<details>`.
   - **Контекст по подписи кода и Smart App Control**: самоподписанные сертификаты SAC не принимает; заявка в SignPath Foundation отклонена (нужна большая публичная известность). Без платного сертификата (Azure Trusted Signing / CA) рабочие бесплатные меры — резервный `HDREZKA-NoSAC-*.zip` и отправка `.exe` в Microsoft WDSI (`microsoft.com/en-us/wdsi/filesubmission`).
