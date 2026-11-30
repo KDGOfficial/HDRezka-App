@@ -20,6 +20,29 @@ interface AudioKeepAliveNativePlugin {
 }
 
 const NATIVE_KEEP_ALIVE_RETRY_COOLDOWN_MS = 15_000;
+
+/**
+ * Performs low-latency LAN requests for Wi-Fi Audio Bridge.
+ * On Capacitor Android, prefers Chromium's unpatched `CapacitorWebFetch` so 7s long-polling
+ * `/api/audio/pull` supports real `AbortController` cancellation and 10-20/s `/api/audio/push`
+ * skips the Capacitor JS-to-Java bridge, falling back to patched `fetch` on network errors.
+ */
+export async function bridgeFetch(input: string, init?: RequestInit): Promise<Response> {
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const webFetch: typeof fetch | undefined =
+    win && typeof win.CapacitorWebFetch === 'function' ? win.CapacitorWebFetch : undefined;
+
+  if (isCapacitorNative() && webFetch) {
+    try {
+      return await webFetch.call(win, input, init);
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || init?.signal?.aborted) {
+        throw err;
+      }
+    }
+  }
+  return await fetch(input, init);
+}
 let audioKeepAlivePluginPromise: Promise<AudioKeepAliveNativePlugin | null> | null = null;
 let nativeKeepAliveActive = false;
 let nativeKeepAliveTitle = '';
@@ -274,10 +297,10 @@ function scheduleIncomingAudio(pcmB64: string, sampleRate: number, volume: numbe
   const { ctx, gain } = pair;
   gain.gain.value = volume;
 
-  if (ctx.state === 'suspended') {
+  if (ctx.state !== 'running') {
     ctx.resume().catch(() => {});
+    return false;
   }
-  const unlocked = ctx.state === 'running';
 
   try {
     const buf = ctx.createBuffer(1, samples.length, sampleRate || AUDIO_BRIDGE_TARGET_SAMPLE_RATE);
@@ -294,7 +317,7 @@ function scheduleIncomingAudio(pcmB64: string, sampleRate: number, volume: numbe
     src.start(nextPlayTime);
     nextPlayTime += buf.duration;
   } catch {}
-  return unlocked;
+  return true;
 }
 
 function detachActiveSenderRig(): void {
@@ -351,6 +374,7 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
     try {
       await pair.ctx.resume();
       if (pair.ctx.state === 'running') {
+        nextPlayTime = 0;
         set({ needsAudioUnlock: false });
       }
     } catch {}
@@ -389,7 +413,7 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
       st.role === 'pc' ? 'pc-to-android' : 'android-to-pc';
 
     try {
-      const res = await fetch(`${st.baseUrl}/api/audio/control`, {
+      const res = await bridgeFetch(`${st.baseUrl}/api/audio/control`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -454,7 +478,7 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
         );
 
         try {
-          const pushRes = await fetch(`${live.baseUrl}/api/audio/push`, {
+          const pushRes = await bridgeFetch(`${live.baseUrl}/api/audio/push`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -538,7 +562,7 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
     });
     if (st.baseUrl) {
       try {
-        await fetch(`${st.baseUrl}/api/audio/control`, {
+        await bridgeFetch(`${st.baseUrl}/api/audio/control`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -580,7 +604,7 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
         return;
       }
       try {
-        const res = await fetch(`${st.baseUrl}/api/audio/presence`, {
+        const res = await bridgeFetch(`${st.baseUrl}/api/audio/presence`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -664,7 +688,7 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
         try {
           pullAbortController = new AbortController();
           const url = `${st.baseUrl}/api/audio/pull?since=${lastSeq}&role=${st.role}&timeout=7000`;
-          const res = await fetch(url, {
+          const res = await bridgeFetch(url, {
             method: 'GET',
             headers: { 'X-Sync-Pin': st.pin },
             signal: pullAbortController.signal,

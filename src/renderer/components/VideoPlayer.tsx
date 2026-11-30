@@ -39,7 +39,12 @@ import { buildEpisodeChunks, SeasonScrollTrack } from './SeriesNavigationPanel';
 import { HorizontalSlider } from './HorizontalSlider';
 import { useTranslation } from '../i18n';
 import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
-import { isElectronPlatform } from '../../shared/platform';
+import { isElectronPlatform, isCapacitorNative } from '../../shared/platform';
+import {
+  getAndroidStreamProxyBaseUrl,
+  wrapStreamUrlForAndroidProxy,
+  createNativeWebFetchHlsLoader,
+} from '../../mobile/streamProxy';
 import {
   formatDuration,
   matchesShortcut,
@@ -898,274 +903,287 @@ export const VideoPlayer: React.FC = () => {
     let onHlsLoadedData: (() => void) | null = null;
     let onHlsPlaying: (() => void) | null = null;
 
-    if (isHls && Hls.isSupported()) {
-      let networkRetries = 0;
-      let mediaRetries = 0;
-      let firstFragStart = 0;
-      let resumeStartPos = startSec;
-      let resumeSeekApplied = startSec <= 0;
-      let introGuardDone = startSec !== 0;
-      let triedAltHls = false;
+    const initPlayback = async () => {
+      const useAndroidProxy = isCapacitorNative();
+      const proxyBaseUrl = useAndroidProxy ? await getAndroidStreamProxyBaseUrl() : null;
+      if (cleanedUp) return;
+      const activeMirror = useSettingsStore.getState().settings.app.activeMirror || '';
+      const resolveUrl = (url: string) =>
+        useAndroidProxy ? wrapStreamUrlForAndroidProxy(url, proxyBaseUrl, activeMirror) : url;
+      const resolvedMainUrl = resolveUrl(currentStreamUrl);
 
-      const hls = new Hls({
-        enableWorker: true,
-        // Wait for MANIFEST_PARSED to lock exact 1080p level before fetching fragment 0 (no pixelated intro!)
-        autoStartLoad: false,
-        // Prefetch next VOD fragment to eliminate micro-stutters between segments
-        startFragPrefetch: true,
-        // VOD movies must NOT use LL-HLS lowLatencyMode (it starves buffer and skips intro segments)
-        lowLatencyMode: false,
-        startPosition: startSec,
-        maxBufferLength: 60,
-        maxMaxBufferLength: 180,
-        maxBufferSize: 120 * 1000 * 1000,
-        maxBufferHole: 1.0,
-        backBufferLength: 30,
-        nudgeOffset: 0.2,
-        nudgeMaxRetry: 8,
-        // Assume broadband desktop connection so master playlists start crisp instead of pixelated 360p
-        abrEwmaDefaultEstimate: 10_000_000,
-        capLevelToPlayerSize: false,
-        fragLoadingMaxRetry: 6,
-        fragLoadingRetryDelay: 500,
-        fragLoadingMaxRetryTimeout: 8000,
-        manifestLoadingMaxRetry: 4,
-        levelLoadingMaxRetry: 4,
-      });
-      hlsRef.current = hls;
-      hls.loadSource(currentStreamUrl);
-      hls.attachMedia(video);
+      if (isHls && Hls.isSupported()) {
+        let networkRetries = 0;
+        let mediaRetries = 0;
+        let firstFragStart = 0;
+        let resumeStartPos = startSec;
+        let resumeSeekApplied = startSec <= 0;
+        let introGuardDone = startSec !== 0;
+        let triedAltHls = false;
 
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (cleanedUp) return;
+        const hls = new Hls({
+          enableWorker: true,
+          ...(useAndroidProxy ? { loader: createNativeWebFetchHlsLoader() as any } : {}),
+          // Wait for MANIFEST_PARSED to lock exact 1080p level before fetching fragment 0 (no pixelated intro!)
+          autoStartLoad: false,
+          // Prefetch next VOD fragment to eliminate micro-stutters between segments
+          startFragPrefetch: true,
+          // VOD movies must NOT use LL-HLS lowLatencyMode (it starves buffer and skips intro segments)
+          lowLatencyMode: false,
+          startPosition: startSec,
+          maxBufferLength: 60,
+          maxMaxBufferLength: 180,
+          maxBufferSize: 120 * 1000 * 1000,
+          maxBufferHole: 1.0,
+          backBufferLength: 30,
+          nudgeOffset: 0.2,
+          nudgeMaxRetry: 8,
+          // Assume broadband desktop connection so master playlists start crisp instead of pixelated 360p
+          abrEwmaDefaultEstimate: 10_000_000,
+          capLevelToPlayerSize: false,
+          fragLoadingMaxRetry: 6,
+          fragLoadingRetryDelay: 500,
+          fragLoadingMaxRetryTimeout: 8000,
+          manifestLoadingMaxRetry: 4,
+          levelLoadingMaxRetry: 4,
+        });
+        hlsRef.current = hls;
+        hls.loadSource(resolvedMainUrl);
+        hls.attachMedia(video);
 
-        // Lock HLS level to requested resolution (highest bitrate variant) BEFORE loading fragment 0
-        if (hls.levels && hls.levels.length > 1) {
-          const targetIdx = findBestHlsLevelIndex(hls.levels, currentQualityRef.current);
-          if (targetIdx >= 0) {
-            hls.currentLevel = targetIdx;
-            hls.nextLevel = targetIdx;
-            hls.loadLevel = targetIdx;
-          }
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (cleanedUp) return;
 
-          // If provider exposed only a single master entry, populate real parsed resolutions in the Quality menu
-          if (streamData?.streams && streamData.streams.length <= 1) {
-            const byLabel = new Map<string, { rank: number; bitrate: number }>();
-            for (const lvl of hls.levels) {
-              const rank = getHlsLevelQualityRank(lvl);
-              if (rank < 300) continue;
-              const label = `${rank}p`;
-              const prev = byLabel.get(label);
-              if (!prev || (lvl.bitrate || 0) > prev.bitrate) {
-                byLabel.set(label, { rank, bitrate: lvl.bitrate || 0 });
+          // Lock HLS level to requested resolution (highest bitrate variant) BEFORE loading fragment 0
+          if (hls.levels && hls.levels.length > 1) {
+            const targetIdx = findBestHlsLevelIndex(hls.levels, currentQualityRef.current);
+            if (targetIdx >= 0) {
+              hls.currentLevel = targetIdx;
+              hls.nextLevel = targetIdx;
+              hls.loadLevel = targetIdx;
+            }
+
+            // If provider exposed only a single master entry, populate real parsed resolutions in the Quality menu
+            if (streamData?.streams && streamData.streams.length <= 1) {
+              const byLabel = new Map<string, { rank: number; bitrate: number }>();
+              for (const lvl of hls.levels) {
+                const rank = getHlsLevelQualityRank(lvl);
+                if (rank < 300) continue;
+                const label = `${rank}p`;
+                const prev = byLabel.get(label);
+                if (!prev || (lvl.bitrate || 0) > prev.bitrate) {
+                  byLabel.set(label, { rank, bitrate: lvl.bitrate || 0 });
+                }
+              }
+              if (byLabel.size > 1) {
+                const discovered = Array.from(byLabel.entries())
+                  .sort((a, b) => b[1].rank - a[1].rank)
+                  .map(([quality]) => ({ quality, hls: currentStreamUrl, mp4: currentStreamUrl }));
+                const activeRank = targetIdx >= 0 ? getHlsLevelQualityRank(hls.levels[targetIdx]) : 0;
+                syncHlsQualities(discovered, activeRank >= 300 ? `${activeRank}p` : discovered[0].quality);
               }
             }
-            if (byLabel.size > 1) {
-              const discovered = Array.from(byLabel.entries())
-                .sort((a, b) => b[1].rank - a[1].rank)
-                .map(([quality]) => ({ quality, hls: currentStreamUrl, mp4: currentStreamUrl }));
-              const activeRank = targetIdx >= 0 ? getHlsLevelQualityRank(hls.levels[targetIdx]) : 0;
-              syncHlsQualities(discovered, activeRank >= 300 ? `${activeRank}p` : discovered[0].quality);
-            }
           }
-        }
 
-        // Select requested multi-audio HLS track (e.g. Collaps / HDStudio / InsertUnit dubbings)
-        const targetAudioIdx = audioTrackIndexRef.current;
-        if (
-          typeof targetAudioIdx === 'number' &&
-          hls.audioTracks &&
-          targetAudioIdx >= 0 &&
-          targetAudioIdx < hls.audioTracks.length
-        ) {
-          hls.audioTrack = targetAudioIdx;
-        }
+          // Select requested multi-audio HLS track (e.g. Collaps / HDStudio / InsertUnit dubbings)
+          const targetAudioIdx = audioTrackIndexRef.current;
+          if (
+            typeof targetAudioIdx === 'number' &&
+            hls.audioTracks &&
+            targetAudioIdx >= 0 &&
+            targetAudioIdx < hls.audioTracks.length
+          ) {
+            hls.audioTrack = targetAudioIdx;
+          }
 
-        // Start loading explicitly from resumeStartPos (0:00 on fresh playback, current time on CDN failover)
-        hls.startLoad(resumeStartPos);
-        video.play().catch(() => setIsPlaying(false));
-      });
+          // Start loading explicitly from resumeStartPos (0:00 on fresh playback, current time on CDN failover)
+          hls.startLoad(resumeStartPos);
+          video.play().catch(() => setIsPlaying(false));
+        });
 
-      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
-        if (cleanedUp) return;
-        const targetAudioIdx = audioTrackIndexRef.current;
-        if (
-          typeof targetAudioIdx === 'number' &&
-          hls.audioTracks &&
-          targetAudioIdx >= 0 &&
-          targetAudioIdx < hls.audioTracks.length &&
-          hls.audioTrack !== targetAudioIdx
-        ) {
-          hls.audioTrack = targetAudioIdx;
-        }
-      });
+        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+          if (cleanedUp) return;
+          const targetAudioIdx = audioTrackIndexRef.current;
+          if (
+            typeof targetAudioIdx === 'number' &&
+            hls.audioTracks &&
+            targetAudioIdx >= 0 &&
+            targetAudioIdx < hls.audioTracks.length &&
+            hls.audioTrack !== targetAudioIdx
+          ) {
+            hls.audioTrack = targetAudioIdx;
+          }
+        });
 
-      // Record fragment 0 start on playlist load; run one-shot intro guard once first media actually buffers/plays
-      const checkIntroGuard = (markDone: boolean) => {
-        if (cleanedUp || introGuardDone) return;
-        if (startSec !== 0 || userSeekedRef.current) {
-          introGuardDone = true;
-          return;
-        }
-        if (video.currentTime > firstFragStart + 1.5 && video.currentTime < 45) {
-          video.currentTime = firstFragStart;
-          introGuardDone = true;
-          return;
-        }
-        if (markDone) {
-          introGuardDone = true;
-        }
-      };
+        // Record fragment 0 start on playlist load; run one-shot intro guard once first media actually buffers/plays
+        const checkIntroGuard = (markDone: boolean) => {
+          if (cleanedUp || introGuardDone) return;
+          if (startSec !== 0 || userSeekedRef.current) {
+            introGuardDone = true;
+            return;
+          }
+          if (video.currentTime > firstFragStart + 1.5 && video.currentTime < 45) {
+            video.currentTime = firstFragStart;
+            introGuardDone = true;
+            return;
+          }
+          if (markDone) {
+            introGuardDone = true;
+          }
+        };
 
-      hls.on(Hls.Events.LEVEL_LOADED, (_, data) => {
-        if (cleanedUp || introGuardDone) return;
-        const start = data?.details?.fragments?.[0]?.start;
-        if (typeof start === 'number' && Number.isFinite(start)) {
-          firstFragStart = start;
-        }
-      });
+        hls.on(Hls.Events.LEVEL_LOADED, (_, data) => {
+          if (cleanedUp || introGuardDone) return;
+          const start = data?.details?.fragments?.[0]?.start;
+          if (typeof start === 'number' && Number.isFinite(start)) {
+            firstFragStart = start;
+          }
+        });
 
-      hls.on(Hls.Events.FRAG_BUFFERED, (_, data) => {
-        if (cleanedUp || introGuardDone) return;
-        if (data?.frag?.type === 'main') {
+        hls.on(Hls.Events.FRAG_BUFFERED, (_, data) => {
+          if (cleanedUp || introGuardDone) return;
+          if (data?.frag?.type === 'main') {
+            checkIntroGuard(false);
+          }
+        });
+
+        const enforceResumePos = (markApplied: boolean) => {
+          if (cleanedUp || resumeSeekApplied || userSeekedRef.current || resumeStartPos <= 0) return;
+          const dur = video.duration;
+          const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(resumeStartPos, Math.max(0, dur - 1)) : resumeStartPos;
+          if (Math.abs(video.currentTime - clamped) > 2) {
+            video.currentTime = clamped;
+            setCurrentTime(clamped);
+          }
+          if (markApplied) {
+            resumeSeekApplied = true;
+          }
+        };
+
+        onHlsLoadedMetadata = () => enforceResumePos(false);
+        onHlsLoadedData = () => {
           checkIntroGuard(false);
-        }
-      });
+          enforceResumePos(false);
+        };
+        onHlsPlaying = () => {
+          checkIntroGuard(true);
+          enforceResumePos(true);
+        };
+        video.addEventListener('loadedmetadata', onHlsLoadedMetadata, { once: true });
+        video.addEventListener('loadeddata', onHlsLoadedData, { once: true });
+        video.addEventListener('playing', onHlsPlaying, { once: true });
 
-      const enforceResumePos = (markApplied: boolean) => {
-        if (cleanedUp || resumeSeekApplied || userSeekedRef.current || resumeStartPos <= 0) return;
-        const dur = video.duration;
-        const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(resumeStartPos, Math.max(0, dur - 1)) : resumeStartPos;
-        if (Math.abs(video.currentTime - clamped) > 2) {
-          video.currentTime = clamped;
-          setCurrentTime(clamped);
-        }
-        if (markApplied) {
-          resumeSeekApplied = true;
-        }
-      };
-
-      onHlsLoadedMetadata = () => enforceResumePos(false);
-      onHlsLoadedData = () => {
-        checkIntroGuard(false);
-        enforceResumePos(false);
-      };
-      onHlsPlaying = () => {
-        checkIntroGuard(true);
-        enforceResumePos(true);
-      };
-      video.addEventListener('loadedmetadata', onHlsLoadedMetadata, { once: true });
-      video.addEventListener('loadeddata', onHlsLoadedData, { once: true });
-      video.addEventListener('playing', onHlsPlaying, { once: true });
-
-      hls.on(Hls.Events.ERROR, (_, data) => {
-        if (cleanedUp) return;
-        if (!data.fatal) {
-          if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && video.readyState < 3) {
-            setIsBuffering(true);
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (cleanedUp) return;
+          if (!data.fatal) {
+            if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR && video.readyState < 3) {
+              setIsBuffering(true);
+            }
+            return;
           }
-          return;
-        }
 
-        switch (data.type) {
-          case Hls.ErrorTypes.NETWORK_ERROR: {
-            if (networkRetries === 0 && (currentStreamUrl.includes('voidboost') || currentStreamUrl.includes('ukrtelcdn'))) {
-              const unblocked = currentStreamUrl
-                .replace(/https?:\/\/stream\.voidboost\.(?:cc|top|club|link)/i, 'https://femeretes.org')
-                .replace(/https?:\/\/[a-z0-9.-]+\.ukrtelcdn\.net/i, 'https://vdbmate.org');
-              if (unblocked !== currentStreamUrl) {
+          switch (data.type) {
+            case Hls.ErrorTypes.NETWORK_ERROR: {
+              if (networkRetries === 0 && (currentStreamUrl.includes('voidboost') || currentStreamUrl.includes('ukrtelcdn'))) {
+                const unblocked = currentStreamUrl
+                  .replace(/https?:\/\/stream\.voidboost\.(?:cc|top|club|link)/i, 'https://femeretes.org')
+                  .replace(/https?:\/\/[a-z0-9.-]+\.ukrtelcdn\.net/i, 'https://vdbmate.org');
+                if (unblocked !== currentStreamUrl) {
+                  networkRetries += 1;
+                  resumeStartPos = video.currentTime || startSec;
+                  if (resumeStartPos > 0) introGuardDone = true;
+                  showToast(t.player.switchingBackupCdn);
+                  hls.loadSource(resolveUrl(unblocked));
+                  return;
+                }
+              }
+              if (networkRetries < 3) {
                 networkRetries += 1;
-                resumeStartPos = video.currentTime || startSec;
-                if (resumeStartPos > 0) introGuardDone = true;
-                showToast(t.player.switchingBackupCdn);
-                hls.loadSource(unblocked);
+                hls.startLoad(video.currentTime || startSec);
                 return;
               }
-            }
-            if (networkRetries < 3) {
-              networkRetries += 1;
-              hls.startLoad(video.currentTime || startSec);
-              return;
-            }
-            // Try an alternate HLS stream before falling back to direct MP4
-            if (!triedAltHls) {
-              const altHls = streamData?.streams?.find(
-                (s) => s.hls && s.hls !== currentStreamUrl && /\.m3u8(?:$|\?)/i.test(s.hls)
-              )?.hls;
-              if (altHls) {
-                triedAltHls = true;
-                networkRetries = 1;
-                resumeStartPos = video.currentTime || startSec;
-                if (resumeStartPos > 0) introGuardDone = true;
-                showToast(t.player.switchingBackupStream);
-                hls.loadSource(altHls);
+              // Try an alternate HLS stream before falling back to direct MP4
+              if (!triedAltHls) {
+                const altHls = streamData?.streams?.find(
+                  (s) => s.hls && s.hls !== currentStreamUrl && /\.m3u8(?:$|\?)/i.test(s.hls)
+                )?.hls;
+                if (altHls) {
+                  triedAltHls = true;
+                  networkRetries = 1;
+                  resumeStartPos = video.currentTime || startSec;
+                  if (resumeStartPos > 0) introGuardDone = true;
+                  showToast(t.player.switchingBackupStream);
+                  hls.loadSource(resolveUrl(altHls));
+                  return;
+                }
+              }
+              // Only assign genuine non-HLS MP4 URLs to native <video src> (Chromium cannot play .m3u8 natively)
+              const altMp4 = streamData?.streams?.find(
+                (s) => s.mp4 && s.mp4 !== currentStreamUrl && !/\.m3u8(?:$|\?)/i.test(s.mp4)
+              )?.mp4;
+              if (altMp4 && videoRef.current) {
+                hls.destroy();
+                hlsRef.current = null;
+                const targetVideo = videoRef.current;
+                const resumePos = targetVideo.currentTime || startSec;
+                onNativeLoadedMetadata = () => {
+                  if (cleanedUp) return;
+                  const dur = targetVideo.duration;
+                  const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(resumePos, Math.max(0, dur - 1)) : resumePos;
+                  targetVideo.currentTime = clamped;
+                  targetVideo.play().catch(() => setIsPlaying(false));
+                };
+                targetVideo.addEventListener('loadedmetadata', onNativeLoadedMetadata, { once: true });
+                targetVideo.src = resolveUrl(altMp4);
+                targetVideo.load();
                 return;
               }
-            }
-            // Only assign genuine non-HLS MP4 URLs to native <video src> (Chromium cannot play .m3u8 natively)
-            const altMp4 = streamData?.streams?.find(
-              (s) => s.mp4 && s.mp4 !== currentStreamUrl && !/\.m3u8(?:$|\?)/i.test(s.mp4)
-            )?.mp4;
-            if (altMp4 && videoRef.current) {
-              hls.destroy();
-              hlsRef.current = null;
-              const targetVideo = videoRef.current;
-              const resumePos = targetVideo.currentTime || startSec;
-              onNativeLoadedMetadata = () => {
-                if (cleanedUp) return;
-                const dur = targetVideo.duration;
-                const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(resumePos, Math.max(0, dur - 1)) : resumePos;
-                targetVideo.currentTime = clamped;
-                targetVideo.play().catch(() => setIsPlaying(false));
-              };
-              targetVideo.addEventListener('loadedmetadata', onNativeLoadedMetadata, { once: true });
-              targetVideo.src = altMp4;
-              targetVideo.load();
-              return;
-            }
-            hls.destroy();
-            hlsRef.current = null;
-            setIsBuffering(false);
-            usePlayerStore.setState({
-              error: t.player.errorLoadStream,
-            });
-            break;
-          }
-          case Hls.ErrorTypes.MEDIA_ERROR:
-            if (mediaRetries < 3) {
-              mediaRetries += 1;
-              hls.recoverMediaError();
-            } else {
               hls.destroy();
               hlsRef.current = null;
               setIsBuffering(false);
               usePlayerStore.setState({
-                error: t.player.errorDecode,
+                error: t.player.errorLoadStream,
               });
+              break;
             }
-            break;
-          default:
-            hls.destroy();
-            hlsRef.current = null;
-            setIsBuffering(false);
-            usePlayerStore.setState({
-              error: t.player.errorLoadStream,
-            });
-            break;
-        }
-      });
-    } else {
-      video.src = currentStreamUrl;
-      onNativeLoadedMetadata = () => {
-        if (cleanedUp) return;
-        const dur = video.duration;
-        const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(startSec, Math.max(0, dur - 1)) : startSec;
-        video.currentTime = clamped;
-        video.play().catch(() => setIsPlaying(false));
-      };
-      video.addEventListener('loadedmetadata', onNativeLoadedMetadata, { once: true });
-      video.load();
-    }
+            case Hls.ErrorTypes.MEDIA_ERROR:
+              if (mediaRetries < 3) {
+                mediaRetries += 1;
+                hls.recoverMediaError();
+              } else {
+                hls.destroy();
+                hlsRef.current = null;
+                setIsBuffering(false);
+                usePlayerStore.setState({
+                  error: t.player.errorDecode,
+                });
+              }
+              break;
+            default:
+              hls.destroy();
+              hlsRef.current = null;
+              setIsBuffering(false);
+              usePlayerStore.setState({
+                error: t.player.errorLoadStream,
+              });
+              break;
+          }
+        });
+      } else {
+        video.src = resolvedMainUrl;
+        onNativeLoadedMetadata = () => {
+          if (cleanedUp) return;
+          const dur = video.duration;
+          const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(startSec, Math.max(0, dur - 1)) : startSec;
+          video.currentTime = clamped;
+          video.play().catch(() => setIsPlaying(false));
+        };
+        video.addEventListener('loadedmetadata', onNativeLoadedMetadata, { once: true });
+        video.load();
+      }
+    };
+
+    initPlayback();
 
     return () => {
       cleanedUp = true;
@@ -1631,6 +1649,7 @@ export const VideoPlayer: React.FC = () => {
       <video
         ref={videoRef}
         playsInline
+        crossOrigin={isElectronPlatform() ? undefined : 'anonymous'}
         className={`${isPinned ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${useNativePipDrag ? 'drag-region ' : ''}${
           videoFit === 'cover'
             ? 'w-full h-full object-cover'

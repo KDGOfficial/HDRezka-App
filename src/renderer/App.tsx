@@ -121,8 +121,12 @@ export const App: React.FC = () => {
       useAudioBridgeStore.getState().unlockReceiverAudio().catch(() => {});
     };
     window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('touchstart', unlockOnce, { passive: true });
+    window.addEventListener('click', unlockOnce, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('touchstart', unlockOnce);
+      window.removeEventListener('click', unlockOnce);
       useAudioBridgeStore.getState().stopService();
     };
   }, []);
