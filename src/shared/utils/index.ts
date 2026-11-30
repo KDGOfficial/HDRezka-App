@@ -846,3 +846,109 @@ export function getNextEpisodeTarget(
 
   return null;
 }
+
+function extractMediaPathKey(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      const parsed = new URL(trimmed);
+      return parsed.pathname.replace(/\/+$/, '').toLowerCase();
+    }
+  } catch {}
+  if (trimmed.startsWith('/')) {
+    return trimmed.split('?')[0].replace(/\/+$/, '').toLowerCase();
+  }
+  return '';
+}
+
+function extractNumericRezkaId(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (/^\d{2,10}$/.test(trimmed)) return trimmed;
+  const match = trimmed.match(/\/(\d{2,10})-[^/]+\.html(?:$|\?)/i);
+  return match ? match[1] : '';
+}
+
+function normalizeHistoryTitle(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw
+    .toLowerCase()
+    .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ')
+    .replace(/\b(?:сезон|season)\s*\d+\b/gi, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function areMediaTypesCompatible(a?: string, b?: string): boolean {
+  if (!a || !b || a === b) return true;
+  const seriesLike = new Set(['series', 'animation', 'cartoons', 'show']);
+  return seriesLike.has(a) && seriesLike.has(b);
+}
+
+/**
+ * Matches a watch history entry against a media item/details across mirrors.
+ * Handles exact ID/URL matches, cross-mirror HDRezka path/ID matches, and normalized title matches.
+ */
+export function matchesMediaHistory(
+  historyItem: { mediaId: string; url?: string; title?: string; origTitle?: string; type?: string },
+  media: { id: string; url?: string; title?: string; origTitle?: string; type?: string }
+): boolean {
+  if (!historyItem || !media) return false;
+
+  if (
+    historyItem.mediaId === media.id ||
+    (Boolean(media.url) && (historyItem.url === media.url || historyItem.mediaId === media.url)) ||
+    (Boolean(historyItem.url) && historyItem.url === media.id)
+  ) {
+    return true;
+  }
+
+  const hPath = extractMediaPathKey(historyItem.url || historyItem.mediaId);
+  const mPath = extractMediaPathKey(media.url || media.id);
+  if (hPath && mPath && hPath === mPath) {
+    return true;
+  }
+
+  const hIsProviderPrefixed = /^(?:kinogo|kinobase|hdstudio|yani|aniliberty|animevost|anime365)-/i.test(historyItem.mediaId);
+  const mIsProviderPrefixed = /^(?:kinogo|kinobase|hdstudio|yani|aniliberty|animevost|anime365)-/i.test(media.id);
+  if (!hIsProviderPrefixed && !mIsProviderPrefixed) {
+    const hNum = extractNumericRezkaId(historyItem.url || historyItem.mediaId);
+    const mNum = extractNumericRezkaId(media.url || media.id);
+    if (hNum && mNum && hNum === mNum && areMediaTypesCompatible(historyItem.type, media.type)) {
+      return true;
+    }
+  }
+
+  if (!areMediaTypesCompatible(historyItem.type, media.type)) {
+    return false;
+  }
+
+  const hTitles = [normalizeHistoryTitle(historyItem.title), normalizeHistoryTitle(historyItem.origTitle)].filter(
+    (t) => t.length >= 2
+  );
+  const mTitles = [normalizeHistoryTitle(media.title), normalizeHistoryTitle(media.origTitle)].filter(
+    (t) => t.length >= 2
+  );
+  return hTitles.some((ht) => mTitles.includes(ht));
+}
+
+/** Returns the most recently watched history entry matching the given media across mirrors. */
+export function findMatchingWatchHistory<
+  T extends { mediaId: string; url?: string; title?: string; origTitle?: string; type?: string; lastWatchedAt?: number }
+>(
+  watchHistory: T[],
+  media: { id: string; url?: string; title?: string; origTitle?: string; type?: string } | null | undefined
+): T | undefined {
+  if (!media || !watchHistory || watchHistory.length === 0) return undefined;
+  let best: T | undefined;
+  for (const entry of watchHistory) {
+    if (!matchesMediaHistory(entry, media)) continue;
+    if (!best || (entry.lastWatchedAt || 0) > (best.lastWatchedAt || 0)) {
+      best = entry;
+    }
+  }
+  return best;
+}

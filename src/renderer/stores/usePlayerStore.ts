@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { StreamData, VideoQualityStream, SubtitleTrack, MediaDetails } from '../../shared/types';
-import { getResumableTime, selectPreferredTranslatorId } from '../../shared/utils';
+import { getResumableTime, selectPreferredTranslatorId, findMatchingWatchHistory } from '../../shared/utils';
 import { getTranslation } from '../i18n';
 import { useSettingsStore } from './useSettingsStore';
+import { useMediaStore } from './useMediaStore';
 
 interface PlayerState {
   isOpen: boolean;
@@ -91,8 +92,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     try {
       // Auto-resume unfinished movies and episodes from saved position when caller did not specify startTime
       if (startTime === undefined && window.api) {
-        const prog = await window.api.getProgress(details.id, seasonId || 0, episodeId || 0);
+        let prog = await window.api.getProgress(details.id, seasonId || 0, episodeId || 0);
         if (seq !== playRequestSeq) return;
+        if (!prog || !prog.currentTime) {
+          const matched = findMatchingWatchHistory(useMediaStore.getState().watchHistory, details);
+          if (matched) {
+            if (matched.mediaId !== details.id) {
+              prog = await window.api.getProgress(matched.mediaId, seasonId || 0, episodeId || 0);
+              if (seq !== playRequestSeq) return;
+            }
+            if (
+              (!prog || !prog.currentTime) &&
+              (matched.season || 0) === (seasonId || 0) &&
+              (matched.episode || 0) === (episodeId || 0)
+            ) {
+              prog = { currentTime: matched.currentTime, duration: matched.duration };
+            }
+          }
+        }
         const resumed = getResumableTime(prog?.currentTime, prog?.duration);
         if (resumed > 0) {
           set({ initialTime: resumed, resumeOfferTime: silentResume ? null : resumed });

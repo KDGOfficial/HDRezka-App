@@ -28,6 +28,7 @@ import {
   inferAgeRating,
   getAgeRatingBadgeClass,
   selectPreferredTranslatorId,
+  findMatchingWatchHistory,
 } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
@@ -44,6 +45,7 @@ export const DetailsPage: React.FC = () => {
   } = useMediaStore();
   const { openPlayer } = usePlayerStore();
   const { isFindingMirrors, isCheckingMirrors } = useSettingsStore();
+  const activeMirror = useSettingsStore((s) => s.settings.app.activeMirror);
   const uiLanguage = useSettingsStore((s) => s.settings.language || 'ru');
   const isSearchingMirrors = isFindingMirrors || isCheckingMirrors;
   const { t } = useTranslation();
@@ -74,6 +76,7 @@ export const DetailsPage: React.FC = () => {
   const userPickedTranslatorRef = useRef<boolean>(false);
   const detailsReqSeqRef = useRef<number>(0);
   const episodesReqSeqRef = useRef<number>(0);
+  const prevMirrorRef = useRef<string | undefined>(activeMirror);
   const displayTitle = useLocalizedTitle(details?.title, details?.origTitle);
   const resolvedAgeRating = details ? inferAgeRating(details) : '';
 
@@ -87,12 +90,7 @@ export const DetailsPage: React.FC = () => {
     setBackdropFailed(!nextBackdrop);
   }, [details?.id, details?.poster, details?.backdrop, selectedMediaDetails?.poster]);
 
-  const matchesMediaHistory = (h: { mediaId: string; url?: string }, d: MediaDetails) =>
-    h.mediaId === d.id ||
-    (Boolean(d.url) && (h.url === d.url || h.mediaId === d.url)) ||
-    (Boolean(h.url) && h.url === d.id);
-
-  const lastWatch = details ? watchHistory.find((h) => matchesMediaHistory(h, details)) : undefined;
+  const lastWatch = findMatchingWatchHistory(watchHistory, details);
   const resumableTime = getResumableTime(lastWatch?.currentTime, lastWatch?.duration);
 
   useEffect(() => {
@@ -103,6 +101,15 @@ export const DetailsPage: React.FC = () => {
       syncedResumeSeasonRef.current = details.id;
     }
   }, [details?.id, seasons, lastWatch?.season]);
+
+  useEffect(() => {
+    if (prevMirrorRef.current === activeMirror) return;
+    prevMirrorRef.current = activeMirror;
+    if (selectedMediaId) {
+      syncedResumeSeasonRef.current = null;
+      loadMediaDetails(selectedMediaId);
+    }
+  }, [activeMirror, selectedMediaId]);
 
   useEffect(() => {
     if (selectedMediaId) {
@@ -195,9 +202,7 @@ export const DetailsPage: React.FC = () => {
       }
       if (data.seasons && data.seasons.length > 0) {
         setSeasons(data.seasons);
-        const latestHistory = useMediaStore
-          .getState()
-          .watchHistory.find((h) => matchesMediaHistory(h, data));
+        const latestHistory = findMatchingWatchHistory(useMediaStore.getState().watchHistory, data);
         const resumeSeason = latestHistory?.season;
         if (resumeSeason && data.seasons.some((s: Season) => s.id === resumeSeason)) {
           setSelectedSeasonId(resumeSeason);

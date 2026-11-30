@@ -916,7 +916,7 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.10.6';
+  public version = '0.10.7';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -6111,8 +6111,14 @@ export class RezkaProvider implements IProvider {
     if (rezkaEmbedUrl) {
       try {
         rezkaEmbedCollaps = await this.fetchCollapsPlayerData(rezkaEmbedUrl);
-        if (rezkaEmbedCollaps?.translators?.length && translators.length === 0) {
-          translators.push(...rezkaEmbedCollaps.translators);
+        if (rezkaEmbedCollaps?.translators?.length) {
+          if (translators.length === 0) {
+            translators.push(...rezkaEmbedCollaps.translators.map((t) => ({ ...t, id: 3000 + t.id })));
+          } else {
+            const merged = this.mergeCrossMirrorTranslators(translators, rezkaEmbedCollaps.translators, 3000);
+            translators.length = 0;
+            translators.push(...merged);
+          }
         }
       } catch {}
     }
@@ -6179,35 +6185,62 @@ export class RezkaProvider implements IProvider {
     if (rezkaKpId) {
       this.kpIdCache.set(id, rezkaKpId);
       this.kpIdCache.set(targetUrl, rezkaKpId);
-    }
-    if (isSeriesLike || rezkaEmbedCollaps?.seasons?.length) {
-      try {
-        const [loadedRes, collapsRes] = await Promise.allSettled([
-          rezkaEmbedUrl ? Promise.resolve([] as Season[]) : this.getSeriesEpisodes(id, currentTranslatorId || 56),
-          rezkaEmbedCollaps
-            ? Promise.resolve(rezkaEmbedCollaps)
-            : rezkaKpId
-              ? this.fetchCollapsPlayerData(rezkaKpId)
-              : Promise.resolve(null),
-        ]);
-        const loaded = loadedRes.status === 'fulfilled' ? loadedRes.value : [];
-        const collapsSeasons = collapsRes.status === 'fulfilled' ? collapsRes.value?.seasons : undefined;
-        const merged = mergeSeasons(loaded, collapsSeasons);
-        if (merged.length > 0) {
-          seasons = merged;
-        }
-      } catch (e) {
-        console.warn('[RezkaProvider] Could not load episodes info:', e);
-      }
+    } else if (rezkaEmbedUrl) {
+      this.kpIdCache.set(id, rezkaEmbedUrl);
+      this.kpIdCache.set(targetUrl, rezkaEmbedUrl);
     }
 
-    const [criticReviewsRes, kpReviewsRes] = await Promise.allSettled([
+    const [loadedRes, collapsRes, kinogoEnrichRes, criticReviewsRes, kpReviewsRes] = await Promise.allSettled([
+      isSeriesLike && !rezkaEmbedUrl
+        ? this.getSeriesEpisodes(id, currentTranslatorId || 56).catch(() => [] as Season[])
+        : Promise.resolve([] as Season[]),
+      rezkaEmbedCollaps
+        ? Promise.resolve(rezkaEmbedCollaps)
+        : rezkaKpId
+          ? this.fetchCollapsPlayerData(rezkaKpId)
+          : Promise.resolve(null),
+      (async () => {
+        if (!title) return null;
+        const gUrl = await this.resolveKinogoUrl('', { title, origTitle, year, type });
+        if (!gUrl) return null;
+        const gHtml = await this.fetchKinogoPage(gUrl, 2500);
+        if (!gHtml) return null;
+        const tree = await this.extractKinogoPlayerTree(gUrl, gHtml);
+        return { translators: tree?.translators || [], seasons: tree?.seasons };
+      })(),
       this.fetchCriticReviews(title, year, { ratingRezka, ratingImdb, ratingKp, genres, directors }),
       this.fetchKinopoiskReviews(title, year, origTitle, html),
     ]);
+
+    const loaded = loadedRes.status === 'fulfilled' ? loadedRes.value : [];
+    const collapsData = collapsRes.status === 'fulfilled' ? collapsRes.value : null;
+    const kinogoEnrich = kinogoEnrichRes.status === 'fulfilled' ? kinogoEnrichRes.value : null;
+
+    if (kinogoEnrich?.translators?.length) {
+      const merged = this.mergeCrossMirrorTranslators(translators, kinogoEnrich.translators, 1000);
+      translators.length = 0;
+      translators.push(...merged);
+    }
+    if (!rezkaEmbedCollaps && collapsData?.translators?.length) {
+      const merged = this.mergeCrossMirrorTranslators(translators, collapsData.translators, 3000);
+      translators.length = 0;
+      translators.push(...merged);
+    }
+
+    if (isSeriesLike || rezkaEmbedCollaps?.seasons?.length) {
+      const merged = mergeSeasons(loaded, collapsData?.seasons, kinogoEnrich?.seasons);
+      if (merged.length > 0) {
+        seasons = merged;
+      }
+    }
+
     const criticReviews = criticReviewsRes.status === 'fulfilled' ? criticReviewsRes.value : [];
     const kpReviews = kpReviewsRes.status === 'fulfilled' ? kpReviewsRes.value : [];
     const rezkaComments = this.parseRezkaComments(html);
+
+    if (id && title) {
+      this.mediaCache.set(id, { id, title, origTitle, year, type, url: targetUrl, poster });
+    }
 
     return {
       id,
@@ -6426,7 +6459,7 @@ export class RezkaProvider implements IProvider {
   ): Translator[] {
     const cleanSecondary = this.filterCamRipTranslators(secondary);
     const isGenericSingle =
-      primary.length === 1 && /\/ Оригинал|^Дубляж$/i.test(primary[0].name.trim());
+      primary.length === 1 && /\/ Оригинал|^Дубляж$|^Оригинал \/ По умолчанию$/i.test(primary[0].name.trim());
     const base = isGenericSingle && cleanSecondary.length > 0 ? [] : [...primary];
     const norm = (s: string) => s.toLowerCase().replace(/\s*\([^)]*\)/g, '').trim();
     const existingNames = new Set(base.map((t) => norm(t.name)));
