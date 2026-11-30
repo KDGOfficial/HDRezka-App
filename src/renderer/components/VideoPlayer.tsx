@@ -1986,7 +1986,7 @@ export const VideoPlayer: React.FC = () => {
                   </button>
 
                   {showScaleMenu && (
-                    <div className="player-scale-popup absolute right-0 top-full mt-2 w-44 rounded-2xl cinema-glass p-1.5 shadow-elevated z-50 animate-fadeIn space-y-1">
+                    <div className="player-scale-popup no-drag pointer-events-auto absolute right-0 top-full mt-2 w-44 rounded-2xl cinema-glass p-1.5 shadow-elevated z-50 animate-fadeIn space-y-1">
                       <div className="px-2.5 py-1 text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider">
                         {t.player.pinnedPresets}
                       </div>

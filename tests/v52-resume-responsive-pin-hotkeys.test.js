@@ -287,7 +287,7 @@ test('Shortcut utilities build, parse, match, and format single keys & combinati
   assert.equal(defaultValues.length, 11);
   assert.equal(new Set(defaultValues).size, defaultValues.length);
   assert.deepEqual(DEFAULT_USER_SETTINGS.hotkeys, DEFAULT_HOTKEYS);
-  assert.equal(APP_VERSION, '0.10.4');
+  assert.equal(APP_VERSION, '0.10.5');
 });
 
 test('Responsive container queries, unpin bounds restore, customizable hotkeys, and i18n are wired across files', () => {
@@ -310,6 +310,8 @@ test('Responsive container queries, unpin bounds restore, customizable hotkeys, 
   assert.match(globalsCss, /\.player-osd\s*>\s*\.player-top-bar/);
   assert.match(videoPlayerTsx, /cinema-player-stage/);
   assert.match(videoPlayerTsx, /player-popup/);
+  assert.match(videoPlayerTsx, /player-scale-popup no-drag/);
+  assert.match(browserTsx, /player-scale-popup no-drag/);
   assert.match(videoPlayerTsx, /enforceResumePos/);
   assert.match(videoPlayerTsx, /type !== 'range'/);
   assert.match(videoPlayerTsx, /onSeeked=\{\(\) => persistProgress\(\)\}/);
