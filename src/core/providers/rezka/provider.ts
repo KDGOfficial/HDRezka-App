@@ -916,7 +916,7 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.10.2';
+  public version = '0.10.3';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -1205,9 +1205,9 @@ export class RezkaProvider implements IProvider {
     return { url: cleanUrl, isJsonApi: false };
   }
 
-  public async checkMirrors(mirrorsToCheck?: string[]): Promise<MirrorStatus[]> {
+  public async checkMirrors(mirrorsToCheck?: string[], probeTimeoutOverrideMs?: number): Promise<MirrorStatus[]> {
     const list = mirrorsToCheck && mirrorsToCheck.length > 0 ? mirrorsToCheck : this.mirrors;
-    const probeTimeoutMs = Math.min(Math.max(this.timeoutMs, 5000), 7000);
+    const probeTimeoutMs = probeTimeoutOverrideMs ?? Math.min(Math.max(this.timeoutMs, 5000), 7000);
     const checkOne = async (mirror: string): Promise<MirrorStatus> => {
       const cleanUrl = mirror.replace(/\/$/, '');
       if (isBadMirrorUrl(cleanUrl)) {

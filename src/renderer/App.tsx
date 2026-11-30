@@ -345,8 +345,15 @@ export const App: React.FC = () => {
   }, [settings.theme]);
 
   useEffect(() => {
+    const isAndroid = isAndroidPlatform();
     loadSettings().then(() => {
-      useSettingsStore.getState().findOnlineMirrors();
+      if (isAndroid) {
+        // On Android, skip the expensive findOnlineMirrors (scrapes GitHub/Telegram + probes many hosts).
+        // Just do a quick checkMirrors to pick the fastest available open mirror.
+        useSettingsStore.getState().checkMirrors();
+      } else {
+        useSettingsStore.getState().findOnlineMirrors();
+      }
     });
     loadFavorites();
     loadWatchHistory();
@@ -369,9 +376,13 @@ export const App: React.FC = () => {
     };
     checkUpdateFlag();
 
-    // Refresh & prune mirrors every 5 minutes
+    // Refresh & prune mirrors every 5 minutes (desktop only; Android uses a lighter check)
     const mirrorInterval = setInterval(() => {
-      useSettingsStore.getState().findOnlineMirrors();
+      if (isAndroid) {
+        useSettingsStore.getState().checkMirrors();
+      } else {
+        useSettingsStore.getState().findOnlineMirrors();
+      }
     }, 5 * 60 * 1000);
 
     // Check for updates periodically every 30 minutes (downloads/modals suppressed if user opted out)

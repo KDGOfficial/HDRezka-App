@@ -11,9 +11,7 @@ import {
   DEFAULT_USER_SETTINGS,
   GITHUB_REPO,
   GITHUB_RELEASES_LATEST_URL,
-  HDREZKA_MIRRORS,
   OPEN_MIRROR_SEEDS,
-  RETIRED_MIRRORS,
   compareVersions,
   getUpdateTier,
   isBadMirrorUrl,
@@ -551,11 +549,12 @@ export function createMobileApi() {
       const cleanedMirrors = (store.settings.app.mirrors || DEFAULT_MIRRORS).filter((m) => !isStaleProxyMirror(m));
       const animeMirrors = Array.from(new Set(ANIME_MIRROR_SEEDS.filter((m) => !isBadMirrorUrl(m))));
       const animeSet = new Set(animeMirrors);
+      // shortcut: on Android skip HDREZKA_MIRRORS and RETIRED_MIRRORS (they require captcha/auth and slow down the check)
       const mainMirrors = Array.from(
-        new Set([...OPEN_MIRROR_SEEDS, ...HDREZKA_MIRRORS, ...RETIRED_MIRRORS, ...cleanedMirrors])
+        new Set([...OPEN_MIRROR_SEEDS, ...cleanedMirrors])
       ).filter((m) => !animeSet.has(m));
       const allToCheck = Array.from(new Set([...mainMirrors, ...animeMirrors]));
-      const statuses = await provider.checkMirrors(allToCheck);
+      const statuses = await provider.checkMirrors(allToCheck, 4000);
       const mainStatuses = statuses.filter((s) => !animeSet.has(s.url));
       const animeStatuses = statuses
         .filter((s) => animeSet.has(s.url))
