@@ -1,7 +1,7 @@
 node_modules/
 dist/
 release/
-app/
+/app/
 _old_nm/
 
 # Logs

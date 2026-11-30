@@ -210,16 +210,16 @@ test('v0.7.0 decodeStreamUrl works in Android WebView without Node Buffer', () =
   }
 });
 
-test('v0.7.0 Android project, separate CI workflow, rebranding, icons, and rules are wired', () => {
+test('v0.7.1 Android project, separate CI workflow, rebranding, icons, and rules are wired', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'hdrezka-app');
-  assert.equal(pkg.version, '0.7.0');
+  assert.equal(pkg.version, '0.7.1');
   assert.equal(pkg.build.productName, 'HDREZKA');
   assert.equal(pkg.build.publish.repo, 'HDRezka-App');
 
   const gradle = fs.readFileSync(path.join(rootDir, 'android/app/build.gradle'), 'utf8');
-  assert.match(gradle, /versionName\s+"0\.7\.0"/);
-  assert.match(gradle, /versionCode\s+700/);
+  assert.match(gradle, /versionName\s+"0\.7\.1"/);
+  assert.match(gradle, /versionCode\s+701/);
   assert.match(gradle, /applicationId\s+"com\.hdrezka\.app"/);
 
   const manifest = fs.readFileSync(path.join(rootDir, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
@@ -228,6 +228,29 @@ test('v0.7.0 Android project, separate CI workflow, rebranding, icons, and rules
   const androidWorkflow = fs.readFileSync(path.join(rootDir, '.github/workflows/release-android.yml'), 'utf8');
   assert.match(androidWorkflow, /android-v\*/);
   assert.match(androidWorkflow, /HDREZKA-Android-/);
+  // GitHub Actions forbids secrets.* inside step-level `if:` conditions
+  assert.doesNotMatch(androidWorkflow, /^\s*if:.*secrets\./m);
+
+  // .gitignore must NOT ignore android/app/
+  const gitignore = fs.readFileSync(path.join(rootDir, '.gitignore'), 'utf8');
+  assert.doesNotMatch(gitignore, /^app\/$/m);
+
+  // Rebrand URLs must point to KDGOfficial/HDRezka-App
+  const relNotesScript = fs.readFileSync(path.join(rootDir, 'scripts/generate-release-notes.js'), 'utf8');
+  assert.match(relNotesScript, /KDGOfficial\/HDRezka-App\/releases\/latest/);
+  const settingsPage = fs.readFileSync(path.join(rootDir, 'src/renderer/pages/SettingsPage.tsx'), 'utf8');
+  assert.doesNotMatch(settingsPage, /KDGOfficial\/HDRezka-Desktop/);
+
+  // VideoPlayer must support Android (iframe fallback for embeds, playsInline, no undefined currentSeason)
+  const playerSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/components/VideoPlayer.tsx'), 'utf8');
+  assert.match(playerSrc, /isElectronPlatform\(\)/);
+  assert.match(playerSrc, /<iframe/);
+  assert.match(playerSrc, /playsInline/);
+  assert.doesNotMatch(playerSrc, /\bcurrentSeason\b/);
+
+  // useMediaStore.openBrowser must delegate to openExternalUrl on Android
+  const mediaStoreSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/stores/useMediaStore.ts'), 'utf8');
+  assert.match(mediaStoreSrc, /isElectronPlatform\(\)/);
 
   const agentsRules = fs.readFileSync(path.join(rootDir, 'AGENTS.md'), 'utf8');
   const geminiRules = fs.readFileSync(path.join(rootDir, 'GEMINI.md'), 'utf8');
@@ -241,4 +264,40 @@ test('v0.7.0 Android project, separate CI workflow, rebranding, icons, and rules
   assert.ok(fs.existsSync(path.join(rootDir, 'resources/icon.ico')));
   assert.ok(fs.existsSync(path.join(rootDir, 'resources/icon.png')));
   assert.ok(fs.existsSync(path.join(rootDir, 'src/renderer/assets/logo.png')));
+});
+
+test('v0.7.1 AppDatabase normalizes playbackProgress keys, preserves updatedAt, and records deletion tombstones', () => {
+  const { AppDatabase } = loadTs('src/main/database/index.ts');
+  const db = Object.create(AppDatabase.prototype);
+  db.db = null;
+  db.storage = {
+    watchHistory: [{ id: 'h1', mediaId: 'm1', title: 'Test', poster: '', type: 'film', currentTime: 10, duration: 100, lastWatchedAt: 1000 }],
+    playbackProgress: { m_legacy_1_2: { currentTime: 42, duration: 100 } },
+    favorites: [{ mediaId: 'fav1', title: 'Fav', poster: '', type: 'film', addedAt: 1000 }],
+    collections: [],
+    collectionItems: [],
+    searchHistory: [],
+    settings: {},
+    deletedFavorites: {},
+    deletedHistory: {},
+  };
+  db.saveStorage = () => {};
+  db.getSettings = () => ({ sync: { deviceId: 'pc1', deviceName: 'PC' } });
+
+  // 1. Legacy underscore key is normalized to colon key on export and readable via getProgress
+  assert.deepEqual(db.getProgress('m_legacy', 1, 2), { currentTime: 42, duration: 100 });
+  const exported1 = db.exportSyncPayload();
+  assert.equal(exported1.playbackProgress['m_legacy:1:2']?.currentTime, 42);
+
+  // 2. saveProgress writes colon key with explicit updatedAt
+  db.saveProgress('m2', 1, 3, 555, 1200, 9999);
+  assert.equal(db.storage.playbackProgress['m2:1:3'].updatedAt, 9999);
+  assert.deepEqual(db.getProgress('m2', 1, 3), { currentTime: 555, duration: 1200 });
+
+  // 3. Deletions record tombstones so deleted items never resurrect on sync
+  db.deleteWatchHistory('h1');
+  db.removeFavorite('fav1');
+  const exported2 = db.exportSyncPayload();
+  assert.ok(exported2.deletedHistory['h1'] > 0);
+  assert.ok(exported2.deletedFavorites['fav1'] > 0);
 });

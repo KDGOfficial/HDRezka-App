@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { MediaItem, MediaDetails, FavoriteItem, WatchHistoryEntry } from '../../shared/types';
 import { OPEN_MIRROR_SEEDS } from '../../shared/constants';
+import { isElectronPlatform } from '../../shared/platform';
 import { useSettingsStore } from './useSettingsStore';
 
 export type AppPage =
@@ -199,6 +200,18 @@ export const useMediaStore = create<MediaState>((set, get) => ({
 
   openBrowser: (queryOrUrl) => {
     const raw = (queryOrUrl || '').trim();
+    const targetUrl = !raw
+      ? `${OPEN_MIRROR_SEEDS[0]}/`
+      : /^https?:\/\//i.test(raw)
+        ? raw
+        : `https://www.google.com/search?q=${encodeURIComponent(`${raw} смотреть онлайн бесплатно в хорошем качестве HD`)}`;
+
+    // Android WebView has no Electron <webview>; open directly in native browser / Custom Tab
+    if (!isElectronPlatform() && window.api?.openExternalUrl) {
+      window.api.openExternalUrl(targetUrl).catch(() => {});
+      return;
+    }
+
     if (!raw) {
       get().setPage('browser');
       return;
@@ -208,7 +221,6 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       get().setPage('browser');
       return;
     }
-    const targetUrl = `https://www.google.com/search?q=${encodeURIComponent(`${raw} смотреть онлайн бесплатно в хорошем качестве HD`)}`;
     set({ browserQuery: raw, browserUrl: targetUrl });
     get().setPage('browser');
   },

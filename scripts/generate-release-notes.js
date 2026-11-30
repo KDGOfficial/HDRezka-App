@@ -34,7 +34,7 @@ const lines = [
   "### What's New",
   ...(en.length ? en : ['- Stability and performance improvements']),
   '',
-  '📥 **Скачать актуальную версию / Download latest:** https://github.com/KDGOfficial/HDRezka-Desktop/releases/latest',
+  '📥 **Скачать актуальную версию / Download latest:** https://github.com/KDGOfficial/HDRezka-App/releases/latest',
 ];
 
 const outPath = path.resolve(__dirname, '../release/release-notes.md');

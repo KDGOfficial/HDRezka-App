@@ -431,7 +431,7 @@ export const SettingsPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-zinc-500 mt-0.5">
-                GitHub: <span className="font-mono text-zinc-400">KDGOfficial/HDRezka-Desktop</span>
+                GitHub: <span className="font-mono text-zinc-400">KDGOfficial/HDRezka-App</span>
               </p>
             </div>
 
@@ -464,7 +464,7 @@ export const SettingsPage: React.FC = () => {
               ) : null}
 
               <a
-                href="https://github.com/KDGOfficial/HDRezka-Desktop/releases/latest"
+                href="https://github.com/KDGOfficial/HDRezka-App/releases/latest"
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center gap-1 px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 text-xs font-bold"
@@ -1174,7 +1174,7 @@ export const SettingsPage: React.FC = () => {
               </button>
 
               <a
-                href="https://github.com/KDGOfficial/HDRezka-Desktop"
+                href="https://github.com/KDGOfficial/HDRezka-App"
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white flex-shrink-0 active:scale-95"

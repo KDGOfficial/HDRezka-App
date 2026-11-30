@@ -37,6 +37,7 @@ import { buildEpisodeChunks, SeasonScrollTrack } from './SeriesNavigationPanel';
 import { HorizontalSlider } from './HorizontalSlider';
 import { useTranslation } from '../i18n';
 import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
+import { isElectronPlatform } from '../../shared/platform';
 import {
   formatDuration,
   matchesShortcut,
@@ -1577,22 +1578,34 @@ export const VideoPlayer: React.FC = () => {
           </div>
 
           <div className="flex-1 w-full h-full bg-black relative">
-            {/* @ts-ignore Electron webview element */}
-            <webview
-              key={currentEmbedUrl}
-              src={currentEmbedUrl}
-              httpreferrer={currentEmbedReferer || 'https://yummyani.me/'}
-              partition="persist:cinema-browser"
-              useragent={BROWSER_USER_AGENT}
-              allowpopups={false as any}
-              style={{ width: '100%', height: '100%', display: 'flex', border: 'none' }}
-            />
+            {isElectronPlatform() ? (
+              /* @ts-ignore Electron webview element */
+              <webview
+                key={currentEmbedUrl}
+                src={currentEmbedUrl}
+                httpreferrer={currentEmbedReferer || 'https://yummyani.me/'}
+                partition="persist:cinema-browser"
+                useragent={BROWSER_USER_AGENT}
+                allowpopups={false as any}
+                style={{ width: '100%', height: '100%', display: 'flex', border: 'none' }}
+              />
+            ) : (
+              <iframe
+                key={currentEmbedUrl}
+                src={currentEmbedUrl}
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                allowFullScreen
+                referrerPolicy="origin"
+                className="w-full h-full border-0"
+              />
+            )}
           </div>
         </div>
       ) : (
       /* Video Element */
       <video
         ref={videoRef}
+        playsInline
         className={`${isPinned ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${useNativePipDrag ? 'drag-region ' : ''}${
           videoFit === 'cover'
             ? 'w-full h-full object-cover'
@@ -2482,7 +2495,7 @@ export const VideoPlayer: React.FC = () => {
         {activeMenu === 'episodes' && mediaDetails?.seasons && mediaDetails.seasons.length > 0 && (() => {
           const menuSeason =
             mediaDetails.seasons.find((s) => s.id === episodeMenuSeasonId) ||
-            currentSeason ||
+            mediaDetails.seasons.find((s) => s.id === seasonId) ||
             mediaDetails.seasons[0];
           const rawEps = menuSeason?.episodes || [];
           const orderedEps = episodeMenuReverse ? [...rawEps].reverse() : rawEps;

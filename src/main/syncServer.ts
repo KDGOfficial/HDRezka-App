@@ -21,19 +21,30 @@ let lastSyncStatus: SyncStatus = {
 };
 
 export function getLanIpv4Addresses(): string[] {
-  const result: string[] = [];
+  const ranked: Array<{ ip: string; score: number }> = [];
   try {
     const ifaces = os.networkInterfaces();
-    for (const entries of Object.values(ifaces)) {
+    for (const [name, entries] of Object.entries(ifaces)) {
       if (!entries) continue;
+      const isVirtual = /vethernet|wsl|docker|vmware|virtualbox|vbox|hyper-v|tailscale|zerotier|hamachi|loopback|bluetooth/i.test(
+        name
+      );
       for (const iface of entries) {
         if (iface.family === 'IPv4' && !iface.internal && iface.address) {
-          result.push(iface.address);
+          const ip = iface.address;
+          // Skip APIPA link-local addresses (169.254.x.x)
+          if (ip.startsWith('169.254.')) continue;
+          let score = isVirtual ? 10 : 100;
+          if (/^192\.168\./.test(ip)) score += 30;
+          else if (/^10\./.test(ip)) score += 20;
+          else if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) score += 5;
+          ranked.push({ ip, score });
         }
       }
     }
   } catch {}
-  return result;
+  ranked.sort((a, b) => b.score - a.score);
+  return Array.from(new Set(ranked.map((r) => r.ip)));
 }
 
 export function getDesktopSyncStatus(db: AppDatabase): SyncStatus {
@@ -208,7 +219,7 @@ export async function runDesktopCloudSync(
   const settings = db.getSettings();
   const cfg = settings.sync || createDefaultSyncConfig('windows');
 
-  if (!cfg.enabled || cfg.mode === 'lan') {
+  if (!cfg.enabled || (cfg.mode === 'lan' && !cfg.lanHostUrl?.trim())) {
     return getDesktopSyncStatus(db);
   }
 

@@ -45,12 +45,13 @@ jobs:
         run: npm run sync:android
 
       - name: Decode Android Release Keystore (optional)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
-          echo "ANDROID_KEYSTORE_PATH=$(pwd)/android/app/release.keystore" >> $GITHUB_ENV
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            echo "ANDROID_KEYSTORE_PATH=$(pwd)/android/app/release.keystore" >> $GITHUB_ENV
+          fi
 
       - name: Build Android Release APK
         working-directory: android
@@ -78,12 +79,16 @@ jobs:
         id: release_meta
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          TAG="${{ github.ref_name }}"
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          if [[ "$TAG" != android-v* ]]; then
+            TAG="android-v${VERSION}"
+          fi
           if [[ "$TAG" =~ -(dev|beta|alpha|rc) ]]; then
             echo "is_prerelease=true" >> $GITHUB_OUTPUT
           else
             echo "is_prerelease=false" >> $GITHUB_OUTPUT
           fi
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           node scripts/generate-release-notes.js
           printf "\n\n---\n### 📱 Установка на Android\n1. Скачайте \`HDREZKA-Android-%s.apk\`.\n2. Разрешите установку из неизвестных источников и установите APK.\n3. Для автосинхронизации с ПК откройте **Настройки → Автосинхронизация (ПК ↔ Android)**.\n" "$VERSION" >> release/release-notes.md
@@ -91,6 +96,7 @@ jobs:
       - name: Publish Separate Android GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
           name: HDREZKA Android v${{ steps.release_meta.outputs.version }}
           files: |
             release/HDREZKA-Android-*.apk

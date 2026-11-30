@@ -419,7 +419,50 @@ export class AppDatabase {
     this.saveStorage();
   }
 
-  public deleteWatchHistory(id: string): void {
+  private getSyncTombstones(): { deletedHistory: Record<string, number>; deletedFavorites: Record<string, number> } {
+    if (this.db) {
+      try {
+        const row = this.db.prepare('SELECT value FROM user_settings WHERE key = ?').get('sync_tombstones');
+        if (row?.value) {
+          const parsed = JSON.parse(row.value);
+          return {
+            deletedHistory: parsed?.deletedHistory || {},
+            deletedFavorites: parsed?.deletedFavorites || {},
+          };
+        }
+      } catch {}
+      return { deletedHistory: {}, deletedFavorites: {} };
+    }
+    return {
+      deletedHistory: this.storage?.deletedHistory || {},
+      deletedFavorites: this.storage?.deletedFavorites || {},
+    };
+  }
+
+  private saveSyncTombstones(tombstones: {
+    deletedHistory: Record<string, number>;
+    deletedFavorites: Record<string, number>;
+  }): void {
+    if (this.db) {
+      try {
+        this.db
+          .prepare('INSERT INTO user_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+          .run('sync_tombstones', JSON.stringify(tombstones));
+      } catch {}
+      return;
+    }
+    if (!this.storage) this.storage = this.createDefaultStorage();
+    this.storage.deletedHistory = tombstones.deletedHistory;
+    this.storage.deletedFavorites = tombstones.deletedFavorites;
+    this.saveStorage();
+  }
+
+  public deleteWatchHistory(id: string, recordTombstone = true): void {
+    if (recordTombstone) {
+      const t = this.getSyncTombstones();
+      t.deletedHistory[id] = Date.now();
+      this.saveSyncTombstones(t);
+    }
     if (this.db) {
       this.db.prepare('DELETE FROM watch_history WHERE id = ?').run(id);
       return;
@@ -429,6 +472,15 @@ export class AppDatabase {
   }
 
   public clearWatchHistory(): void {
+    const now = Date.now();
+    const existing = this.getWatchHistory(500);
+    if (existing.length > 0) {
+      const t = this.getSyncTombstones();
+      for (const h of existing) {
+        t.deletedHistory[h.id] = now;
+      }
+      this.saveSyncTombstones(t);
+    }
     if (this.db) {
       this.db.prepare('DELETE FROM watch_history').run();
       return;
@@ -447,11 +499,20 @@ export class AppDatabase {
       }
       return null;
     }
-    const key = `${mediaId}_${season}_${episode}`;
-    return this.storage.playbackProgress?.[key] || null;
+    const colonKey = `${mediaId}:${season}:${episode}`;
+    const legacyKey = `${mediaId}_${season}_${episode}`;
+    const entry = this.storage.playbackProgress?.[colonKey] || this.storage.playbackProgress?.[legacyKey];
+    return entry ? { currentTime: entry.currentTime, duration: entry.duration } : null;
   }
 
-  public saveProgress(mediaId: string, season = 0, episode = 0, currentTime = 0, duration = 0): void {
+  public saveProgress(
+    mediaId: string,
+    season = 0,
+    episode = 0,
+    currentTime = 0,
+    duration = 0,
+    updatedAt = Date.now()
+  ): void {
     if (this.db) {
       const stmt = this.db.prepare(`
         INSERT INTO playback_progress (media_id, season, episode, current_time, duration, updated_at)
@@ -461,14 +522,16 @@ export class AppDatabase {
           duration = excluded.duration,
           updated_at = excluded.updated_at
       `);
-      stmt.run(mediaId, season, episode, currentTime, duration, Date.now());
+      stmt.run(mediaId, season, episode, currentTime, duration, updatedAt);
       return;
     }
     if (!this.storage.playbackProgress) {
       this.storage.playbackProgress = {};
     }
-    const key = `${mediaId}_${season}_${episode}`;
-    this.storage.playbackProgress[key] = { currentTime, duration };
+    const colonKey = `${mediaId}:${season}:${episode}`;
+    const legacyKey = `${mediaId}_${season}_${episode}`;
+    delete this.storage.playbackProgress[legacyKey];
+    this.storage.playbackProgress[colonKey] = { currentTime, duration, updatedAt };
     this.saveStorage();
   }
 
@@ -533,7 +596,12 @@ export class AppDatabase {
     this.saveStorage();
   }
 
-  public removeFavorite(mediaId: string): void {
+  public removeFavorite(mediaId: string, recordTombstone = true): void {
+    if (recordTombstone) {
+      const t = this.getSyncTombstones();
+      t.deletedFavorites[mediaId] = Date.now();
+      this.saveSyncTombstones(t);
+    }
     if (this.db) {
       this.db.prepare('DELETE FROM favorites WHERE media_id = ?').run(mediaId);
       return;
@@ -916,14 +984,22 @@ export class AppDatabase {
         }
       } catch {}
     } else if (this.storage?.playbackProgress) {
-      for (const [key, val] of Object.entries(this.storage.playbackProgress)) {
+      for (const [rawKey, val] of Object.entries(this.storage.playbackProgress)) {
+        // Normalize legacy `${mediaId}_${season}_${episode}` keys to `${mediaId}:${season}:${episode}`
+        let key = rawKey;
+        if (!rawKey.includes(':')) {
+          const m = rawKey.match(/^(.+)_(\d+)_(\d+)$/);
+          if (m) key = `${m[1]}:${m[2]}:${m[3]}`;
+        }
         playbackProgress[key] = {
           currentTime: Number(val?.currentTime) || 0,
           duration: Number(val?.duration) || 0,
-          updatedAt: Number(val?.updatedAt) || Date.now(),
+          updatedAt: Number(val?.updatedAt) || 0,
         };
       }
     }
+
+    const tombstones = this.getSyncTombstones();
 
     return {
       schemaVersion: 1,
@@ -934,8 +1010,8 @@ export class AppDatabase {
       watchHistory,
       playbackProgress,
       favorites,
-      deletedFavorites: this.storage?.deletedFavorites || {},
-      deletedHistory: this.storage?.deletedHistory || {},
+      deletedFavorites: tombstones.deletedFavorites,
+      deletedHistory: tombstones.deletedHistory,
     };
   }
 
@@ -951,16 +1027,23 @@ export class AppDatabase {
         // Remove tombstoned history
         for (const [id, delTs] of Object.entries(payload.deletedHistory || {})) {
           const alive = (payload.watchHistory || []).find((h) => h.id === id && (h.lastWatchedAt || 0) > delTs);
-          if (!alive) this.deleteWatchHistory(id);
+          if (!alive) this.deleteWatchHistory(id, false);
         }
-        // Apply playback progress
+        // Apply playback progress (preserve remote updatedAt timestamp)
         for (const [key, prog] of Object.entries(payload.playbackProgress || {})) {
           const parts = key.split(':');
           const episode = Number(parts.pop() || 0);
           const season = Number(parts.pop() || 0);
           const mediaId = parts.join(':');
           if (mediaId) {
-            this.saveProgress(mediaId, season, episode, prog.currentTime || 0, prog.duration || 0);
+            this.saveProgress(
+              mediaId,
+              season,
+              episode,
+              prog.currentTime || 0,
+              prog.duration || 0,
+              prog.updatedAt || Date.now()
+            );
           }
         }
         // Apply favorites
@@ -969,11 +1052,16 @@ export class AppDatabase {
         }
         for (const [mediaId, delTs] of Object.entries(payload.deletedFavorites || {})) {
           const alive = (payload.favorites || []).find((f) => f.mediaId === mediaId && (f.addedAt || 0) > delTs);
-          if (!alive) this.removeFavorite(mediaId);
+          if (!alive) this.removeFavorite(mediaId, false);
         }
+        this.saveSyncTombstones({
+          deletedFavorites: payload.deletedFavorites || {},
+          deletedHistory: payload.deletedHistory || {},
+        });
       } catch (err) {
         console.error('[AppDatabase] Failed to apply sync payload to SQLite:', err);
       }
+      return;
     }
 
     if (!this.storage) this.storage = this.createDefaultStorage();
