@@ -40,7 +40,12 @@ import {
   syncWithRemote,
 } from '../shared/sync';
 import {
+  GDRIVE_SCOPES,
+  computePkceChallenge,
+  exchangeGoogleAuthCode,
   fetchGoogleUserEmail,
+  generatePkceVerifier,
+  getBuiltInGoogleOAuthConfig,
   syncWithGoogleDrive,
 } from '../shared/googleDriveSync';
 
@@ -270,8 +275,14 @@ export function createMobileApi() {
       googleDrive: {
         connected: Boolean(gd.connected && (gd.accessToken || gd.refreshToken)),
         accountEmail: gd.accountEmail,
+        folderId: gd.folderId,
         lastSyncedAt: gd.lastSyncedAt,
         error: syncStatus.googleDrive?.error,
+        hasBuiltInOAuth: Boolean(
+          gd.clientId ||
+            getBuiltInGoogleOAuthConfig().androidClientId ||
+            getBuiltInGoogleOAuthConfig().clientId
+        ),
       },
     };
   };
@@ -349,6 +360,7 @@ export function createMobileApi() {
           ...liveGd,
           connected: true,
           enabled: true,
+          folderId: res.folderId,
           fileId: res.fileId,
           lastSyncedAt: now,
           ...(res.updatedToken
@@ -370,6 +382,7 @@ export function createMobileApi() {
           googleDrive: {
             connected: true,
             accountEmail: nextGd.accountEmail,
+            folderId: nextGd.folderId,
             lastSyncedAt: now,
             error: undefined,
           },
@@ -1078,37 +1091,125 @@ export function createMobileApi() {
       if (isLocalOnlyProfile()) {
         return { ok: false, error: 'Active profile is local-only (sync disabled)' };
       }
-      const directToken = (params?.accessToken || '').trim();
-      if (!directToken) {
-        return {
-          ok: false,
-          needsCredentials: true,
-          error: 'Google Drive Access Token is required on Android',
-        };
-      }
       const startedProfileId = registry.activeProfileId;
       const curSync = store.settings.sync || createDefaultSyncConfig('android');
       const curGd = curSync.googleDrive || createDefaultGoogleDriveConfig();
+      const directToken = (params?.accessToken || '').trim();
+
+      if (directToken) {
+        try {
+          const email = await fetchGoogleUserEmail(directToken);
+          if (registry.activeProfileId !== startedProfileId || isLocalOnlyProfile()) {
+            return { ok: false, error: 'Profile changed during authorization' };
+          }
+          store.settings.sync = {
+            ...curSync,
+            googleDrive: {
+              ...curGd,
+              enabled: true,
+              connected: true,
+              accessToken: directToken,
+              refreshToken: (params?.refreshToken || curGd.refreshToken || '').trim(),
+              clientId: (params?.clientId || curGd.clientId || '').trim(),
+              clientSecret: (params?.clientSecret || curGd.clientSecret || '').trim(),
+              accountEmail: email || curGd.accountEmail || '',
+              expiresAt: Date.now() + 55 * 60 * 1000,
+            },
+          };
+          persistStore();
+          const status = await runGoogleDriveSync();
+          if (status.googleDrive?.error) {
+            if (registry.activeProfileId === startedProfileId) {
+              store.settings.sync = { ...curSync, googleDrive: curGd };
+              persistStore();
+            }
+            return { ok: false, error: status.googleDrive.error, status: buildStatus(), settings: store.settings };
+          }
+          return { ok: true, email: store.settings.sync.googleDrive?.accountEmail, status, settings: store.settings };
+        } catch (err: any) {
+          if (registry.activeProfileId === startedProfileId) {
+            store.settings.sync = { ...curSync, googleDrive: curGd };
+            persistStore();
+          }
+          return { ok: false, error: err?.message || 'Google Drive connection failed' };
+        }
+      }
+
+      // Mode B: Default System Browser OAuth 2.0 PKCE via native GoogleOAuth plugin
+      const builtIn = getBuiltInGoogleOAuthConfig();
+      const explicitClientId = (params?.clientId || curGd.clientId || '').trim();
+      const useCustomScheme = !explicitClientId && Boolean(builtIn.androidClientId);
+      const clientId = explicitClientId || builtIn.androidClientId || builtIn.clientId;
+      const clientSecret = explicitClientId
+        ? (params?.clientSecret || curGd.clientSecret || '').trim()
+        : useCustomScheme
+          ? ''
+          : builtIn.clientSecret;
+
+      if (!clientId) {
+        return {
+          ok: false,
+          needsCredentials: true,
+          error: 'Google OAuth Client ID is not configured for this build',
+        };
+      }
+
+      const googleOAuthPlugin = (window as any)?.Capacitor?.Plugins?.GoogleOAuth;
+      if (!googleOAuthPlugin?.authorize) {
+        return {
+          ok: false,
+          needsCredentials: true,
+          error: 'Default browser OAuth plugin is unavailable',
+        };
+      }
+
       try {
-        const email = await fetchGoogleUserEmail(directToken);
+        const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        const verifier = generatePkceVerifier();
+        const challenge = await computePkceChallenge(verifier);
+        const authRes = (await googleOAuthPlugin.authorize({
+          clientId,
+          state,
+          codeChallenge: challenge,
+          scopes: GDRIVE_SCOPES,
+          useCustomScheme,
+        })) as { ok?: boolean; code?: string; state?: string; redirectUri?: string; error?: string };
+
+        if (!authRes?.ok || !authRes.code || !authRes.redirectUri || authRes.state !== state) {
+          return {
+            ok: false,
+            error: authRes?.error || 'Google Drive authorization cancelled',
+          };
+        }
+
+        const tokenRes = await exchangeGoogleAuthCode({
+          code: authRes.code,
+          clientId,
+          clientSecret: clientSecret || undefined,
+          redirectUri: authRes.redirectUri,
+          codeVerifier: verifier,
+        });
+        const email = await fetchGoogleUserEmail(tokenRes.accessToken);
         if (registry.activeProfileId !== startedProfileId || isLocalOnlyProfile()) {
           return { ok: false, error: 'Profile changed during authorization' };
         }
+
         store.settings.sync = {
           ...curSync,
           googleDrive: {
             ...curGd,
             enabled: true,
             connected: true,
-            accessToken: directToken,
-            refreshToken: (params?.refreshToken || curGd.refreshToken || '').trim(),
-            clientId: (params?.clientId || curGd.clientId || '').trim(),
-            clientSecret: (params?.clientSecret || curGd.clientSecret || '').trim(),
+            clientId,
+            clientSecret,
+            accessToken: tokenRes.accessToken,
+            refreshToken: tokenRes.refreshToken || curGd.refreshToken || '',
+            expiresAt: tokenRes.expiresAt,
             accountEmail: email || curGd.accountEmail || '',
-            expiresAt: Date.now() + 55 * 60 * 1000,
           },
         };
         persistStore();
+
         const status = await runGoogleDriveSync();
         if (status.googleDrive?.error) {
           if (registry.activeProfileId === startedProfileId) {
@@ -1123,7 +1224,7 @@ export function createMobileApi() {
           store.settings.sync = { ...curSync, googleDrive: curGd };
           persistStore();
         }
-        return { ok: false, error: err?.message || 'Google Drive connection failed' };
+        return { ok: false, error: err?.message || 'Google Drive OAuth failed' };
       }
     },
     syncGoogleDriveNow: () => runGoogleDriveSync(),
@@ -1140,6 +1241,7 @@ export function createMobileApi() {
           refreshToken: '',
           expiresAt: 0,
           accountEmail: '',
+          folderId: '',
           fileId: '',
         },
       };

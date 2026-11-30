@@ -1,16 +1,49 @@
 import { GoogleDriveSyncConfig, LinkedDeviceInfo } from './types';
 import { SyncPayload, mergeSyncPayloads } from './sync';
 
+export const GDRIVE_FOLDER_NAME = 'HDREZKA';
+export const GDRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder';
 export const GDRIVE_BACKUP_FILENAME = 'hdrezka-sync.json';
 export const GDRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/userinfo.email',
 ].join(' ');
 
+declare const __BUILD_GOOGLE_DRIVE_CLIENT_ID__: string | undefined;
+declare const __BUILD_GOOGLE_DRIVE_CLIENT_SECRET__: string | undefined;
+declare const __BUILD_GOOGLE_DRIVE_ANDROID_CLIENT_ID__: string | undefined;
+
+export function getBuiltInGoogleOAuthConfig(): {
+  clientId: string;
+  clientSecret: string;
+  androidClientId: string;
+} {
+  const env =
+    typeof process !== 'undefined' && process?.env
+      ? (process.env as Record<string, string | undefined>)
+      : {};
+  const buildClientId =
+    typeof __BUILD_GOOGLE_DRIVE_CLIENT_ID__ !== 'undefined' ? __BUILD_GOOGLE_DRIVE_CLIENT_ID__ : '';
+  const buildClientSecret =
+    typeof __BUILD_GOOGLE_DRIVE_CLIENT_SECRET__ !== 'undefined'
+      ? __BUILD_GOOGLE_DRIVE_CLIENT_SECRET__
+      : '';
+  const buildAndroidClientId =
+    typeof __BUILD_GOOGLE_DRIVE_ANDROID_CLIENT_ID__ !== 'undefined'
+      ? __BUILD_GOOGLE_DRIVE_ANDROID_CLIENT_ID__
+      : '';
+  return {
+    clientId: (env.GOOGLE_DRIVE_CLIENT_ID || buildClientId || '').trim(),
+    clientSecret: (env.GOOGLE_DRIVE_CLIENT_SECRET || buildClientSecret || '').trim(),
+    androidClientId: (env.GOOGLE_DRIVE_ANDROID_CLIENT_ID || buildAndroidClientId || '').trim(),
+  };
+}
+
 export interface GoogleDriveSyncResult {
   merged: SyncPayload;
   localChanged: boolean;
   remoteChanged: boolean;
+  folderId: string;
   fileId: string;
   peerName: string;
   linkedDevices: LinkedDeviceInfo[];
@@ -185,10 +218,100 @@ export class GoogleDriveAuthError extends Error {
   }
 }
 
+export async function findOrCreateDriveFolder(
+  accessToken: string,
+  existingFolderId?: string | null,
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<string> {
+  if (existingFolderId) {
+    const checkUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(existingFolderId)}?fields=id,trashed,mimeType`;
+    const checkRes = await fetchImpl(checkUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (checkRes.status === 401) {
+      throw new GoogleDriveAuthError();
+    }
+    if (checkRes.ok) {
+      const info = (await checkRes.json()) as { id?: string; trashed?: boolean; mimeType?: string };
+      if (info?.id && !info.trashed && (!info.mimeType || info.mimeType === GDRIVE_FOLDER_MIME)) {
+        return info.id;
+      }
+    } else if (checkRes.status !== 404) {
+      throw new Error(`Google Drive folder check failed (HTTP ${checkRes.status})`);
+    }
+  }
+
+  const q = encodeURIComponent(
+    `name='${GDRIVE_FOLDER_NAME}' and mimeType='${GDRIVE_FOLDER_MIME}' and trashed=false`
+  );
+  const listUrl = `https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name)&orderBy=modifiedTime desc&pageSize=5`;
+  const listRes = await fetchImpl(listUrl, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (listRes.status === 401) {
+    throw new GoogleDriveAuthError();
+  }
+  if (!listRes.ok) {
+    throw new Error(`Google Drive folder search failed (HTTP ${listRes.status})`);
+  }
+  const listData = (await listRes.json()) as { files?: Array<{ id?: string }> };
+  if (listData?.files?.[0]?.id) {
+    return listData.files[0].id;
+  }
+
+  const createRes = await fetchImpl('https://www.googleapis.com/drive/v3/files?fields=id', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json; charset=UTF-8',
+    },
+    body: JSON.stringify({
+      name: GDRIVE_FOLDER_NAME,
+      mimeType: GDRIVE_FOLDER_MIME,
+      description: 'HDREZKA Personal Library & PC/Android Linked Sync',
+    }),
+  });
+  if (createRes.status === 401) {
+    throw new GoogleDriveAuthError();
+  }
+  if (!createRes.ok) {
+    throw new Error(`Google Drive folder creation failed (HTTP ${createRes.status})`);
+  }
+  const created = (await createRes.json()) as { id?: string };
+  if (!created?.id) {
+    throw new Error('Google Drive folder creation response missing id');
+  }
+  return created.id;
+}
+
 export async function findDriveBackupFile(
   accessToken: string,
+  folderId?: string | null,
   fetchImpl: typeof fetch = globalThis.fetch
-): Promise<string | null> {
+): Promise<{ id: string; inFolder: boolean } | null> {
+  if (folderId) {
+    const qInFolder = encodeURIComponent(
+      `name='${GDRIVE_BACKUP_FILENAME}' and '${folderId}' in parents and trashed=false`
+    );
+    const urlInFolder = `https://www.googleapis.com/drive/v3/files?q=${qInFolder}&spaces=drive&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=5`;
+    const res = await fetchImpl(urlInFolder, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (res.status === 401) {
+      throw new GoogleDriveAuthError();
+    }
+    if (!res.ok) {
+      throw new Error(`Google Drive search failed (HTTP ${res.status})`);
+    }
+    const data = (await res.json()) as { files?: Array<{ id?: string }> };
+    if (data?.files?.[0]?.id) {
+      return { id: data.files[0].id, inFolder: true };
+    }
+  }
+
   const q = encodeURIComponent(`name='${GDRIVE_BACKUP_FILENAME}' and trashed=false`);
   const url = `https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=5`;
   const res = await fetchImpl(url, {
@@ -202,7 +325,34 @@ export async function findDriveBackupFile(
     throw new Error(`Google Drive search failed (HTTP ${res.status})`);
   }
   const data = (await res.json()) as { files?: Array<{ id?: string }> };
-  return data?.files?.[0]?.id || null;
+  const id = data?.files?.[0]?.id || null;
+  return id ? { id, inFolder: !folderId } : null;
+}
+
+export async function moveDriveFileToFolder(
+  accessToken: string,
+  fileId: string,
+  folderId: string,
+  fetchImpl: typeof fetch = globalThis.fetch
+): Promise<void> {
+  try {
+    const res = await fetchImpl(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?addParents=${encodeURIComponent(folderId)}&fields=id`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+        },
+        body: '{}',
+      }
+    );
+    if (res.status === 401) {
+      throw new GoogleDriveAuthError();
+    }
+  } catch (err) {
+    if (err instanceof GoogleDriveAuthError) throw err;
+  }
 }
 
 export async function downloadDriveBackupFile(
@@ -235,6 +385,7 @@ export async function uploadDriveBackupFile(
   accessToken: string,
   payload: SyncPayload,
   existingFileId?: string | null,
+  folderId?: string | null,
   fetchImpl: typeof fetch = globalThis.fetch
 ): Promise<string> {
   const jsonBody = JSON.stringify(payload, null, 2);
@@ -266,6 +417,7 @@ export async function uploadDriveBackupFile(
     name: GDRIVE_BACKUP_FILENAME,
     mimeType: 'application/json',
     description: 'HDREZKA Personal Library & PC/Android Linked Sync Backup',
+    ...(folderId ? { parents: [folderId] } : {}),
   });
   const multipartBody = [
     `--${boundary}`,
@@ -351,23 +503,36 @@ export async function syncWithGoogleDrive(
     throw new Error('Google Drive is not connected (missing access token)');
   }
 
+  const folderId = await withAuthRetry((tok) =>
+    findOrCreateDriveFolder(tok, (gdConfig.folderId || '').trim() || null, fetchImpl)
+  );
+
   let fileId = (gdConfig.fileId || '').trim() || null;
   let remotePayload: SyncPayload | null = null;
+  let needsMoveToFolder = false;
 
   if (fileId) {
     remotePayload = await withAuthRetry((tok) => downloadDriveBackupFile(tok, fileId!, fetchImpl));
     if (!remotePayload) {
-      // Stored fileId might have been deleted; re-check by filename
-      fileId = await withAuthRetry((tok) => findDriveBackupFile(tok, fetchImpl));
+      // Stored fileId might have been deleted; re-check by filename inside HDREZKA folder (or legacy root)
+      const found = await withAuthRetry((tok) => findDriveBackupFile(tok, folderId, fetchImpl));
+      fileId = found?.id || null;
+      needsMoveToFolder = Boolean(found && !found.inFolder);
       if (fileId) {
         remotePayload = await withAuthRetry((tok) => downloadDriveBackupFile(tok, fileId!, fetchImpl));
       }
     }
   } else {
-    fileId = await withAuthRetry((tok) => findDriveBackupFile(tok, fetchImpl));
+    const found = await withAuthRetry((tok) => findDriveBackupFile(tok, folderId, fetchImpl));
+    fileId = found?.id || null;
+    needsMoveToFolder = Boolean(found && !found.inFolder);
     if (fileId) {
       remotePayload = await withAuthRetry((tok) => downloadDriveBackupFile(tok, fileId!, fetchImpl));
     }
+  }
+
+  if (fileId && needsMoveToFolder) {
+    await withAuthRetry((tok) => moveDriveFileToFolder(tok, fileId!, folderId, fetchImpl));
   }
 
   const mergeResult = remotePayload
@@ -392,7 +557,7 @@ export async function syncWithGoogleDrive(
 
   if (mergeResult.remoteChanged || !remotePayload || !fileId) {
     fileId = await withAuthRetry((tok) =>
-      uploadDriveBackupFile(tok, mergeResult.merged, fileId, fetchImpl)
+      uploadDriveBackupFile(tok, mergeResult.merged, fileId, folderId, fetchImpl)
     );
   }
 
@@ -404,6 +569,7 @@ export async function syncWithGoogleDrive(
     merged: mergeResult.merged,
     localChanged: mergeResult.localChanged,
     remoteChanged: mergeResult.remoteChanged,
+    folderId,
     fileId,
     peerName: gdConfig.accountEmail ? `Google Drive (${gdConfig.accountEmail})` : 'Google Drive',
     linkedDevices,

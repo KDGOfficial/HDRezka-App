@@ -26,7 +26,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.9.0',
+          getVersion: () => '0.10.0',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -348,8 +348,10 @@ test('v0.8.0 AudioBridgeHub enforces both-apps-open presence and relays PC->Andr
 test('v0.8.0 Google Drive sync links & merges PC + Android data without overwriting and restores after reset', async () => {
   const { syncWithGoogleDrive } = loadTs('src/shared/googleDriveSync.ts');
 
-  // Simulated Google Drive backend storing files by ID
+  // Simulated Google Drive backend storing folders & files by ID
+  let driveFolders = new Map();
   let driveFiles = new Map();
+  let nextFolderId = 1;
   let nextId = 1;
   let refreshCount = 0;
 
@@ -366,7 +368,18 @@ test('v0.8.0 Google Drive sync links & merges PC + Android data without overwrit
       };
     }
 
-    if (u.startsWith('https://www.googleapis.com/drive/v3/files?')) {
+    if (u.startsWith('https://www.googleapis.com/drive/v3/files?fields=id') && method === 'POST') {
+      const id = `gd_folder_${nextFolderId++}`;
+      const meta = JSON.parse(String(opts.body || '{}'));
+      driveFolders.set(id, meta);
+      return { ok: true, status: 200, json: async () => ({ id }) };
+    }
+
+    if (u.startsWith('https://www.googleapis.com/drive/v3/files?') && method === 'GET') {
+      if (u.includes('vnd.google-apps.folder')) {
+        const files = Array.from(driveFolders.entries()).map(([id, meta]) => ({ id, name: meta.name }));
+        return { ok: true, status: 200, json: async () => ({ files }) };
+      }
       const files = Array.from(driveFiles.entries()).map(([id]) => ({ id, name: 'hdrezka-sync.json' }));
       return { ok: true, status: 200, json: async () => ({ files }) };
     }
@@ -375,6 +388,12 @@ test('v0.8.0 Google Drive sync links & merges PC + Android data without overwrit
       const id = decodeURIComponent(u.split('/drive/v3/files/')[1].split('?')[0]);
       if (!driveFiles.has(id)) return { ok: false, status: 404, json: async () => ({}) };
       return { ok: true, status: 200, json: async () => JSON.parse(driveFiles.get(id)) };
+    }
+
+    if (u.includes('/drive/v3/files/') && method === 'GET') {
+      const id = decodeURIComponent(u.split('/drive/v3/files/')[1].split('?')[0]);
+      if (!driveFolders.has(id)) return { ok: false, status: 404, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ id, trashed: false, mimeType: 'application/vnd.google-apps.folder' }) };
     }
 
     if (u.includes('/upload/drive/v3/files?uploadType=multipart') && method === 'POST') {
@@ -650,6 +669,9 @@ test('v0.8.0 regression: Google Drive retries after mid-sync HTTP 401 refresh an
     if (auth === 'Bearer ya29_revoked_early') {
       return { ok: false, status: 401, json: async () => ({ error: 'invalid_token' }) };
     }
+    if (u.startsWith('https://www.googleapis.com/drive/v3/files?') && opts.method === 'POST') {
+      return { ok: true, status: 200, json: async () => ({ id: 'gd_folder_1' }) };
+    }
     if (u.startsWith('https://www.googleapis.com/drive/v3/files?')) {
       return { ok: true, status: 200, json: async () => ({ files: [] }) };
     }
@@ -769,7 +791,7 @@ test('v0.8.0 regression: mergeSyncPayloads persists linkedDevices on equal libra
       },
     });
 
-    global.fetch = async (url) => {
+    global.fetch = async (url, opts = {}) => {
       const u = String(url);
       if (u.includes('alt=media')) {
         // Simulate user switching to local-only profile while network request is in flight!
@@ -945,7 +967,7 @@ test('v0.8.1 regression: AppDatabase persists stable sync PIN/deviceId on first 
 
     let multipartCreates = 0;
     let disconnectDuringFetch = false;
-    global.fetch = async (url) => {
+    global.fetch = async (url, opts = {}) => {
       const u = String(url);
       await new Promise((r) => setTimeout(r, 35));
       if (disconnectDuringFetch) {
@@ -969,10 +991,10 @@ test('v0.8.1 regression: AppDatabase persists stable sync PIN/deviceId on first 
         multipartCreates += 1;
         return { ok: true, status: 200, json: async () => ({ id: `gd_file_${multipartCreates}` }) };
       }
-      if (u.includes('/drive/v3/files?')) {
+      if (u.includes('/drive/v3/files?') && (!opts.method || opts.method === 'GET')) {
         return { ok: true, status: 200, json: async () => ({ files: [] }) };
       }
-      return { ok: true, status: 200, json: async () => ({ id: 'gd_file_1' }) };
+      return { ok: true, status: 200, json: async () => ({ id: 'gd_folder_or_file_1' }) };
     };
 
     await Promise.all([runDesktopGoogleDriveSync(db), runDesktopGoogleDriveSync(db)]);

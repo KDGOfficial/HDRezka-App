@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Cloud, ShieldAlert, X, HardDrive, BellOff, Clock } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Cloud, ShieldAlert, X, HardDrive, BellOff, Clock, RefreshCw } from 'lucide-react';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useMediaStore } from '../stores/useMediaStore';
 import { useTranslation } from '../i18n';
@@ -36,6 +36,8 @@ export const GoogleDriveReminderModal: React.FC = () => {
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const backdropPressRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -54,6 +56,7 @@ export const GoogleDriveReminderModal: React.FC = () => {
   const curGd = curSync.googleDrive || createDefaultGoogleDriveConfig();
 
   const handleConnect = async () => {
+    setErrorMsg(null);
     await updateSettings({
       sync: {
         ...curSync,
@@ -63,6 +66,34 @@ export const GoogleDriveReminderModal: React.FC = () => {
         },
       },
     });
+    if (window.api?.startGoogleDriveAuth) {
+      setBusy(true);
+      try {
+        const res = await window.api.startGoogleDriveAuth({});
+        if (res.ok) {
+          if (res.settings) useSettingsStore.setState({ settings: res.settings });
+          await useMediaStore.getState().loadWatchHistory();
+          await useMediaStore.getState().loadFavorites();
+          useSettingsStore.getState().bumpLibraryRevision();
+          setGDriveReminderOpen(false);
+          showGlobalNotice({
+            type: 'info',
+            title: t.gdrive.connectedAs,
+            message: `${res.email || 'Google Drive'} · ${t.gdrive.folderLabel}`,
+          });
+          return;
+        }
+        if (!res.needsCredentials) {
+          setErrorMsg(res.error || 'Google Drive OAuth error');
+          return;
+        }
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Google Drive OAuth error');
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
     setGDriveReminderOpen(false);
     setPage('settings');
     setTimeout(() => {
@@ -174,14 +205,18 @@ export const GoogleDriveReminderModal: React.FC = () => {
 
         {/* Actions */}
         <div className="p-5 pt-3 border-t border-white/[0.08] bg-black/30 space-y-2.5 relative z-10">
+          {errorMsg && (
+            <p className="text-[11px] text-rose-400 font-medium text-center">{errorMsg}</p>
+          )}
           <button
             type="button"
+            disabled={busy}
             onClick={handleConnect}
             autoFocus
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl btn-ember text-xs sm:text-sm font-extrabold text-white active:scale-[0.98] transition-transform cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl btn-ember text-xs sm:text-sm font-extrabold text-white active:scale-[0.98] transition-transform disabled:opacity-50 cursor-pointer"
           >
-            <Cloud className="w-4 h-4" />
-            <span>{t.gdrive.reminderConnectBtn}</span>
+            {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
+            <span>{busy ? t.gdrive.connecting : t.gdrive.reminderConnectBtn}</span>
           </button>
 
           <div className="grid grid-cols-2 gap-2">

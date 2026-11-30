@@ -15,6 +15,7 @@ import {
   exchangeGoogleAuthCode,
   fetchGoogleUserEmail,
   generatePkceVerifier,
+  getBuiltInGoogleOAuthConfig,
 } from '../../shared/googleDriveSync';
 import { ProviderManager } from '../../core/providers/manager';
 import { clearStaleAnubisCookies } from '../../core/providers/rezka/provider';
@@ -1674,27 +1675,34 @@ export function registerIpcHandlers(): void {
         }
       }
 
-      // Mode B: Standard OAuth 2.0 PKCE Loopback Flow in system browser
-      const clientId = (
-        params?.clientId ||
-        curGd.clientId ||
-        process.env.GOOGLE_DRIVE_CLIENT_ID ||
-        ''
-      ).trim();
+      // Mode B: Standard OAuth 2.0 PKCE Loopback Flow in system default browser
+      const builtIn = getBuiltInGoogleOAuthConfig();
+      const explicitClientId = (params?.clientId || curGd.clientId || '').trim();
+      const clientId = explicitClientId || builtIn.clientId;
       const clientSecret = (
         params?.clientSecret ||
         curGd.clientSecret ||
-        process.env.GOOGLE_DRIVE_CLIENT_SECRET ||
-        ''
+        (!explicitClientId ? builtIn.clientSecret : '')
       ).trim();
 
       if (!clientId) {
         return {
           ok: false,
           needsCredentials: true,
-          error: 'Google OAuth Client ID or Access Token is required',
+          error: 'Google OAuth Client ID is not configured for this build',
         };
       }
+
+      const focusMainWindow = () => {
+        try {
+          const win = getMainWindow() || BrowserWindow.getAllWindows()[0];
+          if (win && !win.isDestroyed()) {
+            if (win.isMinimized()) win.restore();
+            win.show();
+            win.focus();
+          }
+        } catch {}
+      };
 
       return await new Promise((resolve) => {
         const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -1707,6 +1715,7 @@ export function registerIpcHandlers(): void {
           settled = true;
           if (timeoutHandle) clearTimeout(timeoutHandle);
           try {
+            (cbServer as any).closeAllConnections?.();
             cbServer.close();
           } catch {}
           resolve(result);
@@ -1726,6 +1735,7 @@ export function registerIpcHandlers(): void {
             if (errParam || !code || returnedState !== state) {
               res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
               res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2>Google Drive Authorization Cancelled</h2><p>You can close this tab and return to HDREZKA.</p></body></html>');
+              focusMainWindow();
               finish({ ok: false, error: errParam || 'Authorization cancelled or state mismatch' });
               return;
             }
@@ -1743,6 +1753,7 @@ export function registerIpcHandlers(): void {
             if (db.getActiveProfile().id !== startedProfileId || db.isActiveProfileLocalOnly()) {
               res.writeHead(409, { 'Content-Type': 'text/html; charset=utf-8' });
               res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2>Profile Changed</h2><p>Please switch back to your main profile and reconnect Google Drive.</p></body></html>');
+              focusMainWindow();
               finish({ ok: false, error: 'Profile changed during authorization' });
               return;
             }
@@ -1753,8 +1764,8 @@ export function registerIpcHandlers(): void {
               ...prevGd,
               enabled: true,
               connected: true,
-              clientId,
-              clientSecret,
+              clientId: explicitClientId ? clientId : prevGd.clientId || '',
+              clientSecret: params?.clientSecret ? clientSecret : prevGd.clientSecret || '',
               accessToken: tokenRes.accessToken,
               refreshToken: tokenRes.refreshToken || liveSync.googleDrive?.refreshToken || '',
               expiresAt: tokenRes.expiresAt,
@@ -1768,16 +1779,19 @@ export function registerIpcHandlers(): void {
               }
               res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
               res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2>Google Drive Sync Failed</h2></body></html>');
+              focusMainWindow();
               finish({ ok: false, error: status.googleDrive.error, status: getDesktopSyncStatus(db) });
               return;
             }
 
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-            res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2 style="color:#34d399">HDREZKA + Google Drive Connected!</h2><p>You can close this tab and return to the app.</p></body></html>');
+            res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2 style="color:#34d399">HDREZKA + Google Drive Connected!</h2><p>Folder <b>HDREZKA</b> and backup files are ready. You can close this tab and return to the app.</p></body></html>');
+            focusMainWindow();
             finish({ ok: true, email, status, settings: db.getSettings() });
           } catch (err: any) {
             res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
             res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2>Authorization Error</h2></body></html>');
+            focusMainWindow();
             finish({ ok: false, error: err?.message || 'Google OAuth failed' });
           }
         });
@@ -1828,6 +1842,7 @@ export function registerIpcHandlers(): void {
           refreshToken: '',
           expiresAt: 0,
           accountEmail: '',
+          folderId: '',
           fileId: '',
         },
       },

@@ -24,4 +24,15 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'esnext',
   },
+  define: {
+    __BUILD_GOOGLE_DRIVE_CLIENT_ID__: JSON.stringify(
+      process.env.GOOGLE_DRIVE_CLIENT_ID || process.env.VITE_GOOGLE_DRIVE_CLIENT_ID || ''
+    ),
+    __BUILD_GOOGLE_DRIVE_CLIENT_SECRET__: JSON.stringify(
+      process.env.GOOGLE_DRIVE_CLIENT_SECRET || ''
+    ),
+    __BUILD_GOOGLE_DRIVE_ANDROID_CLIENT_ID__: JSON.stringify(
+      process.env.GOOGLE_DRIVE_ANDROID_CLIENT_ID || process.env.VITE_GOOGLE_DRIVE_ANDROID_CLIENT_ID || ''
+    ),
+  },
 });

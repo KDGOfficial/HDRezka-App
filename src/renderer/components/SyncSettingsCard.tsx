@@ -179,7 +179,10 @@ export const SyncSettingsCard: React.FC = () => {
         useSettingsStore.getState().bumpLibraryRevision();
       } else {
         if (res.needsCredentials) setShowOAuthAdvanced(true);
-        setGdFeedback({ ok: false, text: res.error || 'Google Drive OAuth error' });
+        setGdFeedback({
+          ok: false,
+          text: res.needsCredentials ? t.gdrive.needsCredentialsHint : res.error || 'Google Drive OAuth error',
+        });
       }
     } finally {
       setGdBusy(false);
@@ -543,6 +546,9 @@ export const SyncSettingsCard: React.FC = () => {
                 <div className="text-xs font-bold text-white truncate">
                   {t.gdrive.connectedAs}: <span className="text-emerald-300">{gdCfg.accountEmail || 'Google Drive'}</span>
                 </div>
+                <div className="text-[11px] text-emerald-300/80 font-mono mt-0.5 truncate">
+                  {t.gdrive.folderLabel}
+                </div>
                 <div className="text-[11px] text-white/55 mt-0.5">
                   {gdCfg.lastSyncedAt
                     ? `${t.sync.syncedAt}: ${new Date(gdCfg.lastSyncedAt).toLocaleString()}`
@@ -553,84 +559,100 @@ export const SyncSettingsCard: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-[11px] text-white/60 leading-relaxed">{t.gdrive.tokenHint}</p>
+            <p className="text-xs text-white/75 leading-relaxed">{t.gdrive.browserAuthHint}</p>
 
-            {/* Quick Access Token Connection (works on both Windows & Android) */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-white/75">{t.gdrive.tokenLabel}</label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="password"
-                  disabled={isLocalOnly || gdBusy}
-                  value={gdTokenInput}
-                  onChange={(e) => setGdTokenInput(e.target.value)}
-                  placeholder={t.gdrive.tokenPlaceholder}
-                  className="flex-1 px-3 py-2.5 rounded-xl bg-black/40 border border-white/[0.1] text-xs font-mono text-white placeholder:text-white/30 focus:outline-none focus:border-[#FF333D]"
-                />
-                <button
-                  type="button"
-                  disabled={!gdTokenInput.trim() || gdBusy || isLocalOnly}
-                  onClick={handleConnectGDriveToken}
-                  className="px-4 py-2.5 rounded-xl btn-ember text-xs font-bold text-white disabled:opacity-40 shrink-0 cursor-pointer"
-                >
-                  {gdBusy ? t.gdrive.connecting : t.gdrive.connectWithTokenBtn}
-                </button>
-              </div>
+            {/* Primary 1-Click Default Browser Connection (Windows & Android) */}
+            <div>
+              <button
+                type="button"
+                disabled={gdBusy || isLocalOnly}
+                onClick={handleConnectGDriveBrowser}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl btn-ember text-xs sm:text-sm font-extrabold text-white shadow-md disabled:opacity-40 cursor-pointer"
+              >
+                {gdBusy ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Cloud className="w-4 h-4" />
+                )}
+                <span>{gdBusy ? t.gdrive.connecting : t.gdrive.connectBtn}</span>
+              </button>
             </div>
 
-            {/* Browser OAuth Client ID (Desktop 1-click sign-in) */}
-            {isDesktop && (
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowOAuthAdvanced((v) => !v)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/70 hover:text-white cursor-pointer"
-                >
-                  {showOAuthAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                  <span>{t.gdrive.oauthAdvancedToggle}</span>
-                </button>
+            {/* Optional Advanced Fallback (Custom Client ID / Direct Access Token) */}
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowOAuthAdvanced((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/65 hover:text-white cursor-pointer"
+              >
+                {showOAuthAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <span>{t.gdrive.oauthAdvancedToggle}</span>
+              </button>
 
-                {showOAuthAdvanced && (
-                  <div className="mt-2.5 p-3.5 rounded-xl bg-black/35 border border-white/[0.08] space-y-2.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] font-medium text-white/70 mb-1">
-                          {t.gdrive.clientIdLabel}
-                        </label>
-                        <input
-                          type="text"
-                          value={gdClientIdInput}
-                          onChange={(e) => setGdClientIdInput(e.target.value)}
-                          placeholder="123456-xxx.apps.googleusercontent.com"
-                          className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-[#FF333D]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-white/70 mb-1">
-                          {t.gdrive.clientSecretLabel}
-                        </label>
-                        <input
-                          type="password"
-                          value={gdClientSecretInput}
-                          onChange={(e) => setGdClientSecretInput(e.target.value)}
-                          placeholder="GOCSPX-..."
-                          className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-[#FF333D]"
-                        />
-                      </div>
+              {showOAuthAdvanced && (
+                <div className="mt-2.5 p-3.5 rounded-xl bg-black/35 border border-white/[0.08] space-y-3">
+                  <p className="text-[11px] text-white/55 leading-relaxed">{t.gdrive.tokenHint}</p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-medium text-white/70 mb-1">
+                        {t.gdrive.clientIdLabel}
+                      </label>
+                      <input
+                        type="text"
+                        value={gdClientIdInput}
+                        onChange={(e) => setGdClientIdInput(e.target.value)}
+                        placeholder="123456-xxx.apps.googleusercontent.com"
+                        className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-[#FF333D]"
+                      />
                     </div>
-                    <button
-                      type="button"
-                      disabled={!gdClientIdInput.trim() || gdBusy || isLocalOnly}
-                      onClick={handleConnectGDriveBrowser}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
-                    >
-                      <Cloud className="w-3.5 h-3.5 text-sky-400" />
-                      <span>{gdBusy ? t.gdrive.connecting : t.gdrive.connectWithBrowserBtn}</span>
-                    </button>
+                    <div>
+                      <label className="block text-[11px] font-medium text-white/70 mb-1">
+                        {t.gdrive.clientSecretLabel}
+                      </label>
+                      <input
+                        type="password"
+                        value={gdClientSecretInput}
+                        onChange={(e) => setGdClientSecretInput(e.target.value)}
+                        placeholder="GOCSPX-..."
+                        className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-[#FF333D]"
+                      />
+                    </div>
                   </div>
-                )}
-              </div>
-            )}
+                  <button
+                    type="button"
+                    disabled={!gdClientIdInput.trim() || gdBusy || isLocalOnly}
+                    onClick={handleConnectGDriveBrowser}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
+                  >
+                    <Cloud className="w-3.5 h-3.5 text-sky-400" />
+                    <span>{gdBusy ? t.gdrive.connecting : t.gdrive.connectWithBrowserBtn}</span>
+                  </button>
+
+                  <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                    <label className="block text-[11px] font-medium text-white/70">{t.gdrive.tokenLabel}</label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="password"
+                        disabled={isLocalOnly || gdBusy}
+                        value={gdTokenInput}
+                        onChange={(e) => setGdTokenInput(e.target.value)}
+                        placeholder={t.gdrive.tokenPlaceholder}
+                        className="flex-1 px-3 py-2 rounded-xl bg-black/50 border border-white/[0.1] text-xs font-mono text-white placeholder:text-white/30 focus:outline-none focus:border-[#FF333D]"
+                      />
+                      <button
+                        type="button"
+                        disabled={!gdTokenInput.trim() || gdBusy || isLocalOnly}
+                        onClick={handleConnectGDriveToken}
+                        className="px-4 py-2 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] text-xs font-bold text-white disabled:opacity-40 shrink-0 cursor-pointer"
+                      >
+                        {gdBusy ? t.gdrive.connecting : t.gdrive.connectWithTokenBtn}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {gdCfg.reminderDismissed && !isLocalOnly && (
               <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">

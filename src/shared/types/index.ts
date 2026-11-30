@@ -248,6 +248,7 @@ export interface GoogleDriveSyncConfig {
   expiresAt?: number;
   clientId?: string;
   clientSecret?: string;
+  folderId?: string;
   fileId?: string;
   lastSyncedAt?: number;
   reminderDismissed?: boolean;

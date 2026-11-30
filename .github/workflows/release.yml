@@ -58,6 +58,9 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
+          GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET }}
+          GOOGLE_DRIVE_ANDROID_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_ANDROID_CLIENT_ID }}
 
       - name: Sign Executables via Azure Trusted Signing
         if: steps.signing-config.outputs.has_azure == 'true'
@@ -163,6 +166,10 @@ jobs:
 
       - name: Build web assets & sync Capacitor Android
         run: npm run sync:android
+        env:
+          GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
+          GOOGLE_DRIVE_CLIENT_SECRET: ${{ secrets.GOOGLE_DRIVE_CLIENT_SECRET }}
+          GOOGLE_DRIVE_ANDROID_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_ANDROID_CLIENT_ID }}
 
       - name: Decode Android Release Keystore (optional)
         env:

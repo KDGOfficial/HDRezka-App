@@ -65,8 +65,10 @@ export interface SyncStatus {
   googleDrive?: {
     connected: boolean;
     accountEmail?: string;
+    folderId?: string;
     lastSyncedAt?: number;
     error?: string;
+    hasBuiltInOAuth?: boolean;
   };
 }
 
@@ -93,6 +95,7 @@ export function createDefaultGoogleDriveConfig(): GoogleDriveSyncConfig {
     expiresAt: 0,
     clientId: '',
     clientSecret: '',
+    folderId: '',
     fileId: '',
     lastSyncedAt: undefined,
     reminderDismissed: false,

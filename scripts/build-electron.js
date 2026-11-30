@@ -21,6 +21,12 @@ async function buildElectron() {
     console.warn('[build-electron] Warning: could not copy sql-wasm.wasm:', err.message);
   }
 
+  const oauthDefine = {
+    '__BUILD_GOOGLE_DRIVE_CLIENT_ID__': JSON.stringify(process.env.GOOGLE_DRIVE_CLIENT_ID || ''),
+    '__BUILD_GOOGLE_DRIVE_CLIENT_SECRET__': JSON.stringify(process.env.GOOGLE_DRIVE_CLIENT_SECRET || ''),
+    '__BUILD_GOOGLE_DRIVE_ANDROID_CLIENT_ID__': JSON.stringify(process.env.GOOGLE_DRIVE_ANDROID_CLIENT_ID || ''),
+  };
+
   // Build main process
   await esbuild.build({
     entryPoints: [path.resolve(__dirname, '../src/main/main.ts')],
@@ -29,6 +35,7 @@ async function buildElectron() {
     target: 'node22',
     outfile: path.resolve(__dirname, '../dist/main/main.js'),
     external: ['electron', 'sql.js', 'cheerio'],
+    define: oauthDefine,
     sourcemap: isDev,
     minify: !isDev,
   });

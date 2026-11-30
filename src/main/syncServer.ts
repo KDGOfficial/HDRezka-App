@@ -11,7 +11,7 @@ import {
   mergeSyncPayloads,
   syncWithRemote,
 } from '../shared/sync';
-import { syncWithGoogleDrive } from '../shared/googleDriveSync';
+import { getBuiltInGoogleOAuthConfig, syncWithGoogleDrive } from '../shared/googleDriveSync';
 import {
   AUDIO_BRIDGE_MAX_BUFFERED_CHUNKS,
   AudioBridgeDirection,
@@ -327,8 +327,10 @@ export function getDesktopSyncStatus(db: AppDatabase): SyncStatus {
     googleDrive: {
       connected: Boolean(gd.connected && (gd.accessToken || gd.refreshToken)),
       accountEmail: gd.accountEmail,
+      folderId: gd.folderId,
       lastSyncedAt: gd.lastSyncedAt,
       error: lastSyncStatus.googleDrive?.error,
+      hasBuiltInOAuth: Boolean(gd.clientId || getBuiltInGoogleOAuthConfig().clientId),
     },
   };
 }
@@ -677,6 +679,7 @@ export async function runDesktopGoogleDriveSync(
         ...liveGd,
         connected: true,
         enabled: true,
+        folderId: res.folderId,
         fileId: res.fileId,
         lastSyncedAt: now,
         ...(res.updatedToken
@@ -702,6 +705,7 @@ export async function runDesktopGoogleDriveSync(
         googleDrive: {
           connected: true,
           accountEmail: nextGd.accountEmail,
+          folderId: nextGd.folderId,
           lastSyncedAt: now,
           error: undefined,
         },
