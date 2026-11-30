@@ -1,3 +1,4 @@
+require('./load-env-local');
 const esbuild = require('esbuild');
 const path = require('path');
 const fs = require('fs');
