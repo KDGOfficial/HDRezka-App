@@ -1,4 +1,14 @@
-import { WatchHistoryEntry, FavoriteItem, SyncConfig } from './types';
+import {
+  WatchHistoryEntry,
+  FavoriteItem,
+  Collection,
+  CollectionItem,
+  SearchHistoryEntry,
+  UserInterestsProfile,
+  GoogleDriveSyncConfig,
+  LinkedDeviceInfo,
+  SyncConfig,
+} from './types';
 import { AppPlatform } from './platform';
 
 export interface SyncProgressEntry {
@@ -18,6 +28,13 @@ export interface SyncPayload {
   favorites: FavoriteItem[];
   deletedFavorites: Record<string, number>;
   deletedHistory: Record<string, number>;
+  collections?: Collection[];
+  collectionItems?: CollectionItem[];
+  deletedCollections?: Record<string, number>;
+  deletedCollectionItems?: Record<string, number>;
+  searchHistory?: SearchHistoryEntry[];
+  interests?: UserInterestsProfile;
+  linkedDevices?: Record<string, LinkedDeviceInfo>;
 }
 
 export interface SyncMergeResult {
@@ -28,6 +45,9 @@ export interface SyncMergeResult {
     historyCount: number;
     progressCount: number;
     favoritesCount: number;
+    collectionsCount: number;
+    collectionItemsCount: number;
+    linkedDevicesCount: number;
   };
 }
 
@@ -40,6 +60,14 @@ export interface SyncStatus {
   lanPin?: string;
   lanPort?: number;
   lanServerRunning?: boolean;
+  localOnlyBlocked?: boolean;
+  linkedDevices?: LinkedDeviceInfo[];
+  googleDrive?: {
+    connected: boolean;
+    accountEmail?: string;
+    lastSyncedAt?: number;
+    error?: string;
+  };
 }
 
 export const DEFAULT_SYNC_PORT = 38472;
@@ -53,6 +81,24 @@ export function generateDeviceId(): string {
 export function generateSyncPin(): string {
   const num = Math.floor(100000 + Math.random() * 900000);
   return String(num);
+}
+
+export function createDefaultGoogleDriveConfig(): GoogleDriveSyncConfig {
+  return {
+    enabled: false,
+    connected: false,
+    accountEmail: '',
+    accessToken: '',
+    refreshToken: '',
+    expiresAt: 0,
+    clientId: '',
+    clientSecret: '',
+    fileId: '',
+    lastSyncedAt: undefined,
+    reminderDismissed: false,
+    reminderDismissedAt: undefined,
+    lastReminderAt: undefined,
+  };
 }
 
 export function createDefaultSyncConfig(platform: AppPlatform = 'windows'): SyncConfig {
@@ -69,6 +115,7 @@ export function createDefaultSyncConfig(platform: AppPlatform = 'windows'): Sync
     gistId: '',
     customUrl: '',
     customToken: '',
+    googleDrive: createDefaultGoogleDriveConfig(),
     autoSyncIntervalSec: 30,
   };
 }
@@ -298,6 +345,241 @@ export function mergeSyncPayloads(local: SyncPayload, remote: SyncPayload): Sync
 
   const mergedFavorites = Array.from(mergedFavMap.values()).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
 
+  // 5. Merge collection & collection-item tombstones
+  const deletedCollections: Record<string, number> = { ...(local.deletedCollections || {}) };
+  for (const [id, ts] of Object.entries(remote.deletedCollections || {})) {
+    const numTs = Number(ts) || 0;
+    if (numTs > (deletedCollections[id] || 0)) {
+      deletedCollections[id] = numTs;
+      localChanged = true;
+    }
+  }
+  for (const [id, ts] of Object.entries(local.deletedCollections || {})) {
+    if ((Number(ts) || 0) > (remote.deletedCollections?.[id] || 0)) {
+      remoteChanged = true;
+    }
+  }
+
+  const deletedCollectionItems: Record<string, number> = { ...(local.deletedCollectionItems || {}) };
+  for (const [key, ts] of Object.entries(remote.deletedCollectionItems || {})) {
+    const numTs = Number(ts) || 0;
+    if (numTs > (deletedCollectionItems[key] || 0)) {
+      deletedCollectionItems[key] = numTs;
+      localChanged = true;
+    }
+  }
+  for (const [key, ts] of Object.entries(local.deletedCollectionItems || {})) {
+    if ((Number(ts) || 0) > (remote.deletedCollectionItems?.[key] || 0)) {
+      remoteChanged = true;
+    }
+  }
+
+  // 6. Merge collections by id with tombstones (PC & Android collections union-merged, never overwriting)
+  const localColMap = new Map<string, Collection>();
+  for (const c of local.collections || []) {
+    if (c && c.id) localColMap.set(c.id, c);
+  }
+  const remoteColMap = new Map<string, Collection>();
+  for (const c of remote.collections || []) {
+    if (c && c.id) remoteColMap.set(c.id, c);
+  }
+
+  const mergedColMap = new Map<string, Collection>();
+  const allColIds = new Set([...localColMap.keys(), ...remoteColMap.keys()]);
+  for (const id of allColIds) {
+    const l = localColMap.get(id);
+    const r = remoteColMap.get(id);
+    const delTs = deletedCollections[id] || 0;
+    const lTs = l ? Math.max(Number(l.updatedAt) || 0, Number(l.createdAt) || 0) : 0;
+    const rTs = r ? Math.max(Number(r.updatedAt) || 0, Number(r.createdAt) || 0) : 0;
+    const lAlive = l && lTs > delTs ? l : undefined;
+    const rAlive = r && rTs > delTs ? r : undefined;
+
+    if (!lAlive && !rAlive) {
+      if (l) localChanged = true;
+      if (r) remoteChanged = true;
+      continue;
+    }
+    if (lAlive && !rAlive) {
+      mergedColMap.set(id, lAlive);
+      remoteChanged = true;
+      continue;
+    }
+    if (!lAlive && rAlive) {
+      mergedColMap.set(id, rAlive);
+      localChanged = true;
+      continue;
+    }
+    if (rTs > lTs) {
+      mergedColMap.set(id, rAlive!);
+      localChanged = true;
+    } else {
+      mergedColMap.set(id, lAlive!);
+      if (lTs > rTs) remoteChanged = true;
+    }
+  }
+  const mergedCollections = Array.from(mergedColMap.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+  // 7. Merge collectionItems by `${collectionId}:${mediaId}`
+  const localCiMap = new Map<string, CollectionItem>();
+  for (const ci of local.collectionItems || []) {
+    if (ci?.collectionId && ci?.mediaId) localCiMap.set(`${ci.collectionId}:${ci.mediaId}`, ci);
+  }
+  const remoteCiMap = new Map<string, CollectionItem>();
+  for (const ci of remote.collectionItems || []) {
+    if (ci?.collectionId && ci?.mediaId) remoteCiMap.set(`${ci.collectionId}:${ci.mediaId}`, ci);
+  }
+
+  const mergedCiMap = new Map<string, CollectionItem>();
+  const allCiKeys = new Set([...localCiMap.keys(), ...remoteCiMap.keys()]);
+  for (const key of allCiKeys) {
+    const l = localCiMap.get(key);
+    const r = remoteCiMap.get(key);
+    const colId = (l || r)!.collectionId;
+    if (!mergedColMap.has(colId)) {
+      if (l) localChanged = true;
+      if (r) remoteChanged = true;
+      continue;
+    }
+    const delTs = deletedCollectionItems[key] || 0;
+    const lAlive = l && (Number(l.addedAt) || 0) > delTs ? l : undefined;
+    const rAlive = r && (Number(r.addedAt) || 0) > delTs ? r : undefined;
+
+    if (!lAlive && !rAlive) {
+      if (l) localChanged = true;
+      if (r) remoteChanged = true;
+      continue;
+    }
+    if (lAlive && !rAlive) {
+      mergedCiMap.set(key, lAlive);
+      remoteChanged = true;
+      continue;
+    }
+    if (!lAlive && rAlive) {
+      mergedCiMap.set(key, rAlive);
+      localChanged = true;
+      continue;
+    }
+    if ((rAlive!.addedAt || 0) > (lAlive!.addedAt || 0)) {
+      mergedCiMap.set(key, rAlive!);
+      localChanged = true;
+    } else {
+      mergedCiMap.set(key, lAlive!);
+      if ((lAlive!.addedAt || 0) > (rAlive!.addedAt || 0)) remoteChanged = true;
+    }
+  }
+  const mergedCollectionItems = Array.from(mergedCiMap.values()).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+
+  // 8. Merge searchHistory (union by lowercase query, latest searchedAt wins)
+  const localSearchMap = new Map<string, SearchHistoryEntry>();
+  const searchMap = new Map<string, SearchHistoryEntry>();
+  for (const s of local.searchHistory || []) {
+    if (s?.query) {
+      const key = s.query.toLowerCase();
+      localSearchMap.set(key, s);
+      searchMap.set(key, s);
+    }
+  }
+  const remoteSearchMap = new Map<string, SearchHistoryEntry>();
+  for (const s of remote.searchHistory || []) {
+    if (!s?.query) continue;
+    const key = s.query.toLowerCase();
+    remoteSearchMap.set(key, s);
+    const prev = searchMap.get(key);
+    if (!prev || (s.searchedAt || 0) > (prev.searchedAt || 0)) {
+      searchMap.set(key, s);
+      localChanged = true;
+    }
+  }
+  for (const [key, s] of localSearchMap.entries()) {
+    const r = remoteSearchMap.get(key);
+    if (!r || (s.searchedAt || 0) > (r.searchedAt || 0)) {
+      remoteChanged = true;
+    }
+  }
+  const mergedSearchHistory = Array.from(searchMap.values())
+    .sort((a, b) => (b.searchedAt || 0) - (a.searchedAt || 0))
+    .slice(0, 50);
+
+  // 9. Merge interests profile (newer updatedAt wins, union favorite genres/types)
+  let mergedInterests: UserInterestsProfile | undefined = local.interests || remote.interests;
+  if (local.interests && remote.interests) {
+    const lUpd = Number(local.interests.updatedAt) || 0;
+    const rUpd = Number(remote.interests.updatedAt) || 0;
+    const base = rUpd > lUpd ? remote.interests : local.interests;
+    const other = rUpd > lUpd ? local.interests : remote.interests;
+    const mergedGenreScores = { ...(other.genreScores || {}) };
+    for (const [g, sig] of Object.entries(base.genreScores || {})) {
+      const prev = mergedGenreScores[g];
+      if (!prev || (sig.updatedAt || 0) >= (prev.updatedAt || 0)) {
+        mergedGenreScores[g] = sig;
+      }
+    }
+    const mergedTypeScores = { ...(other.typeScores || {}) };
+    for (const [k, sig] of Object.entries(base.typeScores || {})) {
+      if (!sig) continue;
+      const prev = mergedTypeScores[k as keyof typeof mergedTypeScores];
+      if (!prev || (sig.updatedAt || 0) >= (prev.updatedAt || 0)) {
+        mergedTypeScores[k as keyof typeof mergedTypeScores] = sig;
+      }
+    }
+    mergedInterests = {
+      onboardingCompleted: Boolean(local.interests.onboardingCompleted || remote.interests.onboardingCompleted),
+      favoriteGenres: Array.from(new Set([...(base.favoriteGenres || []), ...(other.favoriteGenres || [])])),
+      favoriteTypes: Array.from(new Set([...(base.favoriteTypes || []), ...(other.favoriteTypes || [])])),
+      genreScores: mergedGenreScores,
+      typeScores: mergedTypeScores,
+      updatedAt: Math.max(lUpd, rUpd),
+    };
+    if (rUpd > lUpd) localChanged = true;
+    else if (lUpd > rUpd) remoteChanged = true;
+  } else if (!local.interests && remote.interests) {
+    localChanged = true;
+  } else if (local.interests && !remote.interests) {
+    remoteChanged = true;
+  }
+
+  // 10. Link devices registry (records both PC and Android so they stay linked in the shared cloud record)
+  const localLinked = local.linkedDevices || {};
+  const linkedDevices: Record<string, LinkedDeviceInfo> = { ...localLinked };
+  const upsertDevice = (dev: LinkedDeviceInfo, fromRemote: boolean) => {
+    if (!dev.deviceId) return;
+    const prev = linkedDevices[dev.deviceId];
+    if (!prev || dev.lastSyncedAt > prev.lastSyncedAt) {
+      linkedDevices[dev.deviceId] = dev;
+      if (fromRemote && dev.deviceId !== local.deviceId) {
+        localChanged = true;
+      }
+    }
+  };
+  for (const dev of Object.values(remote.linkedDevices || {})) {
+    if (dev?.deviceId) upsertDevice(dev, true);
+  }
+  if (remote.deviceId) {
+    upsertDevice(
+      {
+        deviceId: remote.deviceId,
+        deviceName: remote.deviceName || (remote.platform === 'android' ? 'Android' : 'Windows PC'),
+        platform: remote.platform || 'windows',
+        lastSyncedAt: remote.updatedAt || now,
+      },
+      true
+    );
+  }
+  if (local.deviceId) {
+    const prevRemoteHasLocal = Boolean(remote.linkedDevices?.[local.deviceId] || remote.deviceId === local.deviceId);
+    if (!prevRemoteHasLocal) remoteChanged = true;
+    upsertDevice(
+      {
+        deviceId: local.deviceId,
+        deviceName: local.deviceName || (local.platform === 'android' ? 'Android' : 'Windows PC'),
+        platform: local.platform || 'windows',
+        lastSyncedAt: now,
+      },
+      false
+    );
+  }
+
   const merged: SyncPayload = {
     schemaVersion: 1,
     deviceId: local.deviceId,
@@ -309,6 +591,13 @@ export function mergeSyncPayloads(local: SyncPayload, remote: SyncPayload): Sync
     favorites: mergedFavorites,
     deletedFavorites,
     deletedHistory,
+    collections: mergedCollections,
+    collectionItems: mergedCollectionItems,
+    deletedCollections,
+    deletedCollectionItems,
+    searchHistory: mergedSearchHistory,
+    ...(mergedInterests ? { interests: mergedInterests } : {}),
+    linkedDevices,
   };
 
   return {
@@ -319,6 +608,9 @@ export function mergeSyncPayloads(local: SyncPayload, remote: SyncPayload): Sync
       historyCount: mergedWatchHistory.length,
       progressCount: Object.keys(mergedProgress).length,
       favoritesCount: mergedFavorites.length,
+      collectionsCount: mergedCollections.length,
+      collectionItemsCount: mergedCollectionItems.length,
+      linkedDevicesCount: Object.keys(linkedDevices).length,
     },
   };
 }
@@ -336,7 +628,7 @@ export async function syncWithRemote(
   localPayload: SyncPayload,
   fetchImpl: typeof fetch = globalThis.fetch
 ): Promise<{ merged: SyncPayload; localChanged: boolean; peerName?: string; createdGistId?: string }> {
-  if (!config.enabled) {
+  if (!config.enabled || config.mode === 'gdrive') {
     return { merged: localPayload, localChanged: false };
   }
 

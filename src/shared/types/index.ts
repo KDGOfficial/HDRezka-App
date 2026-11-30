@@ -222,9 +222,42 @@ export interface UserInterestsProfile {
 export type UpdateChannel = 'stable' | 'dev';
 export type UpdateTier = 'major' | 'minor' | 'patch';
 
+export interface UserProfile {
+  id: string;
+  name: string;
+  localOnly: boolean;
+  avatarColor: string;
+  avatarEmoji?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LinkedDeviceInfo {
+  deviceId: string;
+  deviceName: string;
+  platform: 'windows' | 'android' | 'web';
+  lastSyncedAt: number;
+}
+
+export interface GoogleDriveSyncConfig {
+  enabled: boolean;
+  connected: boolean;
+  accountEmail?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: number;
+  clientId?: string;
+  clientSecret?: string;
+  fileId?: string;
+  lastSyncedAt?: number;
+  reminderDismissed?: boolean;
+  reminderDismissedAt?: number;
+  lastReminderAt?: number;
+}
+
 export interface SyncConfig {
   enabled: boolean;
-  mode: 'lan' | 'gist' | 'custom';
+  mode: 'lan' | 'gist' | 'gdrive' | 'custom';
   deviceId: string;
   deviceName: string;
   lanServerEnabled: boolean;
@@ -235,6 +268,7 @@ export interface SyncConfig {
   gistId?: string;
   customUrl?: string;
   customToken?: string;
+  googleDrive?: GoogleDriveSyncConfig;
   autoSyncIntervalSec: number;
   lastSyncedAt?: number;
 }

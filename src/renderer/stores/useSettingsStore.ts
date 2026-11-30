@@ -1,5 +1,13 @@
 import { create } from 'zustand';
-import { UserSettings, MirrorStatus, UpdateInfo, UpdateProgress, ContentType, UserInterestsProfile } from '../../shared/types';
+import {
+  UserSettings,
+  MirrorStatus,
+  UpdateInfo,
+  UpdateProgress,
+  ContentType,
+  UserInterestsProfile,
+  UserProfile,
+} from '../../shared/types';
 import { DEFAULT_USER_SETTINGS, ANIME_MIRROR_SEEDS, OPEN_MIRROR_SEEDS } from '../../shared/constants';
 import { getTranslation } from '../i18n';
 import {
@@ -28,8 +36,29 @@ interface SettingsState {
   // Adaptive Interests Modal
   isInterestsModalOpen: boolean;
 
+  // Local Profiles & Library Refresh Revision
+  profiles: UserProfile[];
+  activeProfileId: string;
+  activeProfile: UserProfile | null;
+  isProfileModalOpen: boolean;
+  libraryRevision: number;
+
+  // Google Drive Reminder & Global Warning Toast
+  isGDriveReminderOpen: boolean;
+  globalNotice: { type: 'warning' | 'info' | 'success'; title: string; message: string } | null;
+
   loadSettings: () => Promise<void>;
   updateSettings: (newSettings: Partial<UserSettings>) => Promise<void>;
+  loadProfiles: () => Promise<void>;
+  createProfile: (input: { name: string; localOnly?: boolean; avatarColor?: string; avatarEmoji?: string }) => Promise<UserProfile | null>;
+  switchProfile: (profileId: string) => Promise<boolean>;
+  updateProfile: (profileId: string, patch: Partial<Pick<UserProfile, 'name' | 'localOnly' | 'avatarColor' | 'avatarEmoji'>>) => Promise<void>;
+  deleteProfile: (profileId: string) => Promise<boolean>;
+  setProfileModalOpen: (open: boolean) => void;
+  bumpLibraryRevision: () => void;
+  setGDriveReminderOpen: (open: boolean) => void;
+  showGlobalNotice: (notice: { type: 'warning' | 'info' | 'success'; title: string; message: string }, durationMs?: number) => void;
+  dismissGlobalNotice: () => void;
   setInterestsModalOpen: (open: boolean) => void;
   saveUserInterests: (favoriteGenres: string[], favoriteTypes: ContentType[], completed?: boolean) => Promise<void>;
   recordTasteSignal: (
@@ -52,6 +81,7 @@ interface SettingsState {
 }
 
 const recentSignalKeys = new Map<string, number>();
+let globalNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getInitialTheme(): UserSettings['theme'] {
   try {
@@ -77,11 +107,35 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   dismissedUpdateVersion: null,
   isInterestsModalOpen: false,
 
+  profiles: [],
+  activeProfileId: 'default',
+  activeProfile: null,
+  isProfileModalOpen: false,
+  libraryRevision: 0,
+
+  isGDriveReminderOpen: false,
+  globalNotice: null,
+
   loadSettings: async () => {
     if (window.api) {
       try {
-        const s = await window.api.getSettings();
-        set({ settings: s, settingsLoaded: true });
+        const [s, p] = await Promise.all([
+          window.api.getSettings(),
+          typeof window.api.getProfiles === 'function'
+            ? window.api.getProfiles().catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        set({
+          settings: s,
+          settingsLoaded: true,
+          ...(p?.profiles
+            ? {
+                profiles: p.profiles,
+                activeProfileId: p.activeProfileId,
+                activeProfile: p.activeProfile,
+              }
+            : {}),
+        });
 
         // Check updates on start (downloads only when user has update reminders & auto-download enabled)
         get().runAutoUpdateCheck('startup').catch(() => {});
@@ -92,6 +146,111 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     } else {
       set({ settingsLoaded: true });
     }
+  },
+
+  loadProfiles: async () => {
+    if (!window.api?.getProfiles) return;
+    try {
+      const p = await window.api.getProfiles();
+      if (p?.profiles) {
+        set({
+          profiles: p.profiles,
+          activeProfileId: p.activeProfileId,
+          activeProfile: p.activeProfile,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load profiles:', err);
+    }
+  },
+
+  createProfile: async (input) => {
+    if (!window.api?.createProfile) return null;
+    try {
+      const res = await window.api.createProfile(input);
+      set({
+        profiles: res.profiles,
+        activeProfileId: res.activeProfileId,
+        activeProfile: res.activeProfile,
+      });
+      return res.profile;
+    } catch (err) {
+      console.error('Failed to create profile:', err);
+      return null;
+    }
+  },
+
+  switchProfile: async (profileId) => {
+    if (!window.api?.switchProfile) return false;
+    try {
+      const res = await window.api.switchProfile(profileId);
+      set((state) => ({
+        profiles: res.profiles,
+        activeProfileId: res.activeProfileId,
+        activeProfile: res.activeProfile,
+        settings: res.settings,
+        libraryRevision: state.libraryRevision + 1,
+      }));
+      return true;
+    } catch (err) {
+      console.error('Failed to switch profile:', err);
+      return false;
+    }
+  },
+
+  updateProfile: async (profileId, patch) => {
+    if (!window.api?.updateProfile) return;
+    try {
+      const res = await window.api.updateProfile(profileId, patch);
+      set({
+        profiles: res.profiles,
+        activeProfileId: res.activeProfileId,
+        activeProfile: res.activeProfile,
+      });
+    } catch (err) {
+      console.error('Failed to update profile:', err);
+    }
+  },
+
+  deleteProfile: async (profileId) => {
+    if (!window.api?.deleteProfile) return false;
+    try {
+      const res = await window.api.deleteProfile(profileId);
+      set((state) => ({
+        profiles: res.profiles,
+        activeProfileId: res.activeProfileId,
+        activeProfile: res.activeProfile,
+        settings: res.settings,
+        libraryRevision: state.libraryRevision + 1,
+      }));
+      return Boolean(res.ok);
+    } catch (err) {
+      console.error('Failed to delete profile:', err);
+      return false;
+    }
+  },
+
+  setProfileModalOpen: (open: boolean) => set({ isProfileModalOpen: open }),
+  bumpLibraryRevision: () => set((state) => ({ libraryRevision: state.libraryRevision + 1 })),
+  setGDriveReminderOpen: (open: boolean) => set({ isGDriveReminderOpen: open }),
+
+  showGlobalNotice: (notice, durationMs = 9000) => {
+    if (globalNoticeTimer) clearTimeout(globalNoticeTimer);
+    set({ globalNotice: notice });
+    if (durationMs > 0) {
+      globalNoticeTimer = setTimeout(() => {
+        globalNoticeTimer = null;
+        set({ globalNotice: null });
+      }, durationMs);
+    }
+  },
+
+  dismissGlobalNotice: () => {
+    if (globalNoticeTimer) {
+      clearTimeout(globalNoticeTimer);
+      globalNoticeTimer = null;
+    }
+    set({ globalNotice: null });
   },
 
   updateSettings: async (newSettings) => {

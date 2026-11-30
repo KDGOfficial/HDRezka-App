@@ -9,9 +9,11 @@ import {
   CollectionItem,
   SearchHistoryEntry,
   UserSettings,
+  UserProfile,
+  LinkedDeviceInfo,
 } from '../../shared/types';
 import { DEFAULT_USER_SETTINGS, DEFAULT_HOTKEYS, DEFAULT_USER_INTERESTS, DEFAULT_SUBTITLE_STYLE } from '../../shared/constants';
-import { createDefaultSyncConfig, SyncPayload, SyncProgressEntry } from '../../shared/sync';
+import { createDefaultGoogleDriveConfig, createDefaultSyncConfig, SyncPayload, SyncProgressEntry } from '../../shared/sync';
 
 let DatabaseSync: any = null;
 try {
@@ -86,6 +88,13 @@ export function sanitizeStorageMojibake(data: StorageData): StorageData {
   return data;
 }
 
+export const DEFAULT_PROFILE_ID = 'default';
+
+interface ProfileRegistry {
+  activeProfileId: string;
+  profiles: UserProfile[];
+}
+
 interface StorageData {
   watchHistory: WatchHistoryEntry[];
   playbackProgress: Record<string, { currentTime: number; duration: number; updatedAt?: number }>;
@@ -96,37 +105,300 @@ interface StorageData {
   settings: UserSettings;
   deletedFavorites?: Record<string, number>;
   deletedHistory?: Record<string, number>;
+  deletedCollections?: Record<string, number>;
+  deletedCollectionItems?: Record<string, number>;
+  linkedDevices?: Record<string, LinkedDeviceInfo>;
+}
+
+function createDefaultProfileEntry(): UserProfile {
+  const now = Date.now();
+  return {
+    id: DEFAULT_PROFILE_ID,
+    name: 'Основной',
+    localOnly: false,
+    avatarColor: '#FF333D',
+    avatarEmoji: '🎬',
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 export class AppDatabase {
   private static instance: AppDatabase;
   private db: any = null;
+  private userDataPath: string;
+  private backupDir: string;
+  private profilesPath: string;
+  private registry: ProfileRegistry;
   private dbPath: string;
   private jsonPath: string;
   private backupJsonPath: string;
   private safeExternalBackupPath: string;
   private storage: StorageData;
 
-  private constructor() {
+  private constructor(customUserDataPath?: string) {
     const appData = app ? app.getPath('appData') : process.env.APPDATA || path.resolve(process.cwd(), '.data');
     // Always use canonical 'hdrezka-desktop' directory to avoid path mismatch between dev/prod/portable/updates
-    const userDataPath = path.join(appData, 'hdrezka-desktop');
-    if (!fs.existsSync(userDataPath)) {
-      fs.mkdirSync(userDataPath, { recursive: true });
+    this.userDataPath = customUserDataPath || path.join(appData, 'hdrezka-desktop');
+    if (!fs.existsSync(this.userDataPath)) {
+      fs.mkdirSync(this.userDataPath, { recursive: true });
     }
 
-    const backupDir = path.join(appData, 'HDRezka_Backups');
-    if (!fs.existsSync(backupDir)) {
-      fs.mkdirSync(backupDir, { recursive: true });
+    this.backupDir = customUserDataPath
+      ? path.join(customUserDataPath, '_backups')
+      : path.join(appData, 'HDRezka_Backups');
+    if (!fs.existsSync(this.backupDir)) {
+      fs.mkdirSync(this.backupDir, { recursive: true });
     }
 
-    this.dbPath = path.join(userDataPath, 'hdrezka.db');
-    this.jsonPath = path.join(userDataPath, 'hdrezka-data.json');
-    this.backupJsonPath = path.join(userDataPath, 'hdrezka-data.backup.json');
-    this.safeExternalBackupPath = path.join(backupDir, 'hdrezka-data.backup.json');
+    this.profilesPath = path.join(this.userDataPath, 'profiles.json');
+    this.registry = this.loadProfileRegistry();
+
+    const paths = this.resolveProfilePaths(this.registry.activeProfileId);
+    this.dbPath = paths.dbPath;
+    this.jsonPath = paths.jsonPath;
+    this.backupJsonPath = paths.backupJsonPath;
+    this.safeExternalBackupPath = paths.safeExternalBackupPath;
 
     this.storage = this.createDefaultStorage();
     this.initDatabase();
+  }
+
+  public static createIsolatedForTesting(baseDir: string): AppDatabase {
+    return new AppDatabase(baseDir);
+  }
+
+  private resolveProfilePaths(profileId: string): {
+    dbPath: string;
+    jsonPath: string;
+    backupJsonPath: string;
+    safeExternalBackupPath: string;
+  } {
+    if (!profileId || profileId === DEFAULT_PROFILE_ID) {
+      return {
+        dbPath: path.join(this.userDataPath, 'hdrezka.db'),
+        jsonPath: path.join(this.userDataPath, 'hdrezka-data.json'),
+        backupJsonPath: path.join(this.userDataPath, 'hdrezka-data.backup.json'),
+        safeExternalBackupPath: path.join(this.backupDir, 'hdrezka-data.backup.json'),
+      };
+    }
+    const safeId = profileId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const dir = path.join(this.userDataPath, 'profiles', safeId);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    return {
+      dbPath: path.join(dir, 'hdrezka.db'),
+      jsonPath: path.join(dir, 'hdrezka-data.json'),
+      backupJsonPath: path.join(dir, 'hdrezka-data.backup.json'),
+      safeExternalBackupPath: path.join(this.backupDir, `hdrezka-profile-${safeId}.backup.json`),
+    };
+  }
+
+  private loadProfileRegistry(): ProfileRegistry {
+    try {
+      if (fs.existsSync(this.profilesPath)) {
+        const parsed = JSON.parse(fs.readFileSync(this.profilesPath, 'utf8'));
+        if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
+          const hasDefault = parsed.profiles.some((p: any) => p?.id === DEFAULT_PROFILE_ID);
+          const profiles: UserProfile[] = hasDefault
+            ? parsed.profiles
+            : [createDefaultProfileEntry(), ...parsed.profiles];
+          const activeProfileId = profiles.some((p) => p.id === parsed.activeProfileId)
+            ? parsed.activeProfileId
+            : DEFAULT_PROFILE_ID;
+          return { activeProfileId, profiles };
+        }
+      }
+    } catch {}
+    const initial: ProfileRegistry = {
+      activeProfileId: DEFAULT_PROFILE_ID,
+      profiles: [createDefaultProfileEntry()],
+    };
+    this.saveProfileRegistry(initial);
+    return initial;
+  }
+
+  private saveProfileRegistry(registry: ProfileRegistry = this.registry): void {
+    try {
+      const tmp = `${this.profilesPath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(registry, null, 2), 'utf8');
+      fs.renameSync(tmp, this.profilesPath);
+    } catch (err) {
+      console.warn('[AppDatabase] Failed to save profiles.json:', err);
+    }
+  }
+
+  public getProfiles(): { profiles: UserProfile[]; activeProfileId: string; activeProfile: UserProfile } {
+    const activeProfile =
+      this.registry.profiles.find((p) => p.id === this.registry.activeProfileId) ||
+      this.registry.profiles[0] ||
+      createDefaultProfileEntry();
+    return {
+      profiles: this.registry.profiles.slice(),
+      activeProfileId: activeProfile.id,
+      activeProfile,
+    };
+  }
+
+  public getActiveProfile(): UserProfile {
+    return this.getProfiles().activeProfile;
+  }
+
+  public isActiveProfileLocalOnly(): boolean {
+    return Boolean(this.getActiveProfile()?.localOnly);
+  }
+
+  public createProfile(input: {
+    name: string;
+    localOnly?: boolean;
+    avatarColor?: string;
+    avatarEmoji?: string;
+  }): UserProfile {
+    const cleanName = fixMojibake((input.name || '').trim()).slice(0, 40) || 'Локальный профиль';
+    const localOnly = input.localOnly !== false;
+    const now = Date.now();
+    const id = `prof_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const profile: UserProfile = {
+      id,
+      name: cleanName,
+      localOnly,
+      avatarColor: input.avatarColor || '#FF7A00',
+      avatarEmoji: input.avatarEmoji || (localOnly ? '🔒' : '🎬'),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    // Seed clean isolated storage inheriting mirrors/theme/language from current device settings
+    const curSettings = this.getSettings();
+    const seededSync = createDefaultSyncConfig('windows');
+    seededSync.enabled = false;
+    seededSync.lanServerEnabled = !localOnly;
+    if (seededSync.googleDrive) {
+      seededSync.googleDrive.enabled = false;
+      seededSync.googleDrive.connected = false;
+      seededSync.googleDrive.reminderDismissed = localOnly;
+    }
+
+    const seededStorage: StorageData = {
+      ...this.createDefaultStorage(),
+      settings: {
+        ...DEFAULT_USER_SETTINGS,
+        theme: curSettings.theme,
+        language: curSettings.language,
+        app: {
+          ...DEFAULT_USER_SETTINGS.app,
+          activeMirror: curSettings.app?.activeMirror || DEFAULT_USER_SETTINGS.app.activeMirror,
+          mirrors: curSettings.app?.mirrors || DEFAULT_USER_SETTINGS.app.mirrors,
+        },
+        sync: seededSync,
+      },
+    };
+
+    const paths = this.resolveProfilePaths(id);
+    try {
+      fs.writeFileSync(paths.jsonPath, JSON.stringify(seededStorage, null, 2), 'utf8');
+      if (DatabaseSync) {
+        try {
+          const tmpDb = new DatabaseSync(paths.dbPath);
+          tmpDb.exec(SCHEMA_V1);
+          tmpDb
+            .prepare('INSERT INTO user_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+            .run('app_settings', JSON.stringify(seededStorage.settings));
+          if (typeof tmpDb.close === 'function') tmpDb.close();
+        } catch {}
+      }
+    } catch (err) {
+      console.warn('[AppDatabase] Failed to seed new profile storage:', err);
+    }
+
+    this.registry.profiles.push(profile);
+    this.saveProfileRegistry();
+    return profile;
+  }
+
+  public switchProfile(profileId: string): { profiles: UserProfile[]; activeProfileId: string; activeProfile: UserProfile } {
+    const target = this.registry.profiles.find((p) => p.id === profileId);
+    if (!target) {
+      throw new Error(`Profile not found: ${profileId}`);
+    }
+    if (this.registry.activeProfileId === profileId) {
+      return this.getProfiles();
+    }
+
+    // Flush current profile cleanly
+    if (this.db) {
+      try {
+        if (typeof this.db.close === 'function') this.db.close();
+      } catch {}
+      this.db = null;
+    } else {
+      this.saveStorage();
+    }
+
+    this.registry.activeProfileId = profileId;
+    this.saveProfileRegistry();
+
+    const paths = this.resolveProfilePaths(profileId);
+    this.dbPath = paths.dbPath;
+    this.jsonPath = paths.jsonPath;
+    this.backupJsonPath = paths.backupJsonPath;
+    this.safeExternalBackupPath = paths.safeExternalBackupPath;
+    this.storage = this.createDefaultStorage();
+    this.initDatabase();
+
+    return this.getProfiles();
+  }
+
+  public updateProfile(
+    profileId: string,
+    patch: Partial<Pick<UserProfile, 'name' | 'localOnly' | 'avatarColor' | 'avatarEmoji'>>
+  ): UserProfile | null {
+    const target = this.registry.profiles.find((p) => p.id === profileId);
+    if (!target) return null;
+    if (typeof patch.name === 'string' && patch.name.trim()) {
+      target.name = fixMojibake(patch.name.trim()).slice(0, 40);
+    }
+    if (typeof patch.localOnly === 'boolean' && profileId !== DEFAULT_PROFILE_ID) {
+      target.localOnly = patch.localOnly;
+    }
+    if (typeof patch.avatarColor === 'string' && patch.avatarColor.trim()) {
+      target.avatarColor = patch.avatarColor.trim();
+    }
+    if (typeof patch.avatarEmoji === 'string') {
+      target.avatarEmoji = patch.avatarEmoji;
+    }
+    target.updatedAt = Date.now();
+    this.saveProfileRegistry();
+    return { ...target };
+  }
+
+  public deleteProfile(profileId: string): boolean {
+    if (!profileId || profileId === DEFAULT_PROFILE_ID) return false;
+    const idx = this.registry.profiles.findIndex((p) => p.id === profileId);
+    if (idx < 0) return false;
+
+    if (this.registry.activeProfileId === profileId) {
+      this.switchProfile(DEFAULT_PROFILE_ID);
+    }
+
+    this.registry.profiles.splice(idx, 1);
+    this.saveProfileRegistry();
+
+    try {
+      const safeId = profileId.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const dir = path.join(this.userDataPath, 'profiles', safeId);
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+      const extBackup = path.join(this.backupDir, `hdrezka-profile-${safeId}.backup.json`);
+      if (fs.existsSync(extBackup)) {
+        fs.unlinkSync(extBackup);
+      }
+    } catch (err) {
+      console.warn('[AppDatabase] Failed to remove deleted profile files:', err);
+    }
+    return true;
   }
 
   public static getInstance(): AppDatabase {
@@ -264,12 +536,13 @@ export class AppDatabase {
       }
     }
 
-    // 2. If primary file missing or empty library, look in backup and alternate historical locations
+    // 2. If primary file missing or empty library, look in backup (and legacy global paths ONLY for default profile)
+    const isDefaultProfile = !this.registry || this.registry.activeProfileId === DEFAULT_PROFILE_ID;
     const candidatePaths = [
       this.backupJsonPath,
       this.safeExternalBackupPath,
-      // Check legacy / alternate Electron userData directories (e.g. from older releases or portable runs)
-      ...(app ? [
+      // Check legacy / alternate Electron userData directories ONLY for the default profile
+      ...(isDefaultProfile && app ? [
         path.join(app.getPath('appData'), 'HDREZKA Desktop', 'hdrezka-data.json'),
         path.join(app.getPath('appData'), 'HDREZKA Desktop', 'hdrezka-data.backup.json'),
         path.join(app.getPath('appData'), 'hdrezka-client', 'hdrezka-data.json'),
@@ -302,6 +575,17 @@ export class AppDatabase {
 
   public createSafetyBackup(): void {
     this.saveStorage();
+  }
+
+  public close(): void {
+    if (this.db) {
+      try {
+        if (typeof this.db.close === 'function') this.db.close();
+      } catch {}
+      this.db = null;
+    } else {
+      this.saveStorage();
+    }
   }
 
   private saveStorage(): void {
@@ -419,7 +703,13 @@ export class AppDatabase {
     this.saveStorage();
   }
 
-  private getSyncTombstones(): { deletedHistory: Record<string, number>; deletedFavorites: Record<string, number> } {
+  private getSyncTombstones(): {
+    deletedHistory: Record<string, number>;
+    deletedFavorites: Record<string, number>;
+    deletedCollections: Record<string, number>;
+    deletedCollectionItems: Record<string, number>;
+    linkedDevices: Record<string, LinkedDeviceInfo>;
+  } {
     if (this.db) {
       try {
         const row = this.db.prepare('SELECT value FROM user_settings WHERE key = ?').get('sync_tombstones');
@@ -428,33 +718,65 @@ export class AppDatabase {
           return {
             deletedHistory: parsed?.deletedHistory || {},
             deletedFavorites: parsed?.deletedFavorites || {},
+            deletedCollections: parsed?.deletedCollections || {},
+            deletedCollectionItems: parsed?.deletedCollectionItems || {},
+            linkedDevices: parsed?.linkedDevices || {},
           };
         }
       } catch {}
-      return { deletedHistory: {}, deletedFavorites: {} };
+      return {
+        deletedHistory: {},
+        deletedFavorites: {},
+        deletedCollections: {},
+        deletedCollectionItems: {},
+        linkedDevices: {},
+      };
     }
     return {
       deletedHistory: this.storage?.deletedHistory || {},
       deletedFavorites: this.storage?.deletedFavorites || {},
+      deletedCollections: this.storage?.deletedCollections || {},
+      deletedCollectionItems: this.storage?.deletedCollectionItems || {},
+      linkedDevices: this.storage?.linkedDevices || {},
     };
   }
 
   private saveSyncTombstones(tombstones: {
     deletedHistory: Record<string, number>;
     deletedFavorites: Record<string, number>;
+    deletedCollections?: Record<string, number>;
+    deletedCollectionItems?: Record<string, number>;
+    linkedDevices?: Record<string, LinkedDeviceInfo>;
   }): void {
+    const existing = this.getSyncTombstones();
+    const merged = {
+      deletedHistory: tombstones.deletedHistory,
+      deletedFavorites: tombstones.deletedFavorites,
+      deletedCollections: tombstones.deletedCollections ?? existing.deletedCollections,
+      deletedCollectionItems: tombstones.deletedCollectionItems ?? existing.deletedCollectionItems,
+      linkedDevices: tombstones.linkedDevices ?? existing.linkedDevices,
+    };
     if (this.db) {
       try {
         this.db
           .prepare('INSERT INTO user_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-          .run('sync_tombstones', JSON.stringify(tombstones));
+          .run('sync_tombstones', JSON.stringify(merged));
       } catch {}
       return;
     }
     if (!this.storage) this.storage = this.createDefaultStorage();
-    this.storage.deletedHistory = tombstones.deletedHistory;
-    this.storage.deletedFavorites = tombstones.deletedFavorites;
+    this.storage.deletedHistory = merged.deletedHistory;
+    this.storage.deletedFavorites = merged.deletedFavorites;
+    this.storage.deletedCollections = merged.deletedCollections;
+    this.storage.deletedCollectionItems = merged.deletedCollectionItems;
+    this.storage.linkedDevices = merged.linkedDevices;
     this.saveStorage();
+  }
+
+  public getLinkedDevices(): LinkedDeviceInfo[] {
+    return Object.values(this.getSyncTombstones().linkedDevices || {}).sort(
+      (a, b) => (b.lastSyncedAt || 0) - (a.lastSyncedAt || 0)
+    );
   }
 
   public deleteWatchHistory(id: string, recordTombstone = true): void {
@@ -566,7 +888,8 @@ export class AppDatabase {
         ON CONFLICT(media_id) DO UPDATE SET
           title = excluded.title,
           poster = excluded.poster,
-          rating = excluded.rating
+          rating = excluded.rating,
+          added_at = excluded.added_at
       `);
       stmt.run(
         item.mediaId,
@@ -694,7 +1017,12 @@ export class AppDatabase {
     }
   }
 
-  public deleteCollection(id: string): void {
+  public deleteCollection(id: string, recordTombstone = true): void {
+    if (recordTombstone) {
+      const t = this.getSyncTombstones();
+      t.deletedCollections[id] = Date.now();
+      this.saveSyncTombstones(t);
+    }
     if (this.db) {
       this.db.prepare('DELETE FROM collection_items WHERE collection_id = ?').run(id);
       this.db.prepare('DELETE FROM collections WHERE id = ?').run(id);
@@ -727,11 +1055,15 @@ export class AppDatabase {
 
   public addToCollection(item: CollectionItem): void {
     if (item.title) item.title = fixMojibake(item.title);
+    const addedAt = item.addedAt || Date.now();
     if (this.db) {
       const stmt = this.db.prepare(`
         INSERT INTO collection_items (collection_id, media_id, title, poster, type, year, rating, added_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(collection_id, media_id) DO NOTHING
+        ON CONFLICT(collection_id, media_id) DO UPDATE SET
+          title = excluded.title,
+          poster = excluded.poster,
+          added_at = MAX(collection_items.added_at, excluded.added_at)
       `);
       stmt.run(
         item.collectionId,
@@ -741,7 +1073,7 @@ export class AppDatabase {
         item.type,
         item.year || null,
         item.rating || null,
-        Date.now()
+        addedAt
       );
       return;
     }
@@ -753,13 +1085,18 @@ export class AppDatabase {
     if (!exists) {
       this.storage.collectionItems.push({
         ...item,
-        addedAt: item.addedAt || Date.now(),
+        addedAt,
       });
       this.saveStorage();
     }
   }
 
-  public removeFromCollection(collectionId: string, mediaId: string): void {
+  public removeFromCollection(collectionId: string, mediaId: string, recordTombstone = true): void {
+    if (recordTombstone) {
+      const t = this.getSyncTombstones();
+      t.deletedCollectionItems[`${collectionId}:${mediaId}`] = Date.now();
+      this.saveSyncTombstones(t);
+    }
     if (this.db) {
       this.db.prepare('DELETE FROM collection_items WHERE collection_id = ? AND media_id = ?').run(collectionId, mediaId);
       return;
@@ -785,20 +1122,20 @@ export class AppDatabase {
       .slice(0, limit);
   }
 
-  public addSearchHistory(query: string): void {
+  public addSearchHistory(query: string, searchedAt = Date.now()): void {
     const q = fixMojibake(query).trim();
     if (!q) return;
     if (this.db) {
       this.db.prepare(`
         INSERT INTO search_history (query, searched_at)
         VALUES (?, ?)
-        ON CONFLICT(query) DO UPDATE SET searched_at = excluded.searched_at
-      `).run(q, Date.now());
+        ON CONFLICT(query) DO UPDATE SET searched_at = MAX(search_history.searched_at, excluded.searched_at)
+      `).run(q, searchedAt);
       return;
     }
     if (!this.storage.searchHistory) this.storage.searchHistory = [];
     const list = this.storage.searchHistory.filter((s) => s.query.toLowerCase() !== q.toLowerCase());
-    list.unshift({ query: q, searchedAt: Date.now() });
+    list.unshift({ query: q, searchedAt });
     this.storage.searchHistory = list.slice(0, 50);
     this.saveStorage();
   }
@@ -822,6 +1159,20 @@ export class AppDatabase {
   }
 
   // --- User Settings ---
+  private mergeSyncSettings(baseSync?: Partial<UserSettings['sync']>, nextSync?: Partial<UserSettings['sync']>) {
+    const def = createDefaultSyncConfig('windows');
+    return {
+      ...def,
+      ...(baseSync || {}),
+      ...(nextSync || {}),
+      googleDrive: {
+        ...createDefaultGoogleDriveConfig(),
+        ...(baseSync?.googleDrive || {}),
+        ...(nextSync?.googleDrive || {}),
+      },
+    };
+  }
+
   public getSettings(): UserSettings {
     if (this.db) {
       const row = this.db.prepare('SELECT value FROM user_settings WHERE key = ?').get('app_settings');
@@ -836,7 +1187,7 @@ export class AppDatabase {
             hotkeys: { ...DEFAULT_HOTKEYS, ...(parsed.hotkeys || {}) },
             subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE, ...(parsed.subtitleStyle || {}) },
             interests: { ...DEFAULT_USER_INTERESTS, ...(parsed.interests || {}) },
-            sync: { ...createDefaultSyncConfig('windows'), ...(parsed.sync || {}) },
+            sync: this.mergeSyncSettings(parsed.sync),
             app: { ...DEFAULT_USER_SETTINGS.app, ...(parsed.app || {}) },
           };
         } catch {}
@@ -858,7 +1209,7 @@ export class AppDatabase {
       hotkeys: { ...DEFAULT_HOTKEYS, ...(stored.hotkeys || {}) },
       subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE, ...(stored.subtitleStyle || {}) },
       interests: { ...DEFAULT_USER_INTERESTS, ...(stored.interests || {}) },
-      sync: { ...createDefaultSyncConfig('windows'), ...(stored.sync || {}) },
+      sync: this.mergeSyncSettings(stored.sync),
       app: { ...DEFAULT_USER_SETTINGS.app, ...(stored.app || {}) },
     };
   }
@@ -875,7 +1226,7 @@ export class AppDatabase {
       interests: settings.interests
         ? { ...DEFAULT_USER_INTERESTS, ...(current.interests || {}), ...settings.interests }
         : { ...DEFAULT_USER_INTERESTS, ...(current.interests || {}) },
-      sync: { ...createDefaultSyncConfig('windows'), ...(current.sync || {}), ...(settings.sync || {}) },
+      sync: this.mergeSyncSettings(current.sync, settings.sync),
       app: { ...current.app, ...(settings.app || {}) },
     };
 
@@ -969,6 +1320,20 @@ export class AppDatabase {
     const syncCfg = settings.sync || createDefaultSyncConfig('windows');
     const watchHistory = this.getWatchHistory(500);
     const favorites = this.getFavorites();
+    const collections = this.getCollections();
+    const searchHistory = this.getSearchHistory(50);
+    const collectionItems: CollectionItem[] = this.db
+      ? (this.db.prepare('SELECT * FROM collection_items').all() as any[]).map((r) => ({
+          collectionId: r.collection_id,
+          mediaId: r.media_id,
+          title: r.title,
+          poster: r.poster,
+          type: r.type,
+          year: r.year,
+          rating: r.rating,
+          addedAt: r.added_at,
+        }))
+      : (this.storage?.collectionItems || []).slice();
     const playbackProgress: Record<string, SyncProgressEntry> = {};
 
     if (this.db) {
@@ -1012,6 +1377,13 @@ export class AppDatabase {
       favorites,
       deletedFavorites: tombstones.deletedFavorites,
       deletedHistory: tombstones.deletedHistory,
+      collections,
+      collectionItems,
+      deletedCollections: tombstones.deletedCollections,
+      deletedCollectionItems: tombstones.deletedCollectionItems,
+      searchHistory,
+      ...(settings.interests ? { interests: settings.interests } : {}),
+      linkedDevices: tombstones.linkedDevices,
     };
   }
 
@@ -1054,9 +1426,48 @@ export class AppDatabase {
           const alive = (payload.favorites || []).find((f) => f.mediaId === mediaId && (f.addedAt || 0) > delTs);
           if (!alive) this.removeFavorite(mediaId, false);
         }
+        // Apply collections & collection items
+        if (Array.isArray(payload.collections)) {
+          for (const c of payload.collections) {
+            this.db.prepare(`
+              INSERT INTO collections (id, name, description, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, updated_at = excluded.updated_at
+            `).run(c.id, c.name, c.description || null, c.createdAt || Date.now(), c.updatedAt || Date.now());
+          }
+          for (const [colId, delTs] of Object.entries(payload.deletedCollections || {})) {
+            const alive = payload.collections.find((c) => c.id === colId && Math.max(c.updatedAt || 0, c.createdAt || 0) > delTs);
+            if (!alive) this.deleteCollection(colId, false);
+          }
+        }
+        if (Array.isArray(payload.collectionItems)) {
+          for (const ci of payload.collectionItems) {
+            this.addToCollection(ci);
+          }
+          for (const [key, delTs] of Object.entries(payload.deletedCollectionItems || {})) {
+            const sep = key.indexOf(':');
+            if (sep > 0) {
+              const colId = key.slice(0, sep);
+              const mediaId = key.slice(sep + 1);
+              const alive = payload.collectionItems.find((ci) => ci.collectionId === colId && ci.mediaId === mediaId && (ci.addedAt || 0) > delTs);
+              if (!alive) this.removeFromCollection(colId, mediaId, false);
+            }
+          }
+        }
+        if (Array.isArray(payload.searchHistory)) {
+          for (const s of payload.searchHistory) {
+            if (s?.query) this.addSearchHistory(s.query, s.searchedAt || Date.now());
+          }
+        }
+        if (payload.interests) {
+          this.saveSettings({ interests: payload.interests });
+        }
         this.saveSyncTombstones({
           deletedFavorites: payload.deletedFavorites || {},
           deletedHistory: payload.deletedHistory || {},
+          deletedCollections: payload.deletedCollections || {},
+          deletedCollectionItems: payload.deletedCollectionItems || {},
+          linkedDevices: payload.linkedDevices || {},
         });
       } catch (err) {
         console.error('[AppDatabase] Failed to apply sync payload to SQLite:', err);
@@ -1075,8 +1486,26 @@ export class AppDatabase {
       };
     }
     this.storage.favorites = payload.favorites || [];
+    if (Array.isArray(payload.collections)) {
+      this.storage.collections = payload.collections;
+    }
+    if (Array.isArray(payload.collectionItems)) {
+      this.storage.collectionItems = payload.collectionItems;
+    }
+    if (Array.isArray(payload.searchHistory)) {
+      this.storage.searchHistory = payload.searchHistory;
+    }
+    if (payload.interests) {
+      this.storage.settings = {
+        ...this.getSettings(),
+        interests: payload.interests,
+      };
+    }
     this.storage.deletedFavorites = payload.deletedFavorites || {};
     this.storage.deletedHistory = payload.deletedHistory || {};
+    this.storage.deletedCollections = payload.deletedCollections || {};
+    this.storage.deletedCollectionItems = payload.deletedCollectionItems || {};
+    this.storage.linkedDevices = payload.linkedDevices || {};
     this.saveStorage();
   }
 }

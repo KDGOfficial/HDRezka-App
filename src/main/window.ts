@@ -177,6 +177,7 @@ export function createMainWindow(): BrowserWindow {
       sandbox: false,
       webSecurity: false,
       webviewTag: true,
+      backgroundThrottling: false,
     },
   });
 

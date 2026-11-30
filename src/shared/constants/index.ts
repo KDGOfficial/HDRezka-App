@@ -1,7 +1,7 @@
 import { UserSettings, HotkeysConfig, SubtitleStyle, UpdateTier } from '../types';
 
 export const APP_NAME = 'HDREZKA';
-export const APP_VERSION = '0.7.1';
+export const APP_VERSION = '0.8.0';
 export const GITHUB_REPO = 'KDGOfficial/HDRezka-App';
 export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-App/releases/latest';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/HDRezkaPC';
@@ -349,6 +349,21 @@ export const IPC_CHANNELS = {
   SYNC_GET_STATUS: 'sync:getStatus',
   SYNC_APPLY_CODE: 'sync:applyCode',
   SYNC_ON_UPDATED: 'sync:onUpdated',
+
+  // Local Profiles (isolated profiles with optional no-sync mode)
+  PROFILES_LIST: 'profiles:list',
+  PROFILES_CREATE: 'profiles:create',
+  PROFILES_SWITCH: 'profiles:switch',
+  PROFILES_UPDATE: 'profiles:update',
+  PROFILES_DELETE: 'profiles:delete',
+
+  // Personal Google Drive Cloud Sync & Backup
+  GDRIVE_AUTH_START: 'gdrive:authStart',
+  GDRIVE_SYNC_NOW: 'gdrive:syncNow',
+  GDRIVE_DISCONNECT: 'gdrive:disconnect',
+
+  // Wi-Fi Audio Transfer Bridge (PC <-> Android)
+  AUDIO_BRIDGE_GET_INFO: 'audioBridge:getInfo',
 };
 
 export const GENRES = [

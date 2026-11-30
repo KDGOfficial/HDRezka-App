@@ -1,11 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Layers, Plus, Trash2, Edit2, Folder, ArrowLeft, Download } from 'lucide-react';
 import { Collection, CollectionItem, MediaItem } from '../../shared/types';
 import { MediaCard } from '../components/MediaCard';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
 
 export const CollectionsPage: React.FC = () => {
   const { t } = useTranslation();
+  const activeProfileId = useSettingsStore((s) => s.activeProfileId);
+  const libraryRevision = useSettingsStore((s) => s.libraryRevision);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
   const [items, setItems] = useState<CollectionItem[]>([]);
@@ -13,15 +16,34 @@ export const CollectionsPage: React.FC = () => {
   const [newColName, setNewColName] = useState('');
   const [editingColId, setEditingColId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
+  const prevProfileRef = useRef(activeProfileId);
 
   useEffect(() => {
-    loadCollections();
-  }, []);
+    const profileChanged = prevProfileRef.current !== activeProfileId;
+    prevProfileRef.current = activeProfileId;
+    if (profileChanged) {
+      setActiveCollection(null);
+      setItems([]);
+      setEditingColId(null);
+      setIsCreating(false);
+    }
+    loadCollections(profileChanged ? null : activeCollection?.id || null);
+  }, [activeProfileId, libraryRevision]);
 
-  const loadCollections = async () => {
+  const loadCollections = async (keepActiveId?: string | null) => {
     if (window.api) {
       const list = await window.api.getCollections();
       setCollections(list);
+      if (keepActiveId) {
+        const stillExists = list.find((c: Collection) => c.id === keepActiveId) || null;
+        setActiveCollection(stillExists);
+        if (stillExists) {
+          const colItems = await window.api.getCollectionItems(stillExists.id);
+          setItems(colItems);
+        } else {
+          setItems([]);
+        }
+      }
     }
   };
 

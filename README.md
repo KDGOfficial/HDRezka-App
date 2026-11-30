@@ -6,7 +6,7 @@
   <p><strong>Современный, быстрый и удобный неофициальный клиент HDRezka для Windows и Android с автосинхронизацией просмотра</strong></p>
 
   <p>
-    <a href="https://github.com/KDGOfficial/HDRezka-App/releases/latest"><img src="https://img.shields.io/badge/version-0.7.1-crimson.svg?style=flat-square" alt="Version" /></a>
+    <a href="https://github.com/KDGOfficial/HDRezka-App/releases/latest"><img src="https://img.shields.io/badge/version-0.8.0-crimson.svg?style=flat-square" alt="Version" /></a>
     <a href="https://t.me/HDRezkaPC"><img src="https://img.shields.io/badge/Telegram-@HDRezkaPC-2CA5E0.svg?style=flat-square&logo=telegram" alt="Telegram" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-blue.svg?style=flat-square" alt="Platform" />
     <img src="https://img.shields.io/badge/Electron-34.x-47848F.svg?style=flat-square&logo=electron" alt="Electron" />
@@ -179,7 +179,7 @@ npm run pack
 npm run dist
 ```
 
-Собранные файлы (`HDREZKA-Setup-0.7.1.exe` и `HDREZKA-Portable-0.7.1.exe`) появятся в папке `release/`. Для Android-версии отдельный APK (`HDREZKA-Android-0.7.1.apk`) публикуется в отдельном релизе `android-v0.7.1`.
+Собранные файлы (`HDREZKA-Setup-0.8.0.exe` и `HDREZKA-Portable-0.8.0.exe`) появятся в папке `release/`. Для Android-версии отдельный APK (`HDREZKA-Android-0.8.0.apk`) публикуется в отдельном релизе `android-v0.8.0`.
 
 ---
 
@@ -187,7 +187,7 @@ npm run dist
 
 - Бесплатная подпись кода для open-source сборок может предоставляться через [SignPath.io](https://signpath.io) с сертификатом [SignPath Foundation](https://signpath.org), через Microsoft Trusted Signing или через сертификат разработчика в GitHub Actions.
 - Все официальные релизы собираются исключительно в CI/CD (`.github/workflows/release.yml`) из публичного исходного кода данного репозитория и сопровождаются встроенными SHA-256 контрольными суммами GitHub Releases.
-- <details><summary><strong>Windows блокирует запуск («Интеллектуальное управление приложениями» / Smart App Control)?</strong></summary>Если Windows 11 Smart App Control блокирует `.exe`, скачайте резервный архив <code>HDREZKA-NoSAC-0.7.1.zip</code> со страницы <a href="https://github.com/KDGOfficial/HDRezka-App/releases/latest">Releases</a>, распакуйте его и запустите <code>electron.exe</code> (внутри используется оригинальный немодифицированный бинарник Electron). При обычном SmartScreen достаточно нажать «Подробнее → Выполнить в любом случае».</details>
+- <details><summary><strong>Windows блокирует запуск («Интеллектуальное управление приложениями» / Smart App Control)?</strong></summary>Если Windows 11 Smart App Control блокирует `.exe`, скачайте резервный архив <code>HDREZKA-NoSAC-0.8.0.zip</code> со страницы <a href="https://github.com/KDGOfficial/HDRezka-App/releases/latest">Releases</a>, распакуйте его и запустите <code>electron.exe</code> (внутри используется оригинальный немодифицированный бинарник Electron). При обычном SmartScreen достаточно нажать «Подробнее → Выполнить в любом случае».</details>
 - Команда разработчиков: **KDGOfficial** (автор и мейнтейнер проекта). Приложение не передаёт и не собирает персональные данные пользователей (история просмотров и настройки хранятся строго локально).
 
 ---

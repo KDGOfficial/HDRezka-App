@@ -14,8 +14,11 @@ import {
   Globe,
   Wand2,
   Flame,
+  CloudOff,
+  ChevronRight,
 } from 'lucide-react';
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation, Locale } from '../i18n';
 import appLogo from '../assets/logo.png';
 import { APP_VERSION } from '../../shared/constants';
@@ -48,6 +51,7 @@ const NAV_ITEMS: NavItem[] = [
 
 export const Sidebar: React.FC = () => {
   const { currentPage, setPage, sidebarCollapsed: collapsed, setSidebarCollapsed } = useMediaStore();
+  const { activeProfile, setProfileModalOpen } = useSettingsStore();
   const { t, language, setLanguage } = useTranslation();
 
   useEffect(() => {
@@ -157,9 +161,46 @@ export const Sidebar: React.FC = () => {
         {renderNavSection('system', t.nav.system)}
       </nav>
 
-      {/* Footer: Language Switcher (Telegram moved discreetly to Settings → About) */}
-      {!collapsed && (
-        <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
+      {/* Footer: Active Profile Switcher + Language Switcher */}
+      <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
+        <button
+          type="button"
+          onClick={() => setProfileModalOpen(true)}
+          title={t.profiles.switchBtn}
+          aria-label={t.profiles.switchBtn}
+          className={`w-full flex items-center ${
+            collapsed ? 'justify-center p-1.5' : 'justify-between gap-2 px-2.5 py-2'
+          } rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] transition-colors cursor-pointer`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold text-white shrink-0"
+              style={{ background: activeProfile?.avatarColor || '#FF333D' }}
+            >
+              {activeProfile?.avatarEmoji || (activeProfile?.name || 'U').slice(0, 1).toUpperCase()}
+            </span>
+            {!collapsed && (
+              <div className="min-w-0 text-left">
+                <div className="text-[11px] font-bold text-white truncate">
+                  {activeProfile?.name || t.profiles.syncedBadge}
+                </div>
+                <div className="text-[9px] text-zinc-400 flex items-center gap-1 truncate">
+                  {activeProfile?.localOnly ? (
+                    <>
+                      <CloudOff className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                      <span className="text-amber-300/90">{t.profiles.localOnlyBadge}</span>
+                    </>
+                  ) : (
+                    <span>{t.profiles.syncedBadge}</span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          {!collapsed && <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />}
+        </button>
+
+        {!collapsed && (
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1.5">
               <Globe className="w-3.5 h-3.5 text-zinc-500" />
@@ -183,8 +224,8 @@ export const Sidebar: React.FC = () => {
               ))}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </aside>
   );
 };

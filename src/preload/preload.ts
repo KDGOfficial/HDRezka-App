@@ -197,6 +197,78 @@ export const api = {
       ipcRenderer.removeListener(IPC_CHANNELS.SYNC_ON_UPDATED, handler);
     };
   },
+
+  // Local Profiles (isolated profiles without sync)
+  getProfiles: (): Promise<{
+    profiles: import('../shared/types').UserProfile[];
+    activeProfileId: string;
+    activeProfile: import('../shared/types').UserProfile;
+  }> => ipcRenderer.invoke(IPC_CHANNELS.PROFILES_LIST),
+  createProfile: (input: {
+    name: string;
+    localOnly?: boolean;
+    avatarColor?: string;
+    avatarEmoji?: string;
+  }): Promise<{
+    profile: import('../shared/types').UserProfile;
+    profiles: import('../shared/types').UserProfile[];
+    activeProfileId: string;
+    activeProfile: import('../shared/types').UserProfile;
+  }> => ipcRenderer.invoke(IPC_CHANNELS.PROFILES_CREATE, input),
+  switchProfile: (profileId: string): Promise<{
+    profiles: import('../shared/types').UserProfile[];
+    activeProfileId: string;
+    activeProfile: import('../shared/types').UserProfile;
+    settings: UserSettings;
+  }> => ipcRenderer.invoke(IPC_CHANNELS.PROFILES_SWITCH, profileId),
+  updateProfile: (
+    profileId: string,
+    patch: Partial<Pick<import('../shared/types').UserProfile, 'name' | 'localOnly' | 'avatarColor' | 'avatarEmoji'>>
+  ): Promise<{
+    profile: import('../shared/types').UserProfile | null;
+    profiles: import('../shared/types').UserProfile[];
+    activeProfileId: string;
+    activeProfile: import('../shared/types').UserProfile;
+  }> => ipcRenderer.invoke(IPC_CHANNELS.PROFILES_UPDATE, profileId, patch),
+  deleteProfile: (profileId: string): Promise<{
+    ok: boolean;
+    profiles: import('../shared/types').UserProfile[];
+    activeProfileId: string;
+    activeProfile: import('../shared/types').UserProfile;
+    settings: UserSettings;
+  }> => ipcRenderer.invoke(IPC_CHANNELS.PROFILES_DELETE, profileId),
+
+  // Personal Google Drive Cloud Sync & Backup
+  startGoogleDriveAuth: (params?: {
+    clientId?: string;
+    clientSecret?: string;
+    accessToken?: string;
+    refreshToken?: string;
+  }): Promise<{
+    ok: boolean;
+    needsCredentials?: boolean;
+    email?: string;
+    status?: import('../shared/sync').SyncStatus;
+    settings?: UserSettings;
+    error?: string;
+  }> => ipcRenderer.invoke(IPC_CHANNELS.GDRIVE_AUTH_START, params),
+  syncGoogleDriveNow: (): Promise<import('../shared/sync').SyncStatus> =>
+    ipcRenderer.invoke(IPC_CHANNELS.GDRIVE_SYNC_NOW),
+  disconnectGoogleDrive: (): Promise<{
+    ok: boolean;
+    status?: import('../shared/sync').SyncStatus;
+    settings?: UserSettings;
+  }> => ipcRenderer.invoke(IPC_CHANNELS.GDRIVE_DISCONNECT),
+
+  // Wi-Fi Audio Transfer Bridge
+  getAudioBridgeInfo: (): Promise<{
+    role: 'pc' | 'android';
+    baseUrl: string;
+    pin: string;
+    deviceName: string;
+    lanServerRunning: boolean;
+    lanUrls: string[];
+  }> => ipcRenderer.invoke(IPC_CHANNELS.AUDIO_BRIDGE_GET_INFO),
 };
 
 contextBridge.exposeInMainWorld('api', api);

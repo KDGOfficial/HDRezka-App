@@ -7,8 +7,15 @@ import { spawn } from 'child_process';
 import { IPC_CHANNELS, APP_VERSION, GITHUB_REPO, GITHUB_RELEASES_LATEST_URL, compareVersions, getUpdateTier, DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, ANIME_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, isBadMirrorUrl, BROWSER_USER_AGENT } from '../../shared/constants';
 import { getMainWindow, restoreDefaultWindowBounds } from '../window';
 import { setBrowserAdBlockEnabled, getBrowserAdBlockStats } from '../main';
-import { startLanSyncServer, getDesktopSyncStatus, runDesktopCloudSync } from '../syncServer';
-import { createDefaultSyncConfig, parseSyncCode } from '../../shared/sync';
+import { startLanSyncServer, getDesktopSyncStatus, runDesktopCloudSync, runDesktopGoogleDriveSync } from '../syncServer';
+import { createDefaultGoogleDriveConfig, createDefaultSyncConfig, parseSyncCode, DEFAULT_SYNC_PORT } from '../../shared/sync';
+import {
+  buildGoogleOAuthUrl,
+  computePkceChallenge,
+  exchangeGoogleAuthCode,
+  fetchGoogleUserEmail,
+  generatePkceVerifier,
+} from '../../shared/googleDriveSync';
 import { ProviderManager } from '../../core/providers/manager';
 import { clearStaleAnubisCookies } from '../../core/providers/rezka/provider';
 import { translateTitlesBatch, fetchSubtitleTrack, collectVoiceoverSubtitles } from '../../core/providers/rezka/localization';
@@ -1570,5 +1577,277 @@ export function registerIpcHandlers(): void {
     };
     db.saveSettings({ sync: nextSync });
     return { ok: true, status: getDesktopSyncStatus(db) };
+  });
+
+  // --- Local Profiles (isolated profiles without sync) ---
+  ipcMain.handle(IPC_CHANNELS.PROFILES_LIST, () => {
+    return db.getProfiles();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.PROFILES_CREATE,
+    (_, input: { name: string; localOnly?: boolean; avatarColor?: string; avatarEmoji?: string }) => {
+      const created = db.createProfile(input || { name: 'Local' });
+      return { profile: created, ...db.getProfiles() };
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.PROFILES_SWITCH, (_, profileId: string) => {
+    const res = db.switchProfile(profileId);
+    const nextSettings = db.getSettings();
+    if (nextSettings.app?.activeMirror) {
+      providerManager.getProvider().setActiveMirror(nextSettings.app.activeMirror);
+    }
+    startLanSyncServer(db, notifyRendererSynced);
+    return { ...res, settings: nextSettings };
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.PROFILES_UPDATE,
+    (_, profileId: string, patch: { name?: string; localOnly?: boolean; avatarColor?: string; avatarEmoji?: string }) => {
+      const updated = db.updateProfile(profileId, patch || {});
+      return { profile: updated, ...db.getProfiles() };
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.PROFILES_DELETE, (_, profileId: string) => {
+    const ok = db.deleteProfile(profileId);
+    startLanSyncServer(db, notifyRendererSynced);
+    return { ok, ...db.getProfiles(), settings: db.getSettings() };
+  });
+
+  // --- Personal Google Drive Cloud Sync & Backup ---
+  ipcMain.handle(
+    IPC_CHANNELS.GDRIVE_AUTH_START,
+    async (
+      _,
+      params?: { clientId?: string; clientSecret?: string; accessToken?: string; refreshToken?: string }
+    ) => {
+      if (db.isActiveProfileLocalOnly()) {
+        return { ok: false, error: 'Active profile is local-only (sync disabled)' };
+      }
+
+      const startedProfileId = db.getActiveProfile().id;
+      const curSettings = db.getSettings();
+      const curSync = curSettings.sync || createDefaultSyncConfig('windows');
+      const curGd = curSync.googleDrive || createDefaultGoogleDriveConfig();
+
+      // Mode A: Direct OAuth Access Token (works immediately without custom Google Cloud OAuth Client)
+      const directToken = (params?.accessToken || '').trim();
+      if (directToken) {
+        try {
+          const email = await fetchGoogleUserEmail(directToken);
+          if (db.getActiveProfile().id !== startedProfileId || db.isActiveProfileLocalOnly()) {
+            return { ok: false, error: 'Profile changed during authorization' };
+          }
+          const nextGd = {
+            ...curGd,
+            enabled: true,
+            connected: true,
+            accessToken: directToken,
+            refreshToken: (params?.refreshToken || curGd.refreshToken || '').trim(),
+            clientId: (params?.clientId || curGd.clientId || '').trim(),
+            clientSecret: (params?.clientSecret || curGd.clientSecret || '').trim(),
+            accountEmail: email || curGd.accountEmail || '',
+            expiresAt: Date.now() + 55 * 60 * 1000,
+          };
+          db.saveSettings({ sync: { ...curSync, googleDrive: nextGd } });
+          const status = await runDesktopGoogleDriveSync(db, notifyRendererSynced);
+          if (status.googleDrive?.error) {
+            // Roll back invalid token so UI does not falsely show "Connected"
+            if (db.getActiveProfile().id === startedProfileId) {
+              db.saveSettings({ sync: { ...curSync, googleDrive: curGd } });
+            }
+            return {
+              ok: false,
+              error: status.googleDrive.error,
+              status: getDesktopSyncStatus(db),
+              settings: db.getSettings(),
+            };
+          }
+          return { ok: true, email: nextGd.accountEmail, status, settings: db.getSettings() };
+        } catch (err: any) {
+          if (db.getActiveProfile().id === startedProfileId) {
+            db.saveSettings({ sync: { ...curSync, googleDrive: curGd } });
+          }
+          return { ok: false, error: err?.message || 'Google Drive connection failed' };
+        }
+      }
+
+      // Mode B: Standard OAuth 2.0 PKCE Loopback Flow in system browser
+      const clientId = (
+        params?.clientId ||
+        curGd.clientId ||
+        process.env.GOOGLE_DRIVE_CLIENT_ID ||
+        ''
+      ).trim();
+      const clientSecret = (
+        params?.clientSecret ||
+        curGd.clientSecret ||
+        process.env.GOOGLE_DRIVE_CLIENT_SECRET ||
+        ''
+      ).trim();
+
+      if (!clientId) {
+        return {
+          ok: false,
+          needsCredentials: true,
+          error: 'Google OAuth Client ID or Access Token is required',
+        };
+      }
+
+      return await new Promise((resolve) => {
+        const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        const verifier = generatePkceVerifier();
+        let settled = false;
+        let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+
+        const finish = (result: any) => {
+          if (settled) return;
+          settled = true;
+          if (timeoutHandle) clearTimeout(timeoutHandle);
+          try {
+            cbServer.close();
+          } catch {}
+          resolve(result);
+        };
+
+        const cbServer = http.createServer(async (req, res) => {
+          try {
+            const u = new URL(req.url || '/', 'http://127.0.0.1');
+            if (u.pathname !== '/oauth/callback') {
+              res.writeHead(404);
+              res.end('Not found');
+              return;
+            }
+            const errParam = u.searchParams.get('error');
+            const code = u.searchParams.get('code');
+            const returnedState = u.searchParams.get('state');
+            if (errParam || !code || returnedState !== state) {
+              res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+              res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2>Google Drive Authorization Cancelled</h2><p>You can close this tab and return to HDREZKA.</p></body></html>');
+              finish({ ok: false, error: errParam || 'Authorization cancelled or state mismatch' });
+              return;
+            }
+
+            const addr = cbServer.address() as any;
+            const redirectUri = `http://127.0.0.1:${addr.port}/oauth/callback`;
+            const tokenRes = await exchangeGoogleAuthCode({
+              code,
+              clientId,
+              clientSecret: clientSecret || undefined,
+              redirectUri,
+              codeVerifier: verifier,
+            });
+            const email = await fetchGoogleUserEmail(tokenRes.accessToken);
+            if (db.getActiveProfile().id !== startedProfileId || db.isActiveProfileLocalOnly()) {
+              res.writeHead(409, { 'Content-Type': 'text/html; charset=utf-8' });
+              res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2>Profile Changed</h2><p>Please switch back to your main profile and reconnect Google Drive.</p></body></html>');
+              finish({ ok: false, error: 'Profile changed during authorization' });
+              return;
+            }
+            const liveSettings = db.getSettings();
+            const liveSync = liveSettings.sync || createDefaultSyncConfig('windows');
+            const prevGd = liveSync.googleDrive || createDefaultGoogleDriveConfig();
+            const nextGd = {
+              ...prevGd,
+              enabled: true,
+              connected: true,
+              clientId,
+              clientSecret,
+              accessToken: tokenRes.accessToken,
+              refreshToken: tokenRes.refreshToken || liveSync.googleDrive?.refreshToken || '',
+              expiresAt: tokenRes.expiresAt,
+              accountEmail: email || '',
+            };
+            db.saveSettings({ sync: { ...liveSync, googleDrive: nextGd } });
+            const status = await runDesktopGoogleDriveSync(db, notifyRendererSynced);
+            if (status.googleDrive?.error) {
+              if (db.getActiveProfile().id === startedProfileId) {
+                db.saveSettings({ sync: { ...liveSync, googleDrive: prevGd } });
+              }
+              res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
+              res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2>Google Drive Sync Failed</h2></body></html>');
+              finish({ ok: false, error: status.googleDrive.error, status: getDesktopSyncStatus(db) });
+              return;
+            }
+
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2 style="color:#34d399">HDREZKA + Google Drive Connected!</h2><p>You can close this tab and return to the app.</p></body></html>');
+            finish({ ok: true, email, status, settings: db.getSettings() });
+          } catch (err: any) {
+            res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end('<html><body style="background:#0B070A;color:#fff;font-family:sans-serif;text-align:center;padding:48px"><h2>Authorization Error</h2></body></html>');
+            finish({ ok: false, error: err?.message || 'Google OAuth failed' });
+          }
+        });
+
+        cbServer.listen(0, '127.0.0.1', async () => {
+          try {
+            const addr = cbServer.address() as any;
+            const redirectUri = `http://127.0.0.1:${addr.port}/oauth/callback`;
+            const challenge = await computePkceChallenge(verifier);
+            const authUrl = buildGoogleOAuthUrl({
+              clientId,
+              redirectUri,
+              codeChallenge: challenge,
+              state,
+            });
+            await shell.openExternal(authUrl);
+            timeoutHandle = setTimeout(() => {
+              finish({ ok: false, error: 'Google Drive authorization timed out' });
+            }, 180_000);
+          } catch (err: any) {
+            finish({ ok: false, error: err?.message || 'Failed to launch Google sign-in' });
+          }
+        });
+
+        cbServer.on('error', (err) => {
+          finish({ ok: false, error: err.message });
+        });
+      });
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.GDRIVE_SYNC_NOW, async () => {
+    return await runDesktopGoogleDriveSync(db, notifyRendererSynced);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.GDRIVE_DISCONNECT, () => {
+    const current = db.getSettings();
+    const curSync = current.sync || createDefaultSyncConfig('windows');
+    const curGd = curSync.googleDrive || createDefaultGoogleDriveConfig();
+    db.saveSettings({
+      sync: {
+        ...curSync,
+        googleDrive: {
+          ...curGd,
+          enabled: false,
+          connected: false,
+          accessToken: '',
+          refreshToken: '',
+          expiresAt: 0,
+          accountEmail: '',
+          fileId: '',
+        },
+      },
+    });
+    return { ok: true, status: getDesktopSyncStatus(db), settings: db.getSettings() };
+  });
+
+  // --- Wi-Fi Audio Transfer Bridge Info ---
+  ipcMain.handle(IPC_CHANNELS.AUDIO_BRIDGE_GET_INFO, () => {
+    const s = db.getSettings();
+    const cfg = s.sync || createDefaultSyncConfig('windows');
+    const port = cfg.lanServerPort || DEFAULT_SYNC_PORT;
+    const status = getDesktopSyncStatus(db);
+    return {
+      role: 'pc' as const,
+      baseUrl: `http://127.0.0.1:${port}`,
+      pin: cfg.lanPin || '',
+      deviceName: cfg.deviceName || 'Windows PC',
+      lanServerRunning: Boolean(status.lanServerRunning),
+      lanUrls: status.lanUrls || [],
+    };
   });
 }

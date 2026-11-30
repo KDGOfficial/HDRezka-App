@@ -29,10 +29,12 @@ import {
   Search,
   Check,
   ArrowUpDown,
+  Headphones,
 } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useMediaStore } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { useAudioBridgeStore } from '../stores/useAudioBridgeStore';
 import { buildEpisodeChunks, SeasonScrollTrack } from './SeriesNavigationPanel';
 import { HorizontalSlider } from './HorizontalSlider';
 import { useTranslation } from '../i18n';
@@ -164,6 +166,13 @@ export const VideoPlayer: React.FC = () => {
   const autoPlayNextEpisode = useSettingsStore((s) => s.settings.player.autoPlayNextEpisode);
   const isSearchingMirrors = useSettingsStore((s) => s.isFindingMirrors || s.isCheckingMirrors);
   const hotkeys = { ...DEFAULT_HOTKEYS, ...(customHotkeys || {}) };
+  const {
+    isSending: isAudioSending,
+    peerOnline: isAudioPeerOnline,
+    peerName: audioPeerName,
+    startTransferFromVideo,
+    stopTransfer: stopAudioTransfer,
+  } = useAudioBridgeStore();
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -800,6 +809,9 @@ export const VideoPlayer: React.FC = () => {
       announcedStreamRef.current = null;
       pendingSeasonToastRef.current = null;
     }
+    if ((!isOpen || currentEmbedUrl) && useAudioBridgeStore.getState().isSending) {
+      useAudioBridgeStore.getState().stopTransfer().catch(() => {});
+    }
     if (!isOpen || !currentStreamUrl) {
       if (videoRef.current) {
         videoRef.current.pause();
@@ -807,7 +819,20 @@ export const VideoPlayer: React.FC = () => {
         videoRef.current.load();
       }
     }
-  }, [isOpen, currentStreamUrl]);
+  }, [isOpen, currentStreamUrl, currentEmbedUrl]);
+
+  // Keep Wi-Fi Audio Transfer title synced when switching episodes or titles
+  useEffect(() => {
+    if (!isOpen || !isAudioSending) return;
+    const baseTitle = playerDisplayTitle || mediaDetails?.title || '';
+    const epSuffix =
+      mediaDetails?.type === 'series' && seasonId && episodeId
+        ? ` · S${seasonId}E${episodeId}`
+        : '';
+    if (baseTitle) {
+      useAudioBridgeStore.getState().updateActiveTitle(`${baseTitle}${epSuffix}`);
+    }
+  }, [isOpen, isAudioSending, playerDisplayTitle, mediaDetails?.title, mediaDetails?.type, seasonId, episodeId]);
 
   useEffect(() => {
     if (!isLoading) return;
@@ -2135,6 +2160,51 @@ export const VideoPlayer: React.FC = () => {
                   {effectivePercent}%
                 </span>
               </div>
+
+              {/* Wi-Fi Audio Transfer (PC <-> Android) */}
+              {!currentEmbedUrl && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (isAudioSending) {
+                      await stopAudioTransfer();
+                      showToast(t.audioBridge.stopTransfer, 2200);
+                      return;
+                    }
+                    const res = await startTransferFromVideo(videoRef.current, playerDisplayTitle || mediaDetails?.title);
+                    if (res.ok) {
+                      showToast(
+                        t.audioBridge.sendingToPeer.replace('{peer}', audioPeerName || (isElectronPlatform() ? 'Android' : 'PC')),
+                        3000
+                      );
+                    } else if (res.error === 'not_configured') {
+                      showToast(t.audioBridge.notConfigured, 4200);
+                    } else {
+                      showToast(t.audioBridge.peerOffline, 4200);
+                    }
+                  }}
+                  title={
+                    isAudioSending
+                      ? t.audioBridge.stopTransfer
+                      : isElectronPlatform()
+                        ? t.audioBridge.sendToAndroid
+                        : t.audioBridge.sendToPc
+                  }
+                  aria-label={t.audioBridge.playerBtnTitle}
+                  className={`player-ctrl-btn relative p-2 rounded-full transition-colors cursor-pointer ${
+                    isAudioSending
+                      ? 'btn-ember text-white shadow-md'
+                      : isAudioPeerOnline
+                        ? 'hover:bg-white/[0.12] text-emerald-400 hover:text-emerald-300'
+                        : 'hover:bg-white/[0.12] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Headphones className={`w-4 h-4 ${isAudioSending ? 'animate-pulse' : ''}`} />
+                  {isAudioPeerOnline && !isAudioSending && (
+                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
+                  )}
+                </button>
+              )}
 
               <span className="player-time text-xs font-mono font-semibold text-zinc-300 tabular-nums ml-1 whitespace-nowrap truncate">
                 {formatDuration(currentTime)}

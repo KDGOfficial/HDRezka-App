@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkles, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
@@ -9,10 +9,14 @@ import { CollectionModal } from './components/CollectionModal';
 import { UpdateModal } from './components/UpdateModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { InterestsModal } from './components/InterestsModal';
+import { ProfileModal } from './components/ProfileModal';
+import { GoogleDriveReminderModal } from './components/GoogleDriveReminderModal';
+import { AudioTransferBanner } from './components/AudioTransferBanner';
 import { StartupSplash } from './components/StartupSplash';
 import { useMediaStore, AppPage } from './stores/useMediaStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { useSettingsStore } from './stores/useSettingsStore';
+import { useAudioBridgeStore } from './stores/useAudioBridgeStore';
 import { useTranslation } from './i18n';
 import { APP_VERSION } from '../shared/constants';
 import { isMobileUI, isCapacitorNative } from '../shared/platform';
@@ -53,6 +57,12 @@ export const App: React.FC = () => {
     setUpdateModalOpen,
     isInterestsModalOpen,
     setInterestsModalOpen,
+    activeProfile,
+    isProfileModalOpen,
+    isGDriveReminderOpen,
+    setGDriveReminderOpen,
+    globalNotice,
+    dismissGlobalNotice,
     isFindingMirrors,
     isCheckingMirrors,
   } = useSettingsStore();
@@ -63,6 +73,7 @@ export const App: React.FC = () => {
   const [isMobile, setIsMobile] = React.useState(() => isMobileUI());
   const [isSyncingNow, setIsSyncingNow] = React.useState(false);
   const promptedInterestsRef = React.useRef(false);
+  const promptedGDriveRef = React.useRef(false);
   const mainScrollRef = React.useRef<HTMLElement>(null);
   const lastMouseNavRef = React.useRef(0);
 
@@ -102,21 +113,43 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Live Auto-Sync (PC <-> Android): refresh watch history & favorites when remote changes arrive + periodic sync
+  // Global Wi-Fi Audio Bridge service (works in foreground & background when app is open on both devices)
+  useEffect(() => {
+    const bridge = useAudioBridgeStore.getState();
+    bridge.startService();
+    const unlockOnce = () => {
+      useAudioBridgeStore.getState().unlockReceiverAudio().catch(() => {});
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      useAudioBridgeStore.getState().stopService();
+    };
+  }, []);
+
+  // Live Auto-Sync (PC <-> Android + Google Drive): skipped on local-only profiles
   useEffect(() => {
     const unsubSync = window.api?.onSyncUpdated?.(() => {
       loadWatchHistory();
       loadFavorites();
+      useSettingsStore.getState().bumpLibraryRevision();
     });
 
+    const isSyncActive = () => {
+      const st = useSettingsStore.getState();
+      if (st.activeProfile?.localOnly) return false;
+      return Boolean(st.settings.sync?.enabled || st.settings.sync?.googleDrive?.connected);
+    };
+
     const triggerSync = async () => {
-      if (!useSettingsStore.getState().settings.sync?.enabled) return;
+      if (!isSyncActive()) return;
       if (!window.api?.syncNow) return;
       setIsSyncingNow(true);
       try {
         await window.api.syncNow();
         await loadWatchHistory();
         await loadFavorites();
+        useSettingsStore.getState().bumpLibraryRevision();
       } catch {} finally {
         setIsSyncingNow(false);
       }
@@ -124,7 +157,7 @@ export const App: React.FC = () => {
 
     const syncIntervalSec = Math.max(15, settings.sync?.autoSyncIntervalSec || 30);
     let syncTimer: ReturnType<typeof setInterval> | null = null;
-    if (settings.sync?.enabled) {
+    if (!activeProfile?.localOnly && (settings.sync?.enabled || settings.sync?.googleDrive?.connected)) {
       triggerSync();
       syncTimer = setInterval(triggerSync, syncIntervalSec * 1000);
     }
@@ -140,7 +173,14 @@ export const App: React.FC = () => {
       if (syncTimer) clearInterval(syncTimer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [settings.sync?.enabled, settings.sync?.autoSyncIntervalSec, loadWatchHistory, loadFavorites]);
+  }, [
+    activeProfile?.localOnly,
+    settings.sync?.enabled,
+    settings.sync?.googleDrive?.connected,
+    settings.sync?.autoSyncIntervalSec,
+    loadWatchHistory,
+    loadFavorites,
+  ]);
 
   // Restore scroll position after page/history transitions (keeps scroll intact when returning from Details)
   useEffect(() => {
@@ -199,6 +239,46 @@ export const App: React.FC = () => {
     isUpdateModalOpen,
     isInterestsModalOpen,
     setInterestsModalOpen,
+  ]);
+
+  // Remind user to connect personal Google Drive backup/sync (skipped on local-only profiles or if dismissed)
+  useEffect(() => {
+    if (!splashDone || !settingsLoaded || !whatsNewChecked || promptedGDriveRef.current) return;
+    if (isWhatsNewOpen || isUpdateModalOpen || isInterestsModalOpen || isProfileModalOpen || isGDriveReminderOpen) return;
+    if (!settings.interests?.onboardingCompleted) return;
+    if (activeProfile?.localOnly) return;
+
+    const gd = settings.sync?.googleDrive;
+    if (gd?.connected || gd?.reminderDismissed) return;
+    const lastReminded = Number(gd?.lastReminderAt) || 0;
+    const oneDayMs = 24 * 60 * 60 * 1000;
+    if (lastReminded > 0 && Date.now() - lastReminded < oneDayMs) return;
+
+    const timer = setTimeout(() => {
+      if (promptedGDriveRef.current) return;
+      const live = useSettingsStore.getState();
+      if (live.activeProfile?.localOnly || live.settings.sync?.googleDrive?.connected || live.settings.sync?.googleDrive?.reminderDismissed) {
+        return;
+      }
+      promptedGDriveRef.current = true;
+      setGDriveReminderOpen(true);
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [
+    splashDone,
+    settingsLoaded,
+    whatsNewChecked,
+    settings.interests?.onboardingCompleted,
+    settings.sync?.googleDrive?.connected,
+    settings.sync?.googleDrive?.reminderDismissed,
+    settings.sync?.googleDrive?.lastReminderAt,
+    activeProfile?.localOnly,
+    isWhatsNewOpen,
+    isUpdateModalOpen,
+    isInterestsModalOpen,
+    isProfileModalOpen,
+    isGDriveReminderOpen,
+    setGDriveReminderOpen,
   ]);
 
   // Apply light / dark / system color-scheme cleanly and listen for OS changes
@@ -312,6 +392,7 @@ export const App: React.FC = () => {
       await window.api.syncNow();
       await loadWatchHistory();
       await loadFavorites();
+      useSettingsStore.getState().bumpLibraryRevision();
     } catch {} finally {
       setIsSyncingNow(false);
     }
@@ -324,7 +405,7 @@ export const App: React.FC = () => {
         <MobileTopBar
           onSyncNow={handleManualSync}
           isSyncing={isSyncingNow}
-          syncEnabled={Boolean(settings.sync?.enabled)}
+          syncEnabled={Boolean(settings.sync?.enabled || settings.sync?.googleDrive?.connected)}
         />
       ) : (
         <TitleBar />
@@ -422,6 +503,46 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {/* Global Warning / Info Toast (e.g. Google Drive backup-disabled warning) */}
+      {globalNotice && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className={`fixed top-14 right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-2xl cinema-glass px-4 py-3.5 shadow-elevated border flex items-start gap-3 animate-fadeIn select-none ${
+            globalNotice.type === 'warning'
+              ? 'border-amber-400/60 bg-amber-950/75'
+              : globalNotice.type === 'success'
+                ? 'border-emerald-400/50 bg-emerald-950/65'
+                : 'border-white/20'
+          }`}
+        >
+          <div className="shrink-0 mt-0.5">
+            {globalNotice.type === 'warning' ? (
+              <AlertTriangle className="w-5 h-5 text-amber-400" />
+            ) : globalNotice.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+            ) : (
+              <Info className="w-5 h-5 text-sky-400" />
+            )}
+          </div>
+          <div className="flex-1 min-w-0 text-left">
+            <div className="text-xs font-extrabold text-white leading-snug">{globalNotice.title}</div>
+            <p className="text-[11px] text-zinc-200/90 mt-1 leading-relaxed">{globalNotice.message}</p>
+          </div>
+          <button
+            type="button"
+            onClick={dismissGlobalNotice}
+            aria-label={t.profiles.closeBtn}
+            className="p-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-zinc-300 hover:text-white cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Wi-Fi Audio Transfer Floating Controls */}
+      <AudioTransferBanner />
+
       {/* Mobile Bottom Navigation Bar (Android / Mobile) */}
       {isMobile && <MobileBottomNav />}
 
@@ -432,6 +553,8 @@ export const App: React.FC = () => {
       <UpdateModal />
       <WhatsNewModal isOpen={isWhatsNewOpen && splashDone} onClose={() => setIsWhatsNewOpen(false)} />
       <InterestsModal />
+      <ProfileModal />
+      <GoogleDriveReminderModal />
     </div>
   );
 };

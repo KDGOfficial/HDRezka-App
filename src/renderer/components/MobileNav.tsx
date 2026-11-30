@@ -10,6 +10,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
 import appLogo from '../assets/logo.png';
 
@@ -25,6 +26,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
   syncEnabled = false,
 }) => {
   const { currentPage, goBack, setPage, navIndex } = useMediaStore();
+  const { activeProfile, setProfileModalOpen } = useSettingsStore();
   const { t } = useTranslation();
 
   const showBack =
@@ -73,7 +75,21 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
       </div>
 
       <div className="flex items-center gap-1.5">
-        {syncEnabled && onSyncNow && (
+        <button
+          type="button"
+          onClick={() => setProfileModalOpen(true)}
+          aria-label={t.profiles.switchBtn}
+          title={t.profiles.switchBtn}
+          className="h-10 px-2.5 rounded-xl flex items-center gap-1.5 bg-white/[0.06] active:scale-95 text-white transition-transform"
+        >
+          <span
+            className="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold text-white"
+            style={{ background: activeProfile?.avatarColor || '#FF333D' }}
+          >
+            {activeProfile?.avatarEmoji || (activeProfile?.name || 'U').slice(0, 1).toUpperCase()}
+          </span>
+        </button>
+        {syncEnabled && !activeProfile?.localOnly && onSyncNow && (
           <button
             onClick={onSyncNow}
             aria-label={t.sync.syncNow}

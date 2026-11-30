@@ -24,6 +24,8 @@ import {
   Keyboard,
   RotateCcw,
   Wand2,
+  UserPlus,
+  CloudOff,
 } from 'lucide-react';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { getTopGenres, normalizeInterestsProfile } from '../../shared/recommendations';
@@ -64,6 +66,9 @@ export const SettingsPage: React.FC = () => {
     updateProgress,
     setInterestsModalOpen,
     resetUserInterests,
+    activeProfile,
+    profiles,
+    setProfileModalOpen,
   } = useSettingsStore();
 
   const { t, language, setLanguage, translateGenre } = useTranslation();
@@ -305,7 +310,46 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       <div className="space-y-7">
-        {/* Section: PC <-> Android Watch Auto-Sync */}
+        {/* Section: Local Profiles without Sync */}
+        <section className="cinema-panel rounded-2xl p-5 sm:p-6 border border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div
+              className="w-11 h-11 rounded-2xl flex items-center justify-center text-lg font-bold text-white shrink-0 shadow-md"
+              style={{ background: activeProfile?.avatarColor || '#FF333D' }}
+            >
+              {activeProfile?.avatarEmoji || (activeProfile?.name || 'U').slice(0, 1).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base sm:text-lg font-display font-bold text-white truncate">
+                  {activeProfile?.name || t.profiles.syncedBadge}
+                </h2>
+                {activeProfile?.localOnly ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300">
+                    <CloudOff className="w-3 h-3" />
+                    <span>{t.profiles.localOnlyBadge}</span>
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-[10px] font-bold text-zinc-300">
+                    {t.profiles.syncedBadge}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-white/60 mt-0.5">{t.profiles.subtitle}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setProfileModalOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl btn-ember text-xs font-extrabold text-white shrink-0 cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>{profiles.length > 1 ? t.profiles.switchBtn : t.profiles.createBtn}</span>
+          </button>
+        </section>
+
+        {/* Section: PC <-> Android Watch Auto-Sync, Google Drive & Wi-Fi Audio Transfer */}
         <SyncSettingsCard />
 
         {/* Section: Theme (Light / Dark / System) */}

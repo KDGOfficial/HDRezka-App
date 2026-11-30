@@ -20,8 +20,10 @@ import {
   Collection,
   CollectionItem,
   FavoriteItem,
+  LinkedDeviceInfo,
   SearchHistoryEntry,
   UpdateInfo,
+  UserProfile,
   UserSettings,
   WatchHistoryEntry,
 } from '../shared/types';
@@ -29,13 +31,25 @@ import {
   SyncPayload,
   SyncProgressEntry,
   SyncStatus,
+  createDefaultGoogleDriveConfig,
   createDefaultSyncConfig,
   parseSyncCode,
   syncWithRemote,
 } from '../shared/sync';
+import {
+  fetchGoogleUserEmail,
+  syncWithGoogleDrive,
+} from '../shared/googleDriveSync';
 
 const STORAGE_KEY = 'hdrezka_mobile_db_v1';
+const PROFILES_KEY = 'hdrezka_mobile_profiles_v1';
+const DEFAULT_PROFILE_ID = 'default';
 const LAST_VERSION_KEY = 'hdrezka_mobile_last_version';
+
+interface MobileProfileRegistry {
+  activeProfileId: string;
+  profiles: UserProfile[];
+}
 
 interface MobileStorage {
   watchHistory: WatchHistoryEntry[];
@@ -47,6 +61,58 @@ interface MobileStorage {
   settings: UserSettings;
   deletedFavorites: Record<string, number>;
   deletedHistory: Record<string, number>;
+  deletedCollections: Record<string, number>;
+  deletedCollectionItems: Record<string, number>;
+  linkedDevices: Record<string, LinkedDeviceInfo>;
+}
+
+function createDefaultProfile(): UserProfile {
+  const now = Date.now();
+  return {
+    id: DEFAULT_PROFILE_ID,
+    name: 'Основной',
+    localOnly: false,
+    avatarColor: '#FF333D',
+    avatarEmoji: '🎬',
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function getStorageKeyForProfile(profileId: string): string {
+  if (!profileId || profileId === DEFAULT_PROFILE_ID) return STORAGE_KEY;
+  return `${STORAGE_KEY}_${profileId.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+}
+
+function loadProfileRegistry(): MobileProfileRegistry {
+  try {
+    const raw = localStorage.getItem(PROFILES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
+        const hasDefault = parsed.profiles.some((p: any) => p?.id === DEFAULT_PROFILE_ID);
+        const profiles: UserProfile[] = hasDefault
+          ? parsed.profiles
+          : [createDefaultProfile(), ...parsed.profiles];
+        const activeProfileId = profiles.some((p) => p.id === parsed.activeProfileId)
+          ? parsed.activeProfileId
+          : DEFAULT_PROFILE_ID;
+        return { activeProfileId, profiles };
+      }
+    }
+  } catch {}
+  const initial: MobileProfileRegistry = {
+    activeProfileId: DEFAULT_PROFILE_ID,
+    profiles: [createDefaultProfile()],
+  };
+  saveProfileRegistry(initial);
+  return initial;
+}
+
+function saveProfileRegistry(registry: MobileProfileRegistry): void {
+  try {
+    localStorage.setItem(PROFILES_KEY, JSON.stringify(registry));
+  } catch {}
 }
 
 function createDefaultStorage(): MobileStorage {
@@ -66,12 +132,15 @@ function createDefaultStorage(): MobileStorage {
     },
     deletedFavorites: {},
     deletedHistory: {},
+    deletedCollections: {},
+    deletedCollectionItems: {},
+    linkedDevices: {},
   };
 }
 
-function loadStorage(): MobileStorage {
+function loadStorage(profileId = DEFAULT_PROFILE_ID): MobileStorage {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getStorageKeyForProfile(profileId));
     if (!raw) return createDefaultStorage();
     const parsed = JSON.parse(raw);
     const base = createDefaultStorage();
@@ -86,20 +155,30 @@ function loadStorage(): MobileStorage {
         hotkeys: { ...DEFAULT_HOTKEYS, ...(parsed.settings?.hotkeys || {}) },
         subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE, ...(parsed.settings?.subtitleStyle || {}) },
         interests: { ...DEFAULT_USER_INTERESTS, ...(parsed.settings?.interests || {}) },
-        sync: { ...createDefaultSyncConfig('android'), ...(parsed.settings?.sync || {}) },
+        sync: {
+          ...createDefaultSyncConfig('android'),
+          ...(parsed.settings?.sync || {}),
+          googleDrive: {
+            ...createDefaultGoogleDriveConfig(),
+            ...(parsed.settings?.sync?.googleDrive || {}),
+          },
+        },
         app: { ...base.settings.app, ...(parsed.settings?.app || {}) },
       },
       deletedFavorites: parsed.deletedFavorites || {},
       deletedHistory: parsed.deletedHistory || {},
+      deletedCollections: parsed.deletedCollections || {},
+      deletedCollectionItems: parsed.deletedCollectionItems || {},
+      linkedDevices: parsed.linkedDevices || {},
     };
   } catch {
     return createDefaultStorage();
   }
 }
 
-function saveStorage(data: MobileStorage): void {
+function saveStorage(data: MobileStorage, profileId = DEFAULT_PROFILE_ID): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    localStorage.setItem(getStorageKeyForProfile(profileId), JSON.stringify(data));
   } catch (err) {
     console.warn('[MobileDB] Failed to persist storage:', err);
   }
@@ -123,17 +202,27 @@ export function selectAndroidApkAsset(assets: any[]): any | null {
 }
 
 export function createMobileApi() {
-  let store = loadStorage();
+  let registry = loadProfileRegistry();
+  let store = loadStorage(registry.activeProfileId);
+  const persistStore = () => saveStorage(store, registry.activeProfileId);
+  const getActiveProfile = (): UserProfile =>
+    registry.profiles.find((p) => p.id === registry.activeProfileId) ||
+    registry.profiles[0] ||
+    createDefaultProfile();
+  const isLocalOnlyProfile = () => Boolean(getActiveProfile()?.localOnly);
+
   const providerManager = ProviderManager.getInstance();
 
-  // Sanitize mirror list
-  const cleanMirrors = (store.settings.app.mirrors || DEFAULT_MIRRORS).filter((m) => !isBadMirrorUrl(m));
-  if (cleanMirrors.length === 0) cleanMirrors.push(...OPEN_MIRROR_SEEDS);
-  const activeMirror = isBadMirrorUrl(store.settings.app.activeMirror)
-    ? cleanMirrors[0]
-    : store.settings.app.activeMirror;
-  providerManager.getProvider().setMirrors(cleanMirrors);
-  providerManager.getProvider().setActiveMirror(activeMirror);
+  const applyStoreMirrors = () => {
+    const cleanMirrors = (store.settings.app.mirrors || DEFAULT_MIRRORS).filter((m) => !isBadMirrorUrl(m));
+    if (cleanMirrors.length === 0) cleanMirrors.push(...OPEN_MIRROR_SEEDS);
+    const activeMirror = isBadMirrorUrl(store.settings.app.activeMirror)
+      ? cleanMirrors[0]
+      : store.settings.app.activeMirror;
+    providerManager.getProvider().setMirrors(cleanMirrors);
+    providerManager.getProvider().setActiveMirror(activeMirror);
+  };
+  applyStoreMirrors();
 
   const syncListeners = new Set<(info: { peerName?: string; at: number }) => void>();
   const updateProgressListeners = new Set<(progress: any) => void>();
@@ -144,6 +233,25 @@ export function createMobileApi() {
   };
   let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let isSyncInFlight = false;
+
+  const buildStatus = (): SyncStatus => {
+    const cfg = store.settings.sync || createDefaultSyncConfig('android');
+    const gd = cfg.googleDrive || createDefaultGoogleDriveConfig();
+    return {
+      ...syncStatus,
+      lastSyncedAt: syncStatus.lastSyncedAt || cfg.lastSyncedAt || gd.lastSyncedAt,
+      localOnlyBlocked: isLocalOnlyProfile(),
+      linkedDevices: Object.values(store.linkedDevices || {}).sort(
+        (a, b) => (b.lastSyncedAt || 0) - (a.lastSyncedAt || 0)
+      ),
+      googleDrive: {
+        connected: Boolean(gd.connected && gd.accessToken),
+        accountEmail: gd.accountEmail,
+        lastSyncedAt: gd.lastSyncedAt,
+        error: syncStatus.googleDrive?.error,
+      },
+    };
+  };
 
   const exportSyncPayload = (): SyncPayload => {
     const cfg = store.settings.sync || createDefaultSyncConfig('android');
@@ -158,6 +266,13 @@ export function createMobileApi() {
       favorites: store.favorites,
       deletedFavorites: store.deletedFavorites,
       deletedHistory: store.deletedHistory,
+      collections: store.collections,
+      collectionItems: store.collectionItems,
+      deletedCollections: store.deletedCollections,
+      deletedCollectionItems: store.deletedCollectionItems,
+      searchHistory: store.searchHistory,
+      ...(store.settings.interests ? { interests: store.settings.interests } : {}),
+      linkedDevices: store.linkedDevices,
     };
   };
 
@@ -165,36 +280,69 @@ export function createMobileApi() {
     store.watchHistory = payload.watchHistory || [];
     store.playbackProgress = payload.playbackProgress || {};
     store.favorites = payload.favorites || [];
+    if (Array.isArray(payload.collections)) store.collections = payload.collections;
+    if (Array.isArray(payload.collectionItems)) store.collectionItems = payload.collectionItems;
+    if (Array.isArray(payload.searchHistory)) store.searchHistory = payload.searchHistory;
+    if (payload.interests) store.settings.interests = payload.interests;
     store.deletedFavorites = payload.deletedFavorites || {};
     store.deletedHistory = payload.deletedHistory || {};
-    saveStorage(store);
+    store.deletedCollections = payload.deletedCollections || {};
+    store.deletedCollectionItems = payload.deletedCollectionItems || {};
+    store.linkedDevices = payload.linkedDevices || {};
+    persistStore();
   };
 
-  const runSync = async (): Promise<SyncStatus> => {
+  const runGoogleDriveSync = async (): Promise<SyncStatus> => {
+    if (isLocalOnlyProfile()) return buildStatus();
+    const startedProfileId = registry.activeProfileId;
     const cfg = store.settings.sync || createDefaultSyncConfig('android');
-    if (!cfg.enabled) {
-      return { ...syncStatus, state: 'idle' };
-    }
-    if (isSyncInFlight) return syncStatus;
-    isSyncInFlight = true;
-    syncStatus = { ...syncStatus, state: 'syncing', error: undefined };
+    const gd = cfg.googleDrive || createDefaultGoogleDriveConfig();
+    if (!gd.connected || (!gd.accessToken && !gd.refreshToken)) return buildStatus();
+
+    syncStatus = {
+      ...syncStatus,
+      state: 'syncing',
+      error: undefined,
+      googleDrive: { ...syncStatus.googleDrive, connected: true, error: undefined },
+    };
     try {
       const localPayload = exportSyncPayload();
-      const res = await syncWithRemote(cfg, localPayload);
-      if (res.localChanged) {
+      const res = await syncWithGoogleDrive(gd, localPayload);
+      if (registry.activeProfileId !== startedProfileId || isLocalOnlyProfile()) {
+        return buildStatus();
+      }
+      if (res.localChanged || res.linkedDevices.length > 0) {
         applySyncPayload(res.merged);
       }
       const now = Date.now();
+      const nextGd = {
+        ...gd,
+        connected: true,
+        enabled: true,
+        fileId: res.fileId,
+        lastSyncedAt: now,
+        ...(res.updatedToken
+          ? { accessToken: res.updatedToken.accessToken, expiresAt: res.updatedToken.expiresAt }
+          : {}),
+      };
       store.settings.sync = {
         ...cfg,
         lastSyncedAt: now,
-        ...(res.createdGistId ? { gistId: res.createdGistId } : {}),
+        googleDrive: nextGd,
       };
-      saveStorage(store);
+      persistStore();
       syncStatus = {
+        ...syncStatus,
         state: 'synced',
         lastSyncedAt: now,
         peerName: res.peerName,
+        error: undefined,
+        googleDrive: {
+          connected: true,
+          accountEmail: nextGd.accountEmail,
+          lastSyncedAt: now,
+          error: undefined,
+        },
       };
       if (res.localChanged) {
         for (const cb of syncListeners) {
@@ -204,19 +352,91 @@ export function createMobileApi() {
         }
       }
     } catch (err: any) {
+      const msg = err?.message || 'Google Drive sync failed';
       syncStatus = {
         ...syncStatus,
         state: 'error',
-        error: err?.message || 'Sync failed',
+        error: msg,
+        googleDrive: {
+          connected: Boolean(gd.connected),
+          accountEmail: gd.accountEmail,
+          lastSyncedAt: gd.lastSyncedAt,
+          error: msg,
+        },
       };
+    }
+    return buildStatus();
+  };
+
+  const runSync = async (): Promise<SyncStatus> => {
+    if (isLocalOnlyProfile()) {
+      return buildStatus();
+    }
+    const startedProfileId = registry.activeProfileId;
+    const cfg = store.settings.sync || createDefaultSyncConfig('android');
+    const gd = cfg.googleDrive || createDefaultGoogleDriveConfig();
+    const shouldRunGDrive = Boolean(gd.connected && (gd.enabled || cfg.mode === 'gdrive'));
+    const shouldRunPrimary = Boolean(cfg.enabled && cfg.mode !== 'gdrive');
+    if (!shouldRunPrimary && !shouldRunGDrive) {
+      return { ...buildStatus(), state: 'idle' };
+    }
+    if (isSyncInFlight) return buildStatus();
+    isSyncInFlight = true;
+    try {
+      if (shouldRunPrimary) {
+        syncStatus = { ...syncStatus, state: 'syncing', error: undefined };
+        try {
+          const localPayload = exportSyncPayload();
+          const res = await syncWithRemote(cfg, localPayload);
+          if (registry.activeProfileId !== startedProfileId || isLocalOnlyProfile()) {
+            return buildStatus();
+          }
+          if (res.localChanged) {
+            applySyncPayload(res.merged);
+          }
+          const now = Date.now();
+          store.settings.sync = {
+            ...cfg,
+            lastSyncedAt: now,
+            ...(res.createdGistId ? { gistId: res.createdGistId } : {}),
+          };
+          persistStore();
+          syncStatus = {
+            ...syncStatus,
+            state: 'synced',
+            lastSyncedAt: now,
+            peerName: res.peerName,
+            error: undefined,
+          };
+          if (res.localChanged) {
+            for (const cb of syncListeners) {
+              try {
+                cb({ peerName: res.peerName, at: now });
+              } catch {}
+            }
+          }
+        } catch (err: any) {
+          syncStatus = {
+            ...syncStatus,
+            state: 'error',
+            error: err?.message || 'Sync failed',
+          };
+        }
+      }
+
+      if (shouldRunGDrive && registry.activeProfileId === startedProfileId && !isLocalOnlyProfile()) {
+        await runGoogleDriveSync();
+      }
     } finally {
       isSyncInFlight = false;
     }
-    return syncStatus;
+    return buildStatus();
   };
 
   const scheduleAutoSync = () => {
-    if (!store.settings.sync?.enabled) return;
+    if (isLocalOnlyProfile()) return;
+    const cfg = store.settings.sync;
+    if (!cfg?.enabled && !cfg?.googleDrive?.connected) return;
     if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
     syncDebounceTimer = setTimeout(() => {
       syncDebounceTimer = null;
@@ -282,7 +502,7 @@ export function createMobileApi() {
     setActiveMirror: async (mirror: string) => {
       providerManager.getProvider().setActiveMirror(mirror);
       store.settings.app.activeMirror = mirror;
-      saveStorage(store);
+      persistStore();
       return true;
     },
     verifyMirror: async (targetUrl?: string) => {
@@ -293,7 +513,7 @@ export function createMobileApi() {
       const res = await providerManager.getProvider().findOnlineMirrors();
       if (res.all.length > 0) {
         store.settings.app.mirrors = res.all;
-        saveStorage(store);
+        persistStore();
       }
       return res;
     },
@@ -314,13 +534,13 @@ export function createMobileApi() {
         store.watchHistory.unshift(entry);
       }
       store.watchHistory = store.watchHistory.slice(0, 500);
-      saveStorage(store);
+      persistStore();
       scheduleAutoSync();
     },
     deleteWatchHistory: async (id: string) => {
       store.watchHistory = store.watchHistory.filter((h) => h.id !== id);
       store.deletedHistory[id] = Date.now();
-      saveStorage(store);
+      persistStore();
       scheduleAutoSync();
     },
     clearWatchHistory: async () => {
@@ -329,7 +549,7 @@ export function createMobileApi() {
         store.deletedHistory[h.id] = now;
       }
       store.watchHistory = [];
-      saveStorage(store);
+      persistStore();
       scheduleAutoSync();
     },
 
@@ -342,7 +562,7 @@ export function createMobileApi() {
     saveProgress: async (mediaId: string, season = 0, episode = 0, currentTime = 0, duration = 0) => {
       const key = `${mediaId}:${season}:${episode}`;
       store.playbackProgress[key] = { currentTime, duration, updatedAt: Date.now() };
-      saveStorage(store);
+      persistStore();
       scheduleAutoSync();
     },
 
@@ -352,19 +572,23 @@ export function createMobileApi() {
       const idx = store.favorites.findIndex((f) => f.mediaId === item.mediaId);
       if (idx >= 0) store.favorites[idx] = item;
       else store.favorites.unshift(item);
-      saveStorage(store);
+      persistStore();
       scheduleAutoSync();
     },
     removeFavorite: async (mediaId: string) => {
       store.favorites = store.favorites.filter((f) => f.mediaId !== mediaId);
       store.deletedFavorites[mediaId] = Date.now();
-      saveStorage(store);
+      persistStore();
       scheduleAutoSync();
     },
     isFavorite: async (mediaId: string) => store.favorites.some((f) => f.mediaId === mediaId),
 
     // Collections
-    getCollections: async () => [...store.collections],
+    getCollections: async () =>
+      store.collections.map((c) => ({
+        ...c,
+        itemsCount: store.collectionItems.filter((ci) => ci.collectionId === c.id).length,
+      })),
     createCollection: async (name: string, description?: string) => {
       const now = Date.now();
       const col: Collection = {
@@ -373,9 +597,11 @@ export function createMobileApi() {
         description,
         createdAt: now,
         updatedAt: now,
+        itemsCount: 0,
       };
       store.collections.push(col);
-      saveStorage(store);
+      persistStore();
+      scheduleAutoSync();
       return col;
     },
     renameCollection: async (id: string, name: string) => {
@@ -383,13 +609,16 @@ export function createMobileApi() {
       if (col) {
         col.name = name;
         col.updatedAt = Date.now();
-        saveStorage(store);
+        persistStore();
+        scheduleAutoSync();
       }
     },
     deleteCollection: async (id: string) => {
+      store.deletedCollections[id] = Date.now();
       store.collections = store.collections.filter((c) => c.id !== id);
       store.collectionItems = store.collectionItems.filter((ci) => ci.collectionId !== id);
-      saveStorage(store);
+      persistStore();
+      scheduleAutoSync();
     },
     getCollectionItems: async (collectionId: string) =>
       store.collectionItems.filter((ci) => ci.collectionId === collectionId),
@@ -398,15 +627,18 @@ export function createMobileApi() {
         (ci) => ci.collectionId === item.collectionId && ci.mediaId === item.mediaId
       );
       if (!exists) {
-        store.collectionItems.unshift(item);
-        saveStorage(store);
+        store.collectionItems.unshift({ ...item, addedAt: item.addedAt || Date.now() });
+        persistStore();
+        scheduleAutoSync();
       }
     },
     removeFromCollection: async (collectionId: string, mediaId: string) => {
+      store.deletedCollectionItems[`${collectionId}:${mediaId}`] = Date.now();
       store.collectionItems = store.collectionItems.filter(
         (ci) => !(ci.collectionId === collectionId && ci.mediaId === mediaId)
       );
-      saveStorage(store);
+      persistStore();
+      scheduleAutoSync();
     },
     exportData: async () =>
       JSON.stringify(
@@ -430,7 +662,7 @@ export function createMobileApi() {
         if (Array.isArray(parsed.watchHistory)) store.watchHistory = parsed.watchHistory;
         if (Array.isArray(parsed.collections)) store.collections = parsed.collections;
         if (Array.isArray(parsed.collectionItems)) store.collectionItems = parsed.collectionItems;
-        saveStorage(store);
+        persistStore();
         return true;
       } catch {
         return false;
@@ -446,15 +678,15 @@ export function createMobileApi() {
         { query: q, searchedAt: Date.now() },
         ...store.searchHistory.filter((s) => s.query !== q),
       ].slice(0, 50);
-      saveStorage(store);
+      persistStore();
     },
     deleteSearchHistory: async (query: string) => {
       store.searchHistory = store.searchHistory.filter((s) => s.query !== query);
-      saveStorage(store);
+      persistStore();
     },
     clearSearchHistory: async () => {
       store.searchHistory = [];
-      saveStorage(store);
+      persistStore();
     },
 
     // Settings
@@ -470,13 +702,22 @@ export function createMobileApi() {
         interests: partial.interests
           ? { ...DEFAULT_USER_INTERESTS, ...(store.settings.interests || {}), ...partial.interests }
           : { ...DEFAULT_USER_INTERESTS, ...(store.settings.interests || {}) },
-        sync: { ...createDefaultSyncConfig('android'), ...(store.settings.sync || {}), ...(partial.sync || {}) },
+        sync: {
+          ...createDefaultSyncConfig('android'),
+          ...(store.settings.sync || {}),
+          ...(partial.sync || {}),
+          googleDrive: {
+            ...createDefaultGoogleDriveConfig(),
+            ...(store.settings.sync?.googleDrive || {}),
+            ...(partial.sync?.googleDrive || {}),
+          },
+        },
         app: { ...store.settings.app, ...(partial.app || {}) },
       };
       if (partial.app?.activeMirror) {
         providerManager.getProvider().setActiveMirror(partial.app.activeMirror);
       }
-      saveStorage(store);
+      persistStore();
       return store.settings;
     },
 
@@ -554,25 +795,257 @@ export function createMobileApi() {
 
     // Auto-Sync (Android <-> PC)
     syncNow: () => runSync(),
-    getSyncStatus: async () => syncStatus,
+    getSyncStatus: async () => buildStatus(),
     applySyncCode: async (code: string) => {
       const parsed = parseSyncCode(code);
       if (!parsed) return { ok: false, error: 'Invalid sync code format' };
+      const localOnly = isLocalOnlyProfile();
       store.settings.sync = {
         ...createDefaultSyncConfig('android'),
         ...(store.settings.sync || {}),
-        enabled: true,
+        enabled: !localOnly,
         mode: 'lan',
         lanHostUrl: parsed.hostUrl,
         lanPin: parsed.pin,
       };
-      saveStorage(store);
+      persistStore();
+      if (localOnly) {
+        // LAN host/PIN saved for Wi-Fi Audio Transfer, while data sync remains strictly off
+        return { ok: true, status: buildStatus() };
+      }
       const status = await runSync();
       return { ok: status.state !== 'error', status, error: status.error };
     },
     onSyncUpdated: (callback: (info: { peerName?: string; at: number }) => void) => {
       syncListeners.add(callback);
       return () => syncListeners.delete(callback);
+    },
+
+    // Local Profiles (isolated profiles without sync)
+    getProfiles: async () => ({
+      profiles: registry.profiles.slice(),
+      activeProfileId: registry.activeProfileId,
+      activeProfile: getActiveProfile(),
+    }),
+    createProfile: async (input: {
+      name: string;
+      localOnly?: boolean;
+      avatarColor?: string;
+      avatarEmoji?: string;
+    }) => {
+      const now = Date.now();
+      const localOnly = input?.localOnly !== false;
+      const profile: UserProfile = {
+        id: `prof_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        name: (input?.name || '').trim().slice(0, 40) || 'Локальный профиль',
+        localOnly,
+        avatarColor: input?.avatarColor || '#FF7A00',
+        avatarEmoji: input?.avatarEmoji || (localOnly ? '🔒' : '🎬'),
+        createdAt: now,
+        updatedAt: now,
+      };
+      const seeded = createDefaultStorage();
+      seeded.settings.theme = store.settings.theme;
+      seeded.settings.language = store.settings.language;
+      seeded.settings.app = { ...store.settings.app };
+      if (seeded.settings.sync) {
+        seeded.settings.sync.enabled = false;
+        if (seeded.settings.sync.googleDrive) {
+          seeded.settings.sync.googleDrive.enabled = false;
+          seeded.settings.sync.googleDrive.connected = false;
+          seeded.settings.sync.googleDrive.reminderDismissed = localOnly;
+        }
+      }
+      saveStorage(seeded, profile.id);
+      registry.profiles.push(profile);
+      saveProfileRegistry(registry);
+      return {
+        profile,
+        profiles: registry.profiles.slice(),
+        activeProfileId: registry.activeProfileId,
+        activeProfile: getActiveProfile(),
+      };
+    },
+    switchProfile: async (profileId: string) => {
+      const target = registry.profiles.find((p) => p.id === profileId);
+      if (!target) throw new Error(`Profile not found: ${profileId}`);
+      if (syncDebounceTimer) {
+        clearTimeout(syncDebounceTimer);
+        syncDebounceTimer = null;
+      }
+      persistStore();
+      registry.activeProfileId = profileId;
+      saveProfileRegistry(registry);
+      store = loadStorage(profileId);
+      applyStoreMirrors();
+      syncStatus = { state: 'idle', lastSyncedAt: store.settings.sync?.lastSyncedAt };
+      return {
+        profiles: registry.profiles.slice(),
+        activeProfileId: registry.activeProfileId,
+        activeProfile: getActiveProfile(),
+        settings: store.settings,
+      };
+    },
+    updateProfile: async (
+      profileId: string,
+      patch: Partial<Pick<UserProfile, 'name' | 'localOnly' | 'avatarColor' | 'avatarEmoji'>>
+    ) => {
+      const target = registry.profiles.find((p) => p.id === profileId);
+      if (!target) {
+        return {
+          profile: null,
+          profiles: registry.profiles.slice(),
+          activeProfileId: registry.activeProfileId,
+          activeProfile: getActiveProfile(),
+        };
+      }
+      if (typeof patch.name === 'string' && patch.name.trim()) target.name = patch.name.trim().slice(0, 40);
+      if (typeof patch.localOnly === 'boolean' && profileId !== DEFAULT_PROFILE_ID) target.localOnly = patch.localOnly;
+      if (typeof patch.avatarColor === 'string' && patch.avatarColor.trim()) target.avatarColor = patch.avatarColor.trim();
+      if (typeof patch.avatarEmoji === 'string') target.avatarEmoji = patch.avatarEmoji;
+      target.updatedAt = Date.now();
+      saveProfileRegistry(registry);
+      return {
+        profile: { ...target },
+        profiles: registry.profiles.slice(),
+        activeProfileId: registry.activeProfileId,
+        activeProfile: getActiveProfile(),
+      };
+    },
+    deleteProfile: async (profileId: string) => {
+      if (!profileId || profileId === DEFAULT_PROFILE_ID) {
+        return {
+          ok: false,
+          profiles: registry.profiles.slice(),
+          activeProfileId: registry.activeProfileId,
+          activeProfile: getActiveProfile(),
+          settings: store.settings,
+        };
+      }
+      const idx = registry.profiles.findIndex((p) => p.id === profileId);
+      if (idx < 0) {
+        return {
+          ok: false,
+          profiles: registry.profiles.slice(),
+          activeProfileId: registry.activeProfileId,
+          activeProfile: getActiveProfile(),
+          settings: store.settings,
+        };
+      }
+      if (registry.activeProfileId === profileId) {
+        if (syncDebounceTimer) {
+          clearTimeout(syncDebounceTimer);
+          syncDebounceTimer = null;
+        }
+        registry.activeProfileId = DEFAULT_PROFILE_ID;
+        store = loadStorage(DEFAULT_PROFILE_ID);
+        applyStoreMirrors();
+      }
+      registry.profiles.splice(idx, 1);
+      saveProfileRegistry(registry);
+      try {
+        localStorage.removeItem(getStorageKeyForProfile(profileId));
+      } catch {}
+      return {
+        ok: true,
+        profiles: registry.profiles.slice(),
+        activeProfileId: registry.activeProfileId,
+        activeProfile: getActiveProfile(),
+        settings: store.settings,
+      };
+    },
+
+    // Personal Google Drive Cloud Sync & Backup
+    startGoogleDriveAuth: async (params?: {
+      clientId?: string;
+      clientSecret?: string;
+      accessToken?: string;
+      refreshToken?: string;
+    }) => {
+      if (isLocalOnlyProfile()) {
+        return { ok: false, error: 'Active profile is local-only (sync disabled)' };
+      }
+      const directToken = (params?.accessToken || '').trim();
+      if (!directToken) {
+        return {
+          ok: false,
+          needsCredentials: true,
+          error: 'Google Drive Access Token is required on Android',
+        };
+      }
+      const startedProfileId = registry.activeProfileId;
+      const curSync = store.settings.sync || createDefaultSyncConfig('android');
+      const curGd = curSync.googleDrive || createDefaultGoogleDriveConfig();
+      try {
+        const email = await fetchGoogleUserEmail(directToken);
+        if (registry.activeProfileId !== startedProfileId || isLocalOnlyProfile()) {
+          return { ok: false, error: 'Profile changed during authorization' };
+        }
+        store.settings.sync = {
+          ...curSync,
+          googleDrive: {
+            ...curGd,
+            enabled: true,
+            connected: true,
+            accessToken: directToken,
+            refreshToken: (params?.refreshToken || curGd.refreshToken || '').trim(),
+            clientId: (params?.clientId || curGd.clientId || '').trim(),
+            clientSecret: (params?.clientSecret || curGd.clientSecret || '').trim(),
+            accountEmail: email || curGd.accountEmail || '',
+            expiresAt: Date.now() + 55 * 60 * 1000,
+          },
+        };
+        persistStore();
+        const status = await runGoogleDriveSync();
+        if (status.googleDrive?.error) {
+          if (registry.activeProfileId === startedProfileId) {
+            store.settings.sync = { ...curSync, googleDrive: curGd };
+            persistStore();
+          }
+          return { ok: false, error: status.googleDrive.error, status: buildStatus(), settings: store.settings };
+        }
+        return { ok: true, email: store.settings.sync.googleDrive?.accountEmail, status, settings: store.settings };
+      } catch (err: any) {
+        if (registry.activeProfileId === startedProfileId) {
+          store.settings.sync = { ...curSync, googleDrive: curGd };
+          persistStore();
+        }
+        return { ok: false, error: err?.message || 'Google Drive connection failed' };
+      }
+    },
+    syncGoogleDriveNow: () => runGoogleDriveSync(),
+    disconnectGoogleDrive: async () => {
+      const curSync = store.settings.sync || createDefaultSyncConfig('android');
+      const curGd = curSync.googleDrive || createDefaultGoogleDriveConfig();
+      store.settings.sync = {
+        ...curSync,
+        googleDrive: {
+          ...curGd,
+          enabled: false,
+          connected: false,
+          accessToken: '',
+          refreshToken: '',
+          expiresAt: 0,
+          accountEmail: '',
+          fileId: '',
+        },
+      };
+      persistStore();
+      return { ok: true, status: buildStatus(), settings: store.settings };
+    },
+
+    // Wi-Fi Audio Transfer Bridge Info
+    getAudioBridgeInfo: async () => {
+      const cfg = store.settings.sync || createDefaultSyncConfig('android');
+      const host = (cfg.lanHostUrl || '').trim().replace(/\/+$/, '');
+      return {
+        role: 'android' as const,
+        baseUrl: host,
+        pin: cfg.lanPin || '',
+        deviceName: cfg.deviceName || 'Android',
+        lanServerRunning: Boolean(host && cfg.lanPin),
+        lanUrls: [],
+      };
     },
   };
 
