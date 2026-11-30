@@ -1570,7 +1570,7 @@ export function registerIpcHandlers(): void {
     const nextSync = {
       ...createDefaultSyncConfig('windows'),
       ...(current.sync || {}),
-      enabled: true,
+      enabled: !db.isActiveProfileLocalOnly(),
       mode: 'lan' as const,
       lanHostUrl: parsed.hostUrl,
       lanPin: parsed.pin,

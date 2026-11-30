@@ -205,6 +205,12 @@ export function createMobileApi() {
   let registry = loadProfileRegistry();
   let store = loadStorage(registry.activeProfileId);
   const persistStore = () => saveStorage(store, registry.activeProfileId);
+  // Ensure generated sync deviceId/PIN are persisted on first launch
+  try {
+    if (!localStorage.getItem(getStorageKeyForProfile(registry.activeProfileId))) {
+      persistStore();
+    }
+  } catch {}
   const getActiveProfile = (): UserProfile =>
     registry.profiles.find((p) => p.id === registry.activeProfileId) ||
     registry.profiles[0] ||
@@ -233,6 +239,7 @@ export function createMobileApi() {
   };
   let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let isSyncInFlight = false;
+  let gdriveSyncPromise: Promise<SyncStatus> | null = null;
 
   const buildStatus = (): SyncStatus => {
     const cfg = store.settings.sync || createDefaultSyncConfig('android');
@@ -245,7 +252,7 @@ export function createMobileApi() {
         (a, b) => (b.lastSyncedAt || 0) - (a.lastSyncedAt || 0)
       ),
       googleDrive: {
-        connected: Boolean(gd.connected && gd.accessToken),
+        connected: Boolean(gd.connected && (gd.accessToken || gd.refreshToken)),
         accountEmail: gd.accountEmail,
         lastSyncedAt: gd.lastSyncedAt,
         error: syncStatus.googleDrive?.error,
@@ -293,79 +300,94 @@ export function createMobileApi() {
   };
 
   const runGoogleDriveSync = async (): Promise<SyncStatus> => {
-    if (isLocalOnlyProfile()) return buildStatus();
-    const startedProfileId = registry.activeProfileId;
-    const cfg = store.settings.sync || createDefaultSyncConfig('android');
-    const gd = cfg.googleDrive || createDefaultGoogleDriveConfig();
-    if (!gd.connected || (!gd.accessToken && !gd.refreshToken)) return buildStatus();
+    if (gdriveSyncPromise) return gdriveSyncPromise;
+    const run = (async (): Promise<SyncStatus> => {
+      if (isLocalOnlyProfile()) return buildStatus();
+      const startedProfileId = registry.activeProfileId;
+      const cfg = store.settings.sync || createDefaultSyncConfig('android');
+      const gd = cfg.googleDrive || createDefaultGoogleDriveConfig();
+      if (!gd.connected || (!gd.accessToken && !gd.refreshToken)) return buildStatus();
 
-    syncStatus = {
-      ...syncStatus,
-      state: 'syncing',
-      error: undefined,
-      googleDrive: { ...syncStatus.googleDrive, connected: true, error: undefined },
-    };
-    try {
-      const localPayload = exportSyncPayload();
-      const res = await syncWithGoogleDrive(gd, localPayload);
-      if (registry.activeProfileId !== startedProfileId || isLocalOnlyProfile()) {
-        return buildStatus();
-      }
-      if (res.localChanged || res.linkedDevices.length > 0) {
-        applySyncPayload(res.merged);
-      }
-      const now = Date.now();
-      const nextGd = {
-        ...gd,
-        connected: true,
-        enabled: true,
-        fileId: res.fileId,
-        lastSyncedAt: now,
-        ...(res.updatedToken
-          ? { accessToken: res.updatedToken.accessToken, expiresAt: res.updatedToken.expiresAt }
-          : {}),
-      };
-      store.settings.sync = {
-        ...cfg,
-        lastSyncedAt: now,
-        googleDrive: nextGd,
-      };
-      persistStore();
       syncStatus = {
         ...syncStatus,
-        state: 'synced',
-        lastSyncedAt: now,
-        peerName: res.peerName,
+        state: 'syncing',
         error: undefined,
-        googleDrive: {
-          connected: true,
-          accountEmail: nextGd.accountEmail,
-          lastSyncedAt: now,
-          error: undefined,
-        },
+        googleDrive: { ...syncStatus.googleDrive, connected: true, error: undefined },
       };
-      if (res.localChanged) {
-        for (const cb of syncListeners) {
-          try {
-            cb({ peerName: res.peerName, at: now });
-          } catch {}
+      try {
+        const localPayload = exportSyncPayload();
+        const res = await syncWithGoogleDrive(gd, localPayload);
+        if (registry.activeProfileId !== startedProfileId || isLocalOnlyProfile()) {
+          return buildStatus();
         }
-      }
-    } catch (err: any) {
-      const msg = err?.message || 'Google Drive sync failed';
-      syncStatus = {
-        ...syncStatus,
-        state: 'error',
-        error: msg,
-        googleDrive: {
-          connected: Boolean(gd.connected),
-          accountEmail: gd.accountEmail,
-          lastSyncedAt: gd.lastSyncedAt,
+        const liveSync = store.settings.sync || createDefaultSyncConfig('android');
+        const liveGd = liveSync.googleDrive || createDefaultGoogleDriveConfig();
+        if (!liveGd.connected) {
+          return buildStatus();
+        }
+        if (res.localChanged || res.linkedDevices.length > 0) {
+          applySyncPayload(res.merged);
+        }
+        const now = Date.now();
+        const nextGd = {
+          ...liveGd,
+          connected: true,
+          enabled: true,
+          fileId: res.fileId,
+          lastSyncedAt: now,
+          ...(res.updatedToken
+            ? { accessToken: res.updatedToken.accessToken, expiresAt: res.updatedToken.expiresAt }
+            : {}),
+        };
+        store.settings.sync = {
+          ...liveSync,
+          lastSyncedAt: now,
+          googleDrive: nextGd,
+        };
+        persistStore();
+        syncStatus = {
+          ...syncStatus,
+          state: 'synced',
+          lastSyncedAt: now,
+          peerName: res.peerName,
+          error: undefined,
+          googleDrive: {
+            connected: true,
+            accountEmail: nextGd.accountEmail,
+            lastSyncedAt: now,
+            error: undefined,
+          },
+        };
+        if (res.localChanged) {
+          for (const cb of syncListeners) {
+            try {
+              cb({ peerName: res.peerName, at: now });
+            } catch {}
+          }
+        }
+      } catch (err: any) {
+        const msg = err?.message || 'Google Drive sync failed';
+        const liveGd = store.settings.sync?.googleDrive || gd;
+        syncStatus = {
+          ...syncStatus,
+          state: 'error',
           error: msg,
-        },
-      };
+          googleDrive: {
+            connected: Boolean(liveGd.connected),
+            accountEmail: liveGd.accountEmail,
+            lastSyncedAt: liveGd.lastSyncedAt,
+            error: msg,
+          },
+        };
+      }
+      return buildStatus();
+    })();
+    gdriveSyncPromise = run;
+    try {
+      return await run;
+    } finally {
+      if (gdriveSyncPromise === run) gdriveSyncPromise = null;
     }
-    return buildStatus();
   };
 
   const runSync = async (): Promise<SyncStatus> => {
@@ -391,12 +413,16 @@ export function createMobileApi() {
           if (registry.activeProfileId !== startedProfileId || isLocalOnlyProfile()) {
             return buildStatus();
           }
+          const liveSync = store.settings.sync || createDefaultSyncConfig('android');
+          if (!liveSync.enabled) {
+            return buildStatus();
+          }
           if (res.localChanged) {
             applySyncPayload(res.merged);
           }
           const now = Date.now();
           store.settings.sync = {
-            ...cfg,
+            ...liveSync,
             lastSyncedAt: now,
             ...(res.createdGistId ? { gistId: res.createdGistId } : {}),
           };

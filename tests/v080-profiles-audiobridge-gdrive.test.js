@@ -26,7 +26,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.8.0',
+          getVersion: () => '0.8.1',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -906,5 +906,250 @@ test('v0.8.0 Android AudioKeepAlive foreground service lifecycle wired to useAud
   } finally {
     global.window = prevWindow;
     global.fetch = prevFetch;
+  }
+});
+
+test('v0.8.1 regression: AppDatabase persists stable sync PIN/deviceId on first read, deduplicates concurrent Drive syncs, and does not resurrect disconnected Drive', async () => {
+  const { AppDatabase } = loadTs('src/main/database/index.ts');
+  const { runDesktopGoogleDriveSync, getDesktopSyncStatus } = loadTs('src/main/syncServer.ts');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hdrezka-v081-'));
+  let db = null;
+  const prevFetch = global.fetch;
+  try {
+    db = AppDatabase.createIsolatedForTesting(tmpDir);
+
+    // 1. Fresh DB: repeated getSettings() MUST return the exact same lanPin and deviceId
+    const s1 = db.getSettings();
+    const s2 = db.getSettings();
+    assert.ok(s1.sync.lanPin && s1.sync.lanPin.length >= 6);
+    assert.ok(s1.sync.deviceId);
+    assert.equal(s1.sync.lanPin, s2.sync.lanPin);
+    assert.equal(s1.sync.deviceId, s2.sync.deviceId);
+
+    // 2. Concurrent Google Drive syncs MUST serialize so only 1 hdrezka-sync.json file is created
+    db.saveSettings({
+      sync: {
+        googleDrive: {
+          enabled: true,
+          connected: true,
+          accessToken: 'ya29_concurrent_test',
+          refreshToken: '1//rt_test',
+          fileId: '',
+        },
+      },
+    });
+    // Also verify status reports connected=true when refreshToken exists even if accessToken is empty
+    const stWithRefresh = getDesktopSyncStatus(db);
+    assert.equal(stWithRefresh.googleDrive.connected, true);
+
+    let multipartCreates = 0;
+    let disconnectDuringFetch = false;
+    global.fetch = async (url) => {
+      const u = String(url);
+      await new Promise((r) => setTimeout(r, 35));
+      if (disconnectDuringFetch) {
+        disconnectDuringFetch = false;
+        const cur = db.getSettings();
+        db.saveSettings({
+          sync: {
+            ...cur.sync,
+            googleDrive: {
+              ...cur.sync.googleDrive,
+              enabled: false,
+              connected: false,
+              accessToken: '',
+              refreshToken: '',
+              fileId: '',
+            },
+          },
+        });
+      }
+      if (u.includes('uploadType=multipart')) {
+        multipartCreates += 1;
+        return { ok: true, status: 200, json: async () => ({ id: `gd_file_${multipartCreates}` }) };
+      }
+      if (u.includes('/drive/v3/files?')) {
+        return { ok: true, status: 200, json: async () => ({ files: [] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ id: 'gd_file_1' }) };
+    };
+
+    await Promise.all([runDesktopGoogleDriveSync(db), runDesktopGoogleDriveSync(db)]);
+    assert.equal(multipartCreates, 1);
+
+    // 3. Disconnecting Google Drive while sync is in flight MUST NOT resurrect connected=true or old token
+    db.saveSettings({
+      sync: {
+        googleDrive: {
+          enabled: true,
+          connected: true,
+          accessToken: 'ya29_should_stay_disconnected',
+          fileId: '',
+        },
+      },
+    });
+    disconnectDuringFetch = true;
+    await runDesktopGoogleDriveSync(db);
+    const afterDisconnect = db.getSettings().sync.googleDrive;
+    assert.equal(afterDisconnect.connected, false);
+    assert.equal(afterDisconnect.accessToken, '');
+  } finally {
+    global.fetch = prevFetch;
+    try {
+      db?.close();
+    } catch {}
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('v0.8.1 regression: Android AudioKeepAlive updates in-place without background startService and backs off after denial until foreground', async () => {
+  const pluginSrc = fs.readFileSync(
+    path.join(rootDir, 'android/app/src/main/java/com/hdrezka/app/AudioKeepAlivePlugin.java'),
+    'utf8'
+  );
+  assert.match(pluginSrc, /updateNotificationInPlace/);
+  assert.doesNotMatch(pluginSrc, /ctx\.startService\(/);
+
+  const serviceSrc = fs.readFileSync(
+    path.join(rootDir, 'android/app/src/main/java/com/hdrezka/app/AudioKeepAliveService.java'),
+    'utf8'
+  );
+  assert.match(serviceSrc, /updateNotificationInPlace/);
+  assert.match(serviceSrc, /catch\s*\(Exception\s+e\)\s*\{\s*stopAndCleanup\(\);/);
+
+  const prevWindow = global.window;
+  const prevFetch = global.fetch;
+  const prevDocument = global.document;
+
+  let startCalls = 0;
+  let visListener = null;
+  let visState = 'hidden';
+
+  global.document = {
+    get visibilityState() {
+      return visState;
+    },
+    addEventListener: (ev, cb) => {
+      if (ev === 'visibilitychange') visListener = cb;
+    },
+    removeEventListener: (ev, cb) => {
+      if (ev === 'visibilitychange' && visListener === cb) visListener = null;
+    },
+  };
+
+  global.window = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      Plugins: {
+        AudioKeepAlive: {
+          start: async () => {
+            startCalls += 1;
+            if (visState === 'hidden') {
+              return { ok: false, error: 'ForegroundServiceStartNotAllowedException' };
+            }
+            return { ok: true };
+          },
+          update: async () => ({ ok: true }),
+          stop: async () => ({ ok: true }),
+        },
+      },
+    },
+    AudioContext: class {
+      constructor() {
+        this.state = 'running';
+        this.currentTime = 0;
+        this.destination = {};
+      }
+      createGain() {
+        return { gain: { value: 1 }, connect: () => {} };
+      }
+      createBuffer(ch, len, sr) {
+        return { duration: len / sr, getChannelData: () => new Float32Array(len) };
+      }
+      createBufferSource() {
+        return { buffer: null, connect: () => {}, start: () => {} };
+      }
+      resume() {
+        return Promise.resolve();
+      }
+    },
+    api: {
+      getAudioBridgeInfo: async () => ({
+        role: 'android',
+        baseUrl: 'http://192.168.1.5:38472',
+        pin: '111111',
+        deviceName: 'Android',
+        lanServerRunning: true,
+      }),
+    },
+  };
+
+  let seq = 0;
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/audio/presence')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pcOnline: true,
+          androidOnline: true,
+          activeDirection: 'pc-to-android',
+          title: 'Dune',
+          streamSeq: seq,
+        }),
+      };
+    }
+    if (u.includes('/api/audio/pull')) {
+      await new Promise((r) => setTimeout(r, 25));
+      seq += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          activeDirection: 'pc-to-android',
+          peerOnline: true,
+          peerName: 'PC',
+          title: 'Dune',
+          streamSeq: seq,
+          chunks: [
+            {
+              seq,
+              direction: 'pc-to-android',
+              sampleRate: 24000,
+              channels: 1,
+              pcmB64: 'AAAA//8=',
+              ts: Date.now(),
+            },
+          ],
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+
+  try {
+    const { useAudioBridgeStore } = loadTs('src/renderer/stores/useAudioBridgeStore.ts');
+    await useAudioBridgeStore.getState().refreshConfig();
+    useAudioBridgeStore.getState().startService();
+
+    // Multiple audio chunks arrive while hidden -> start() must NOT be spammed (only 1 attempt during cooldown)
+    await new Promise((r) => setTimeout(r, 220));
+    assert.equal(startCalls, 1);
+
+    // User brings app back to foreground -> visibilitychange immediately retries and succeeds!
+    visState = 'visible';
+    assert.ok(typeof visListener === 'function');
+    visListener();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(startCalls, 2);
+
+    useAudioBridgeStore.getState().stopService();
+  } finally {
+    global.window = prevWindow;
+    global.fetch = prevFetch;
+    global.document = prevDocument;
   }
 });

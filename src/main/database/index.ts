@@ -1179,7 +1179,8 @@ export class AppDatabase {
       if (row && row.value) {
         try {
           const parsed = JSON.parse(row.value);
-          return {
+          const needsSyncPersist = !parsed?.sync?.deviceId || !parsed?.sync?.lanPin;
+          const resolved: UserSettings = {
             ...DEFAULT_USER_SETTINGS,
             ...parsed,
             homeSections: { ...DEFAULT_USER_SETTINGS.homeSections, ...(parsed.homeSections || {}) },
@@ -1190,18 +1191,37 @@ export class AppDatabase {
             sync: this.mergeSyncSettings(parsed.sync),
             app: { ...DEFAULT_USER_SETTINGS.app, ...(parsed.app || {}) },
           };
+          if (needsSyncPersist) {
+            try {
+              this.db.prepare(`
+                INSERT INTO user_settings (key, value)
+                VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+              `).run('app_settings', JSON.stringify(resolved));
+            } catch {}
+          }
+          return resolved;
         } catch {}
       }
-      return {
+      const initial: UserSettings = {
         ...DEFAULT_USER_SETTINGS,
         hotkeys: { ...DEFAULT_HOTKEYS },
         subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE },
         interests: { ...DEFAULT_USER_INTERESTS },
         sync: createDefaultSyncConfig('windows'),
       };
+      try {
+        this.db.prepare(`
+          INSERT INTO user_settings (key, value)
+          VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        `).run('app_settings', JSON.stringify(initial));
+      } catch {}
+      return initial;
     }
     const stored = this.storage?.settings || ({} as Partial<UserSettings>);
-    return {
+    const needsSyncPersist = !stored?.sync?.deviceId || !stored?.sync?.lanPin;
+    const resolved: UserSettings = {
       ...DEFAULT_USER_SETTINGS,
       ...stored,
       homeSections: { ...DEFAULT_USER_SETTINGS.homeSections, ...(stored.homeSections || {}) },
@@ -1212,6 +1232,12 @@ export class AppDatabase {
       sync: this.mergeSyncSettings(stored.sync),
       app: { ...DEFAULT_USER_SETTINGS.app, ...(stored.app || {}) },
     };
+    if (needsSyncPersist) {
+      if (!this.storage) this.storage = this.createDefaultStorage();
+      this.storage.settings = resolved;
+      this.saveStorage();
+    }
+    return resolved;
   }
 
   public saveSettings(settings: Partial<UserSettings>): UserSettings {

@@ -273,6 +273,8 @@ export function getAudioBridgeHub(): AudioBridgeHub {
 
 let lanServer: http.Server | null = null;
 let currentPort = DEFAULT_SYNC_PORT;
+let gdriveSyncInFlight: Promise<SyncStatus> | null = null;
+let cloudSyncInFlight: Promise<SyncStatus> | null = null;
 let lastSyncStatus: SyncStatus = {
   state: 'idle',
   lanServerRunning: false,
@@ -323,7 +325,7 @@ export function getDesktopSyncStatus(db: AppDatabase): SyncStatus {
     localOnlyBlocked: localOnly,
     linkedDevices: db.getLinkedDevices(),
     googleDrive: {
-      connected: Boolean(gd.connected && gd.accessToken),
+      connected: Boolean(gd.connected && (gd.accessToken || gd.refreshToken)),
       accountEmail: gd.accountEmail,
       lastSyncedAt: gd.lastSyncedAt,
       error: lastSyncStatus.googleDrive?.error,
@@ -335,6 +337,7 @@ export function stopLanSyncServer(): void {
   audioBridgeHub.reset();
   if (lanServer) {
     try {
+      (lanServer as any).closeAllConnections?.();
       lanServer.close();
     } catch {}
     lanServer = null;
@@ -633,152 +636,182 @@ export async function runDesktopGoogleDriveSync(
   db: AppDatabase,
   onRemoteSynced?: (peerName: string) => void
 ): Promise<SyncStatus> {
-  if (db.isActiveProfileLocalOnly()) {
-    return getDesktopSyncStatus(db);
-  }
-  const startedProfileId = db.getActiveProfile().id;
-  const settings = db.getSettings();
-  const cfg = settings.sync || createDefaultSyncConfig('windows');
-  const gd = cfg.googleDrive || createDefaultGoogleDriveConfig();
-  if (!gd.connected || (!gd.accessToken && !gd.refreshToken)) {
-    return getDesktopSyncStatus(db);
-  }
-
-  lastSyncStatus = {
-    ...lastSyncStatus,
-    state: 'syncing',
-    error: undefined,
-    googleDrive: { ...lastSyncStatus.googleDrive, connected: true, error: undefined },
-  };
-
-  try {
-    const localPayload = db.exportSyncPayload();
-    const res = await syncWithGoogleDrive(gd, localPayload);
-    // Abort write if user switched profiles (e.g. to a local-only profile) while network I/O was in flight
-    if (db.getActiveProfile().id !== startedProfileId || db.isActiveProfileLocalOnly()) {
+  if (gdriveSyncInFlight) return gdriveSyncInFlight;
+  const run = (async (): Promise<SyncStatus> => {
+    if (db.isActiveProfileLocalOnly()) {
       return getDesktopSyncStatus(db);
     }
-    if (res.localChanged || res.linkedDevices.length > 0) {
-      db.applySyncPayload(res.merged);
+    const startedProfileId = db.getActiveProfile().id;
+    const settings = db.getSettings();
+    const cfg = settings.sync || createDefaultSyncConfig('windows');
+    const gd = cfg.googleDrive || createDefaultGoogleDriveConfig();
+    if (!gd.connected || (!gd.accessToken && !gd.refreshToken)) {
+      return getDesktopSyncStatus(db);
     }
-    const now = Date.now();
-    const nextGd = {
-      ...gd,
-      connected: true,
-      enabled: true,
-      fileId: res.fileId,
-      lastSyncedAt: now,
-      ...(res.updatedToken
-        ? {
-            accessToken: res.updatedToken.accessToken,
-            expiresAt: res.updatedToken.expiresAt,
-          }
-        : {}),
-    };
-    db.saveSettings({
-      sync: {
-        ...cfg,
-        lastSyncedAt: now,
-        googleDrive: nextGd,
-      },
-    });
+
     lastSyncStatus = {
       ...lastSyncStatus,
-      state: 'synced',
-      lastSyncedAt: now,
-      peerName: res.peerName,
+      state: 'syncing',
       error: undefined,
-      googleDrive: {
-        connected: true,
-        accountEmail: nextGd.accountEmail,
-        lastSyncedAt: now,
-        error: undefined,
-      },
+      googleDrive: { ...lastSyncStatus.googleDrive, connected: true, error: undefined },
     };
-    if (res.localChanged && onRemoteSynced) {
-      onRemoteSynced(res.peerName);
-    }
-  } catch (err: any) {
-    const msg = err?.message || 'Google Drive sync failed';
-    lastSyncStatus = {
-      ...lastSyncStatus,
-      state: 'error',
-      error: msg,
-      googleDrive: {
-        connected: Boolean(gd.connected),
-        accountEmail: gd.accountEmail,
-        lastSyncedAt: gd.lastSyncedAt,
-        error: msg,
-      },
-    };
-  }
-  return getDesktopSyncStatus(db);
-}
 
-export async function runDesktopCloudSync(
-  db: AppDatabase,
-  onRemoteSynced?: (peerName: string) => void
-): Promise<SyncStatus> {
-  if (db.isActiveProfileLocalOnly()) {
-    return getDesktopSyncStatus(db);
-  }
-
-  const startedProfileId = db.getActiveProfile().id;
-  const settings = db.getSettings();
-  const cfg = settings.sync || createDefaultSyncConfig('windows');
-  const gd = cfg.googleDrive || createDefaultGoogleDriveConfig();
-
-  const shouldRunGDrive = Boolean(gd.connected && (gd.enabled || cfg.mode === 'gdrive'));
-  const shouldRunPrimary = Boolean(
-    cfg.enabled && cfg.mode !== 'gdrive' && !(cfg.mode === 'lan' && !cfg.lanHostUrl?.trim())
-  );
-
-  if (!shouldRunPrimary && !shouldRunGDrive) {
-    return getDesktopSyncStatus(db);
-  }
-
-  if (shouldRunPrimary) {
-    lastSyncStatus = { ...lastSyncStatus, state: 'syncing', error: undefined };
     try {
       const localPayload = db.exportSyncPayload();
-      const res = await syncWithRemote(cfg, localPayload);
+      const res = await syncWithGoogleDrive(gd, localPayload);
+      // Abort write if user switched profiles or disconnected Google Drive while network I/O was in flight
       if (db.getActiveProfile().id !== startedProfileId || db.isActiveProfileLocalOnly()) {
         return getDesktopSyncStatus(db);
       }
-      if (res.localChanged) {
+      const liveSync = db.getSettings().sync || createDefaultSyncConfig('windows');
+      const liveGd = liveSync.googleDrive || createDefaultGoogleDriveConfig();
+      if (!liveGd.connected) {
+        return getDesktopSyncStatus(db);
+      }
+      if (res.localChanged || res.linkedDevices.length > 0) {
         db.applySyncPayload(res.merged);
       }
       const now = Date.now();
-      const nextCfg = {
-        ...cfg,
+      const nextGd = {
+        ...liveGd,
+        connected: true,
+        enabled: true,
+        fileId: res.fileId,
         lastSyncedAt: now,
-        ...(res.createdGistId ? { gistId: res.createdGistId } : {}),
+        ...(res.updatedToken
+          ? {
+              accessToken: res.updatedToken.accessToken,
+              expiresAt: res.updatedToken.expiresAt,
+            }
+          : {}),
       };
-      db.saveSettings({ sync: nextCfg });
-
+      db.saveSettings({
+        sync: {
+          ...liveSync,
+          lastSyncedAt: now,
+          googleDrive: nextGd,
+        },
+      });
       lastSyncStatus = {
         ...lastSyncStatus,
         state: 'synced',
         lastSyncedAt: now,
         peerName: res.peerName,
         error: undefined,
+        googleDrive: {
+          connected: true,
+          accountEmail: nextGd.accountEmail,
+          lastSyncedAt: now,
+          error: undefined,
+        },
       };
-
       if (res.localChanged && onRemoteSynced) {
-        onRemoteSynced(res.peerName || 'Cloud');
+        onRemoteSynced(res.peerName);
       }
     } catch (err: any) {
+      const msg = err?.message || 'Google Drive sync failed';
+      const liveGd = db.getSettings().sync?.googleDrive || gd;
       lastSyncStatus = {
         ...lastSyncStatus,
         state: 'error',
-        error: err?.message || 'Sync failed',
+        error: msg,
+        googleDrive: {
+          connected: Boolean(liveGd.connected),
+          accountEmail: liveGd.accountEmail,
+          lastSyncedAt: liveGd.lastSyncedAt,
+          error: msg,
+        },
       };
     }
-  }
+    return getDesktopSyncStatus(db);
+  })();
 
-  if (shouldRunGDrive && db.getActiveProfile().id === startedProfileId && !db.isActiveProfileLocalOnly()) {
-    await runDesktopGoogleDriveSync(db, onRemoteSynced);
+  gdriveSyncInFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (gdriveSyncInFlight === run) gdriveSyncInFlight = null;
   }
+}
 
-  return getDesktopSyncStatus(db);
+export async function runDesktopCloudSync(
+  db: AppDatabase,
+  onRemoteSynced?: (peerName: string) => void
+): Promise<SyncStatus> {
+  if (cloudSyncInFlight) return cloudSyncInFlight;
+  const run = (async (): Promise<SyncStatus> => {
+    if (db.isActiveProfileLocalOnly()) {
+      return getDesktopSyncStatus(db);
+    }
+
+    const startedProfileId = db.getActiveProfile().id;
+    const settings = db.getSettings();
+    const cfg = settings.sync || createDefaultSyncConfig('windows');
+    const gd = cfg.googleDrive || createDefaultGoogleDriveConfig();
+
+    const shouldRunGDrive = Boolean(gd.connected && (gd.enabled || cfg.mode === 'gdrive'));
+    const shouldRunPrimary = Boolean(
+      cfg.enabled && cfg.mode !== 'gdrive' && !(cfg.mode === 'lan' && !cfg.lanHostUrl?.trim())
+    );
+
+    if (!shouldRunPrimary && !shouldRunGDrive) {
+      return getDesktopSyncStatus(db);
+    }
+
+    if (shouldRunPrimary) {
+      lastSyncStatus = { ...lastSyncStatus, state: 'syncing', error: undefined };
+      try {
+        const localPayload = db.exportSyncPayload();
+        const res = await syncWithRemote(cfg, localPayload);
+        if (db.getActiveProfile().id !== startedProfileId || db.isActiveProfileLocalOnly()) {
+          return getDesktopSyncStatus(db);
+        }
+        const liveSync = db.getSettings().sync || createDefaultSyncConfig('windows');
+        if (!liveSync.enabled) {
+          return getDesktopSyncStatus(db);
+        }
+        if (res.localChanged) {
+          db.applySyncPayload(res.merged);
+        }
+        const now = Date.now();
+        const nextCfg = {
+          ...liveSync,
+          lastSyncedAt: now,
+          ...(res.createdGistId ? { gistId: res.createdGistId } : {}),
+        };
+        db.saveSettings({ sync: nextCfg });
+
+        lastSyncStatus = {
+          ...lastSyncStatus,
+          state: 'synced',
+          lastSyncedAt: now,
+          peerName: res.peerName,
+          error: undefined,
+        };
+
+        if (res.localChanged && onRemoteSynced) {
+          onRemoteSynced(res.peerName || 'Cloud');
+        }
+      } catch (err: any) {
+        lastSyncStatus = {
+          ...lastSyncStatus,
+          state: 'error',
+          error: err?.message || 'Sync failed',
+        };
+      }
+    }
+
+    if (shouldRunGDrive && db.getActiveProfile().id === startedProfileId && !db.isActiveProfileLocalOnly()) {
+      await runDesktopGoogleDriveSync(db, onRemoteSynced);
+    }
+
+    return getDesktopSyncStatus(db);
+  })();
+
+  cloudSyncInFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (cloudSyncInFlight === run) cloudSyncInFlight = null;
+  }
 }

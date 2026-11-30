@@ -19,11 +19,14 @@ interface AudioKeepAliveNativePlugin {
   stop(): Promise<{ ok?: boolean; error?: string }>;
 }
 
+const NATIVE_KEEP_ALIVE_RETRY_COOLDOWN_MS = 15_000;
 let audioKeepAlivePluginPromise: Promise<AudioKeepAliveNativePlugin | null> | null = null;
 let nativeKeepAliveActive = false;
 let nativeKeepAliveTitle = '';
 let nativeKeepAliveText = '';
 let nativeKeepAliveOpSeq = 0;
+let nativeKeepAliveRetryAfter = 0;
+let nativeKeepAliveFailedKey = '';
 
 function getAudioKeepAlivePlugin(): Promise<AudioKeepAliveNativePlugin | null> {
   if (!isCapacitorNative()) return Promise.resolve(null);
@@ -48,13 +51,15 @@ function formatKeepAliveText(direction?: AudioBridgeDirection): string {
 function syncNativeAudioKeepAlive(
   active: boolean,
   title?: string,
-  direction?: AudioBridgeDirection
+  direction?: AudioBridgeDirection,
+  forceRetry = false
 ): void {
   if (!isCapacitorNative()) return;
 
   if (active) {
     const notifTitle = (title || '').trim() || 'HDREZKA';
     const notifText = formatKeepAliveText(direction);
+    const metaKey = `${notifTitle}|${notifText}`;
     if (
       nativeKeepAliveActive &&
       notifTitle === nativeKeepAliveTitle &&
@@ -62,10 +67,21 @@ function syncNativeAudioKeepAlive(
     ) {
       return;
     }
+    // Avoid spamming startForegroundService() on every audio chunk when Android 12+ denied background start
+    if (
+      !nativeKeepAliveActive &&
+      !forceRetry &&
+      metaKey === nativeKeepAliveFailedKey &&
+      Date.now() < nativeKeepAliveRetryAfter
+    ) {
+      return;
+    }
     const wasActive = nativeKeepAliveActive;
     nativeKeepAliveActive = true;
     nativeKeepAliveTitle = notifTitle;
     nativeKeepAliveText = notifText;
+    nativeKeepAliveRetryAfter = 0;
+    nativeKeepAliveFailedKey = '';
     const seq = ++nativeKeepAliveOpSeq;
 
     getAudioKeepAlivePlugin()
@@ -79,6 +95,8 @@ function syncNativeAudioKeepAlive(
             nativeKeepAliveActive = false;
             nativeKeepAliveTitle = '';
             nativeKeepAliveText = '';
+            nativeKeepAliveFailedKey = metaKey;
+            nativeKeepAliveRetryAfter = Date.now() + NATIVE_KEEP_ALIVE_RETRY_COOLDOWN_MS;
           }
         });
       })
@@ -87,9 +105,13 @@ function syncNativeAudioKeepAlive(
           nativeKeepAliveActive = false;
           nativeKeepAliveTitle = '';
           nativeKeepAliveText = '';
+          nativeKeepAliveFailedKey = metaKey;
+          nativeKeepAliveRetryAfter = Date.now() + NATIVE_KEEP_ALIVE_RETRY_COOLDOWN_MS;
         }
       });
   } else {
+    nativeKeepAliveRetryAfter = 0;
+    nativeKeepAliveFailedKey = '';
     if (!nativeKeepAliveActive) return;
     nativeKeepAliveActive = false;
     nativeKeepAliveTitle = '';
@@ -160,9 +182,10 @@ function getOrCreateCaptureRig(videoEl: HTMLMediaElement): MediaCaptureRig {
 function updateMediaSession(
   active: boolean,
   title?: string,
-  direction?: AudioBridgeDirection
+  direction?: AudioBridgeDirection,
+  forceRetry = false
 ): void {
-  syncNativeAudioKeepAlive(active, title, direction);
+  syncNativeAudioKeepAlive(active, title, direction, forceRetry);
   try {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     if (active) {
@@ -213,6 +236,7 @@ export interface AudioBridgeStoreState {
 let serviceRunning = false;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let pullAbortController: AbortController | null = null;
+let visibilityHandler: (() => void) | null = null;
 let lastSeq = 0;
 let consecutiveHeartbeatErrors = 0;
 
@@ -319,6 +343,9 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
   },
 
   unlockReceiverAudio: async () => {
+    if (receiverCtx && receiverCtx.state === 'running' && !get().needsAudioUnlock) {
+      return;
+    }
     const pair = ensureReceiverContext(get().receiverVolume);
     if (!pair) return;
     try {
@@ -476,7 +503,7 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
         flushPending();
       };
 
-      updateMediaSession(true, title, direction);
+      updateMediaSession(true, title, direction, true);
       set({
         isSending: true,
         isReceiving: false,
@@ -698,6 +725,17 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
 
     sendHeartbeat();
     heartbeatTimer = setInterval(sendHeartbeat, AUDIO_BRIDGE_HEARTBEAT_MS);
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      visibilityHandler = () => {
+        if (document.visibilityState === 'visible') {
+          const live = get();
+          if (live.isSending || live.isReceiving) {
+            updateMediaSession(true, live.activeTitle, live.activeDirection, true);
+          }
+        }
+      };
+      document.addEventListener('visibilitychange', visibilityHandler);
+    }
     runPullLoop();
   },
 
@@ -709,6 +747,10 @@ export const useAudioBridgeStore = create<AudioBridgeStoreState>((set, get) => (
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
+    }
+    if (visibilityHandler && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', visibilityHandler);
+      visibilityHandler = null;
     }
     if (pullAbortController) {
       try {

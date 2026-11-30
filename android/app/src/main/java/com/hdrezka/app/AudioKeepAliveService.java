@@ -28,11 +28,42 @@ public class AudioKeepAliveService extends Service {
     private static final long WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L;
 
     public static volatile boolean isRunning = false;
+    public static volatile boolean isStarting = false;
+    private static volatile AudioKeepAliveService activeInstance = null;
+    private static volatile String pendingTitle = "HDREZKA";
+    private static volatile String pendingText = "Wi-Fi Audio Bridge";
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private String currentTitle = "HDREZKA";
     private String currentText = "Wi-Fi Audio Bridge";
+
+    public static void setPendingMetadata(String title, String text) {
+        if (title != null && !title.trim().isEmpty()) {
+            pendingTitle = title.trim();
+        }
+        if (text != null && !text.trim().isEmpty()) {
+            pendingText = text.trim();
+        }
+    }
+
+    public static boolean updateNotificationInPlace(Context ctx, String title, String text) {
+        setPendingMetadata(title, text);
+        AudioKeepAliveService inst = activeInstance;
+        if (inst != null && isRunning) {
+            inst.currentTitle = pendingTitle;
+            inst.currentText = pendingText;
+            inst.acquireLocks();
+            try {
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.notify(NOTIFICATION_ID, inst.buildNotification(inst.currentTitle, inst.currentText));
+                }
+            } catch (Exception ignored) {}
+            return true;
+        }
+        return isStarting;
+    }
 
     @Override
     public void onCreate() {
@@ -42,6 +73,7 @@ public class AudioKeepAliveService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        isStarting = false;
         String action = intent != null ? intent.getAction() : ACTION_START;
 
         if (ACTION_STOP.equals(action)) {
@@ -54,24 +86,41 @@ public class AudioKeepAliveService extends Service {
             String text = intent.getStringExtra(EXTRA_TEXT);
             if (title != null && !title.trim().isEmpty()) {
                 currentTitle = title.trim();
+            } else if (pendingTitle != null && !pendingTitle.isEmpty()) {
+                currentTitle = pendingTitle;
             }
             if (text != null && !text.trim().isEmpty()) {
                 currentText = text.trim();
+            } else if (pendingText != null && !pendingText.isEmpty()) {
+                currentText = pendingText;
             }
+        }
+        // Apply any newer metadata set while startForegroundService() was queued
+        if (pendingTitle != null && !pendingTitle.isEmpty()) {
+            currentTitle = pendingTitle;
+        }
+        if (pendingText != null && !pendingText.isEmpty()) {
+            currentText = pendingText;
         }
 
         Notification notification = buildNotification(currentTitle, currentText);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(
-                this,
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            );
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                );
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } catch (Exception e) {
+            stopAndCleanup();
+            return START_NOT_STICKY;
         }
 
+        activeInstance = this;
         isRunning = true;
         acquireLocks();
         return START_NOT_STICKY;
@@ -86,6 +135,10 @@ public class AudioKeepAliveService extends Service {
     @Override
     public void onDestroy() {
         isRunning = false;
+        isStarting = false;
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
         releaseLocks();
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
@@ -100,6 +153,10 @@ public class AudioKeepAliveService extends Service {
 
     private void stopAndCleanup() {
         isRunning = false;
+        isStarting = false;
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
         releaseLocks();
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
@@ -155,7 +212,7 @@ public class AudioKeepAliveService extends Service {
                     wakeLock.setReferenceCounted(false);
                 }
             }
-            if (wakeLock != null && !wakeLock.isHeld()) {
+            if (wakeLock != null) {
                 wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
             }
         } catch (Exception ignored) {}

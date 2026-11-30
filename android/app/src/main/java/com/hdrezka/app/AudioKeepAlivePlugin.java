@@ -19,6 +19,13 @@ public class AudioKeepAlivePlugin extends Plugin {
         JSObject ret = new JSObject();
         try {
             Context ctx = getContext();
+            if (AudioKeepAliveService.updateNotificationInPlace(ctx, title, text)) {
+                ret.put("ok", true);
+                call.resolve(ret);
+                return;
+            }
+            AudioKeepAliveService.setPendingMetadata(title, text);
+            AudioKeepAliveService.isStarting = true;
             Intent intent = new Intent(ctx, AudioKeepAliveService.class);
             intent.setAction(AudioKeepAliveService.ACTION_START);
             intent.putExtra(AudioKeepAliveService.EXTRA_TITLE, title);
@@ -26,6 +33,7 @@ public class AudioKeepAlivePlugin extends Plugin {
             ContextCompat.startForegroundService(ctx, intent);
             ret.put("ok", true);
         } catch (Exception e) {
+            AudioKeepAliveService.isStarting = false;
             ret.put("ok", false);
             ret.put("error", e.getMessage() != null ? e.getMessage() : "start_failed");
         }
@@ -35,21 +43,11 @@ public class AudioKeepAlivePlugin extends Plugin {
     @PluginMethod
     public void update(PluginCall call) {
         JSObject ret = new JSObject();
-        if (!AudioKeepAliveService.isRunning) {
-            ret.put("ok", false);
-            call.resolve(ret);
-            return;
-        }
         String title = call.getString("title", "HDREZKA");
         String text = call.getString("text", "Wi-Fi Audio Bridge");
         try {
-            Context ctx = getContext();
-            Intent intent = new Intent(ctx, AudioKeepAliveService.class);
-            intent.setAction(AudioKeepAliveService.ACTION_UPDATE);
-            intent.putExtra(AudioKeepAliveService.EXTRA_TITLE, title);
-            intent.putExtra(AudioKeepAliveService.EXTRA_TEXT, text);
-            ctx.startService(intent);
-            ret.put("ok", true);
+            boolean updated = AudioKeepAliveService.updateNotificationInPlace(getContext(), title, text);
+            ret.put("ok", updated);
         } catch (Exception e) {
             ret.put("ok", false);
             ret.put("error", e.getMessage() != null ? e.getMessage() : "update_failed");
@@ -61,6 +59,7 @@ public class AudioKeepAlivePlugin extends Plugin {
     public void stop(PluginCall call) {
         JSObject ret = new JSObject();
         try {
+            AudioKeepAliveService.isStarting = false;
             Context ctx = getContext();
             ctx.stopService(new Intent(ctx, AudioKeepAliveService.class));
             ret.put("ok", true);
