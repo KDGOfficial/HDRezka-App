@@ -1,4 +1,4 @@
-const test = require('node:test');
+﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,25 +15,25 @@ function readBmpHeader(filePath) {
   return { width, height, bpp, compression };
 }
 
-test('v0.13.0 version sync across package.json, constants, provider, gradle, and README', () => {
+test('v0.14.0 version sync across package.json, constants, provider, gradle, and README', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const constantsSrc = fs.readFileSync(path.join(rootDir, 'src/shared/constants/index.ts'), 'utf8');
   const providerSrc = fs.readFileSync(path.join(rootDir, 'src/core/providers/rezka/provider.ts'), 'utf8');
   const gradleSrc = fs.readFileSync(path.join(rootDir, 'android/app/build.gradle'), 'utf8');
   const readmeSrc = fs.readFileSync(path.join(rootDir, 'README.md'), 'utf8');
 
-  assert.equal(pkg.version, '0.13.0');
-  assert.match(constantsSrc, /export const APP_VERSION = '0\.13\.0';/);
-  assert.match(providerSrc, /public version = '0\.13\.0';/);
-  assert.match(gradleSrc, /versionCode\s+1300/);
-  assert.match(gradleSrc, /versionName\s+"0\.13\.0"/);
-  assert.match(readmeSrc, /HDREZKA-Setup-0\.13\.0\.exe/);
-  assert.match(readmeSrc, /HDREZKA-Portable-0\.13\.0\.exe/);
-  assert.match(readmeSrc, /HDREZKA-Android-0\.13\.0\.apk/);
-  assert.match(readmeSrc, /HDREZKA-NoSAC-0\.13\.0\.zip/);
+  assert.equal(pkg.version, '0.14.0');
+  assert.match(constantsSrc, /export const APP_VERSION = '0\.14\.0';/);
+  assert.match(providerSrc, /public version = '0\.14\.0';/);
+  assert.match(gradleSrc, /versionCode\s+1400/);
+  assert.match(gradleSrc, /versionName\s+"0\.14\.0"/);
+  assert.match(readmeSrc, /HDREZKA-Setup-0\.14\.0\.exe/);
+  assert.match(readmeSrc, /HDREZKA-Portable-0\.14\.0\.exe/);
+  assert.match(readmeSrc, /HDREZKA-Android-0\.14\.0\.apk/);
+  assert.match(readmeSrc, /HDREZKA-NoSAC-0\.14\.0\.zip/);
 });
 
-test('v0.13.0 package.json NSIS config and 2x Neon Ember Cinema BMP assets are valid', () => {
+test('v0.14.0 package.json NSIS config and 2x Neon Ember Cinema BMP assets are valid', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const nsis = pkg.build.nsis;
 
@@ -49,16 +49,16 @@ test('v0.13.0 package.json NSIS config and 2x Neon Ember Cinema BMP assets are v
   assert.equal(nsis.multiLanguageInstaller, true);
 
   const sidebar = readBmpHeader(path.join(rootDir, 'build/installerSidebar.bmp'));
-  assert.deepEqual(sidebar, { width: 328, height: 628, bpp: 24, compression: 0 });
+  assert.deepEqual(sidebar, { width: 530, height: 850, bpp: 24, compression: 0 });
 
   const unSidebar = readBmpHeader(path.join(rootDir, 'build/uninstallerSidebar.bmp'));
-  assert.deepEqual(unSidebar, { width: 328, height: 628, bpp: 24, compression: 0 });
+  assert.deepEqual(unSidebar, { width: 530, height: 850, bpp: 24, compression: 0 });
 
   const header = readBmpHeader(path.join(rootDir, 'build/installerHeader.bmp'));
-  assert.deepEqual(header, { width: 300, height: 114, bpp: 24, compression: 0 });
+  assert.deepEqual(header, { width: 440, height: 164, bpp: 24, compression: 0 });
 });
 
-test('v0.13.0 build/installer.nsh defines dark chrome, custom pages, silent update guards, and RU/UK/EN strings', () => {
+test('v0.14.0 build/installer.nsh defines dark chrome, custom pages, silent update guards, and RU/UK/EN strings', () => {
   const nsh = fs.readFileSync(path.join(rootDir, 'build/installer.nsh'), 'utf8');
 
   // Dark obsidian MUI2 theme + Win10/11 DWM dark titlebar & caption attributes
@@ -67,6 +67,9 @@ test('v0.13.0 build/installer.nsh defines dark chrome, custom pages, silent upda
   assert.match(nsh, /DwmSetWindowAttribute\(p \$HWNDPARENT, i 20, \*i 1, i 4\)/);
   assert.match(nsh, /DwmSetWindowAttribute\(p \$HWNDPARENT, i 35, \*i 0x000A070B, i 4\)/);
   assert.match(nsh, /DarkMode_Explorer/);
+  assert.match(nsh, /HDREZKA_SCALE \$1 760/);
+  assert.match(nsh, /HDREZKA_SCALE \$2 520/);
+  assert.match(nsh, /HDREZKA_WELCOME_NEXT/);
 
   // Custom hooks and silent/update preservation
   assert.match(nsh, /!macro customWelcomePage/);

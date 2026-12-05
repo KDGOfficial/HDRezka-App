@@ -1,7 +1,21 @@
 {
-  "generatedAt": "2026-12-05T17:30:00.000Z",
-  "totalCount": 116,
+  "generatedAt": "2026-12-05T17:58:00.000Z",
+  "totalCount": 117,
   "releases": [
+    {
+      "tag": "v0.14.0",
+      "version": "0.14.0",
+      "platform": "desktop",
+      "name": "v0.14.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.14.0",
+      "notes": [
+        "Увеличенный установщик Windows «Neon Ember Cinema» (v0.14.0) — Окно установщика увеличено до 760×520 с карточками возможностей, крупной 2×-графикой и адаптивным масштабированием DPI.",
+        "Синхронное обновление ПК и Android v0.14.0 — Обновлённый фирменный установщик Windows и APK HDREZKA-Android-0.14.0.apk.",
+        "Larger \"Neon Ember Cinema\" Windows Installer (v0.14.0) — Installer window enlarged to 760×520 with dark-glass feature cards, crisp 2x artwork, and DPI-aware layout."
+      ]
+    },
     {
       "tag": "v0.13.0",
       "version": "0.13.0",

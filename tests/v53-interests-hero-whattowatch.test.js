@@ -1,4 +1,4 @@
-const test = require('node:test');
+﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -164,21 +164,21 @@ test('Renamed "Новое на HDRezka", "Что посмотреть" nav, and 
   assert.equal(translations.en.nav.whatToWatch, 'What to Watch');
 
   // Version sync across all 5 locations
-  assert.equal(APP_VERSION, '0.13.0');
+  assert.equal(APP_VERSION, '0.14.0');
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
   const mainSrc = fs.readFileSync(path.resolve(__dirname, '../src/main/main.ts'), 'utf8');
   const providerSrc = fs.readFileSync(path.resolve(__dirname, '../src/core/providers/rezka/provider.ts'), 'utf8');
   const readmeSrc = fs.readFileSync(path.resolve(__dirname, '../README.md'), 'utf8');
   const ipcSrc = fs.readFileSync(path.resolve(__dirname, '../src/main/ipc/index.ts'), 'utf8');
   const workflowSrc = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/release.yml'), 'utf8');
-  assert.equal(pkg.version, '0.13.0');
+  assert.equal(pkg.version, '0.14.0');
   assert.equal(pkg.build.portable.unpackDirName, 'HDREZKA-Portable');
   assert.match(mainSrc, /AudioServiceOutOfProcess,AudioServiceSandbox/);
   assert.match(mainSrc, /setAppUserModelId\('com\.hdrezka\.desktop'\)/);
-  assert.match(providerSrc, /public version = '0.13.0'/);
-  assert.match(readmeSrc, /version-0\.13\.0-crimson/);
-  assert.match(readmeSrc, /HDREZKA-Setup-0\.13\.0\.exe/);
-  assert.match(readmeSrc, /HDREZKA-Portable-0\.13\.0\.exe/);
+  assert.match(providerSrc, /public version = '0.14.0'/);
+  assert.match(readmeSrc, /version-0\.14\.0-crimson/);
+  assert.match(readmeSrc, /HDREZKA-Setup-0\.14\.0\.exe/);
+  assert.match(readmeSrc, /HDREZKA-Portable-0\.14\.0\.exe/);
   assert.match(workflowSrc, /node_modules\/electron\/dist\/electron\.exe/);
   assert.match(workflowSrc, /HDREZKA-NoSAC-/);
   assert.match(workflowSrc, /HDREZKA-Portable-\*\.exe/);

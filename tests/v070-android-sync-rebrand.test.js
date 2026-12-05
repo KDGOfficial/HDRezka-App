@@ -1,4 +1,4 @@
-const test = require('node:test');
+﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -210,16 +210,16 @@ test('v0.7.0 decodeStreamUrl works in Android WebView without Node Buffer', () =
   }
 });
 
-test('v0.13.0 Android project, separate CI workflow, rebranding, icons, and rules are wired', () => {
+test('v0.14.0 Android project, separate CI workflow, rebranding, icons, and rules are wired', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'hdrezka-app');
-  assert.equal(pkg.version, '0.13.0');
+  assert.equal(pkg.version, '0.14.0');
   assert.equal(pkg.build.productName, 'HDREZKA');
   assert.equal(pkg.build.publish.repo, 'HDRezka-App');
 
   const gradle = fs.readFileSync(path.join(rootDir, 'android/app/build.gradle'), 'utf8');
-  assert.match(gradle, /versionName\s+"0\.13\.0"/);
-  assert.match(gradle, /versionCode\s+1300/);
+  assert.match(gradle, /versionName\s+"0\.14\.0"/);
+  assert.match(gradle, /versionCode\s+1400/);
   assert.match(gradle, /applicationId\s+"com\.hdrezka\.app"/);
 
   const gradleWrapper = fs.readFileSync(path.join(rootDir, 'android/gradle/wrapper/gradle-wrapper.properties'), 'utf8');

@@ -1,4 +1,4 @@
-const test = require('node:test');
+﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -429,8 +429,8 @@ test('Anime item parsers populate genres for genre-aware filtering', () => {
   assert.deepEqual(yummy[0].genres, ['Детектив', 'Триллер']);
 });
 
-test('v0.13.0 translations, WhatToWatchPage guards, and Light Mode contrast are complete', () => {
-  assert.equal(constants.APP_VERSION, '0.13.0');
+test('v0.14.0 translations, WhatToWatchPage guards, and Light Mode contrast are complete', () => {
+  assert.equal(constants.APP_VERSION, '0.14.0');
   for (const loc of ['ru', 'uk', 'en']) {
     const w = translations[loc].whatToWatch;
     assert.ok(w.genresLabel);
