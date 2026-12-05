@@ -381,13 +381,16 @@ public class StreamProxyServer {
             lower.contains("insertunit.ws") ||
             lower.contains("delivembed.cc") ||
             lower.contains("embf.net") ||
+            lower.contains("datavex.ws") ||
             lower.contains("showvid.ws") ||
             lower.contains("interkh.com")
         ) {
             String collapsOrigin =
-                (lower.contains("embf.net") || lower.contains("showvid.ws"))
-                    ? "https://api.embf.net"
-                    : "https://apiplayers.insertunit.ws";
+                lower.contains("datavex.ws")
+                    ? "https://api.datavex.ws"
+                    : (lower.contains("embf.net") || lower.contains("showvid.ws"))
+                        ? "https://api.embf.net"
+                        : "https://apiplayers.insertunit.ws";
             conn.setRequestProperty("Referer", collapsOrigin + "/");
             conn.setRequestProperty("Origin", collapsOrigin);
             return;

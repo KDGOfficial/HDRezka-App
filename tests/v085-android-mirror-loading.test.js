@@ -24,7 +24,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.15.4',
+          getVersion: () => '0.15.5',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,

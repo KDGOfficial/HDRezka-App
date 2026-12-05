@@ -922,7 +922,7 @@ const COLLAPS_EMBED_URL_RE =
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.15.4';
+  public version = '0.15.5';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -1507,18 +1507,18 @@ export class RezkaProvider implements IProvider {
     return this.resolveMediaUrl(raw, baseOrigin);
   }
 
-  private parseItem(element: cheerio.Cheerio<any>, $: cheerio.CheerioAPI): MediaItem | null {
+  private parseItem(element: cheerio.Cheerio<any>, $: cheerio.CheerioAPI, baseOrigin?: string): MediaItem | null {
     const el = $(element);
     const id = el.attr('data-id') || '';
     if (!id) return null;
 
     const linkEl = el.find('.b-content__inline_item-link a');
     const rawUrl = linkEl.attr('href') || el.attr('data-url') || '';
-    const url = this.resolveMediaUrl(rawUrl) || rawUrl;
+    const url = this.resolveMediaUrl(rawUrl, baseOrigin) || rawUrl;
     const title = linkEl.text().trim();
     if (!title) return null;
 
-    let itemOrigin = this.activeMirror;
+    let itemOrigin = baseOrigin || this.activeMirror;
     if (/^https?:\/\//i.test(url)) {
       try {
         itemOrigin = new URL(url).origin;
@@ -5480,7 +5480,7 @@ export class RezkaProvider implements IProvider {
           const $ = cheerio.load(html);
           const parsed: MediaItem[] = [];
           $('.b-content__inline_item').each((_, el) => {
-            const item = this.parseItem($(el), $);
+            const item = this.parseItem($(el), $, base);
             if (item && !item.url.includes('/announce/')) {
               parsed.push(item);
             }
@@ -5494,7 +5494,7 @@ export class RezkaProvider implements IProvider {
         }
       };
 
-      const needsPair = Boolean(restrictType || subGenre);
+      const needsPair = Boolean(restrictType || subGenre || filter.year);
       const startPage = needsPair ? (filter.page - 1) * 2 + 1 : filter.page;
       const xfPath1 = startPage > 1 ? `/xfsearch/18%2B/page/${startPage}/` : '/xfsearch/18%2B/';
       const xfPath2 = `/xfsearch/18%2B/page/${startPage + 1}/`;
@@ -5515,6 +5515,9 @@ export class RezkaProvider implements IProvider {
       }
       if (subGenre) {
         combined = combined.filter((it) => extractItemGenreIds(it).includes(subGenre));
+      }
+      if (filter.year) {
+        combined = combined.filter((it) => it.year === filter.year);
       }
 
       if (combined.length === 0) {

@@ -174,19 +174,39 @@ test('rezka.ac non-erotica genre with sort=popular/watching uses query filter in
 test('erotica on kinogo/hdstudio delegates to rezka.ac when in mirrors, falls back to kinogo xfsearch, and never leaks FALLBACK_ITEMS', async () => {
   const origFetch = globalThis.fetch;
 
-  // Case A: kinogo active + rezka.ac in mirrors pool -> uses rezka.ac 18+ catalog
+  // Case A: kinogo active + rezka.ac in mirrors pool -> uses rezka.ac 18+ catalog and resolves relative URLs against rezka.ac
   const pWithRezka = new RezkaProvider('https://kinogo.film', ['https://kinogo.film', 'https://rezka.ac']);
   globalThis.fetch = async (url) => {
     const u = String(url);
     if (u.includes('rezka.ac/xfsearch/18%2B/')) {
-      return new Response(makeRezkaCard({ id: '401', pathSegment: 'films', title: '18+ из Rezka' }), { status: 200 });
+      const relativeCard = `
+        <div class="b-content__inline_item" data-id="401">
+          <div class="b-content__inline_item-cover">
+            <a href="/films/401-slug.html">
+              <img src="/uploads/posts/401.jpg" />
+              <span class="cat series">Фильм</span>
+            </a>
+          </div>
+          <div class="b-content__inline_item-link">
+            <a href="/films/401-slug.html">18+ из Rezka</a>
+            <div>2025, США, драма</div>
+          </div>
+        </div>
+        ${makeRezkaCard({ id: '403', pathSegment: 'films', title: '18+ старый фильм', genres: '2020, Франция, драма' })}`;
+      return new Response(relativeCard, { status: 200 });
     }
     return new Response('Not Found', { status: 404 });
   };
   try {
     const resA = await pWithRezka.getCatalog({ type: 'erotica', sort: 'last', page: 1 });
-    assert.equal(resA.items.length, 1);
+    assert.equal(resA.items.length, 2);
     assert.equal(resA.items[0].title, '18+ из Rezka');
+    assert.equal(resA.items[0].url, 'https://rezka.ac/films/401-slug.html', 'Relative href must resolve against delegated rezka.ac origin, not kinogo.film');
+    assert.equal(resA.items[0].poster, 'https://rezka.ac/uploads/posts/401.jpg', 'Relative poster must resolve against delegated rezka.ac origin, not kinogo.film');
+
+    const resYear = await pWithRezka.getCatalog({ type: 'erotica', sort: 'last', year: 2025, page: 1 });
+    assert.equal(resYear.items.length, 1);
+    assert.equal(resYear.items[0].id, '401');
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -300,8 +320,16 @@ https://cdn.interkh.com/720.m3u8`,
     globalThis.fetch = origFetch;
   }
 
-  // Verify constants & window.ts whitelist datavex.ws
+  // Verify constants, window.ts, and Android StreamProxyServer.java whitelist datavex.ws
   assert.equal(constants.isCrossOriginPopupAd('https://api.datavex.ws/embed/movie/94579', 'https://rezka.ac/'), false);
   const windowSrc = fs.readFileSync(path.resolve(__dirname, '../src/main/window.ts'), 'utf8');
   assert.ok(windowSrc.includes("url.includes('datavex.ws')"), 'window.ts must set Referer/Origin for datavex.ws');
+  const androidProxySrc = fs.readFileSync(
+    path.resolve(__dirname, '../android/app/src/main/java/com/hdrezka/app/StreamProxyServer.java'),
+    'utf8'
+  );
+  assert.ok(
+    androidProxySrc.includes('lower.contains("datavex.ws")') && androidProxySrc.includes('https://api.datavex.ws'),
+    'Android StreamProxyServer.java must set Referer/Origin for datavex.ws'
+  );
 });
