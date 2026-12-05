@@ -147,6 +147,8 @@ export interface WatchHistoryEntry {
   type: ContentType;
   season?: number;
   episode?: number;
+  translatorId?: number;
+  translatorName?: string;
   currentTime: number;
   duration: number;
   percent: number;

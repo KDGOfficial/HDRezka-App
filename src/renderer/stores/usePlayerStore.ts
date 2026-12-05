@@ -117,6 +117,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       }
 
       const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
+      const matchedHistory = findMatchingWatchHistory(useMediaStore.getState().watchHistory, details);
       const activeTranslatorId =
         typeof translatorId === 'number'
           ? translatorId
@@ -124,6 +125,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
               currentTranslatorId: details.currentTranslatorId,
               type: details.type,
               country: details.country,
+              savedTranslatorId: matchedHistory?.translatorId,
+              savedTranslatorName: matchedHistory?.translatorName,
             });
       const tr = details.translators?.find((t) => t.id === activeTranslatorId);
       const stream = await window.api.getStream({
@@ -330,18 +333,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     if (reqSeq !== playRequestSeq) return;
     const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
+    const matchedHistory = findMatchingWatchHistory(useMediaStore.getState().watchHistory, detailsToUse);
     const nextTranslatorId =
       detailsToUse !== mediaDetails
         ? selectPreferredTranslatorId(detailsToUse.translators, uiLanguage, {
             currentTranslatorId: detailsToUse.currentTranslatorId,
             type: detailsToUse.type,
             country: detailsToUse.country,
+            savedTranslatorId: matchedHistory?.translatorId,
+            savedTranslatorName: matchedHistory?.translatorName,
           })
         : (translatorId ??
           selectPreferredTranslatorId(detailsToUse.translators, uiLanguage, {
             currentTranslatorId: detailsToUse.currentTranslatorId,
             type: detailsToUse.type,
             country: detailsToUse.country,
+            savedTranslatorId: matchedHistory?.translatorId,
+            savedTranslatorName: matchedHistory?.translatorName,
           }));
     await get().openPlayer({
       details: detailsToUse,

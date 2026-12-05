@@ -4,6 +4,7 @@ import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { MobileLibrarySwitcher } from '../components/MobileNav';
+import { WatchHistoryEntry } from '../../shared/types';
 import { formatRelativeTime, formatDuration, getResumableTime, selectPreferredTranslatorId } from '../../shared/utils';
 import { useTranslation } from '../i18n';
 import appLogo from '../assets/logo.png';
@@ -33,30 +34,41 @@ export const HistoryPage: React.FC = () => {
     }
   };
 
-  const handleResume = async (
-    idOrUrl: string,
-    season?: number,
-    episode?: number,
-    currentTime?: number,
-    duration?: number
-  ) => {
+  const handleResume = async (item: WatchHistoryEntry) => {
     if (!window.api) return;
     const reqSeq = ++resumeSeqRef.current;
     try {
-      const details = await window.api.getDetails(idOrUrl);
+      const details = await window.api.getDetails(item.url || item.mediaId);
       if (reqSeq !== resumeSeqRef.current || !details) return;
-      const startTime = getResumableTime(currentTime, duration);
+      const startTime = getResumableTime(item.currentTime, item.duration);
       const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
       const preferredTranslatorId = selectPreferredTranslatorId(details.translators, uiLanguage, {
         currentTranslatorId: details.currentTranslatorId,
         type: details.type,
         country: details.country,
+        savedTranslatorId: item.translatorId,
+        savedTranslatorName: item.translatorName,
       });
+
+      let detailsToPlay = details;
+      if (
+        preferredTranslatorId !== details.currentTranslatorId &&
+        (details.type === 'series' || details.type === 'animation' || details.type === 'cartoons')
+      ) {
+        try {
+          const updatedSeasons = await window.api.getSeriesEpisodes(details.id, preferredTranslatorId);
+          if (reqSeq !== resumeSeqRef.current) return;
+          if (updatedSeasons && updatedSeasons.length > 0) {
+            detailsToPlay = { ...details, seasons: updatedSeasons, currentTranslatorId: preferredTranslatorId };
+          }
+        } catch (_) {}
+      }
+
       openPlayer({
-        details,
+        details: detailsToPlay,
         translatorId: preferredTranslatorId,
-        seasonId: season,
-        episodeId: episode,
+        seasonId: item.season,
+        episodeId: item.episode,
         startTime,
       });
     } catch (err) {
@@ -147,6 +159,12 @@ export const HistoryPage: React.FC = () => {
                     ) : (
                       <span className="font-semibold">{t.catalog.categories.films}</span>
                     )}
+                    {item.translatorName && (
+                      <>
+                        <span className="text-zinc-600">·</span>
+                        <span className="text-zinc-300 truncate max-w-[180px]">{item.translatorName}</span>
+                      </>
+                    )}
                     <span className="text-zinc-600">·</span>
                     <span>{formatRelativeTime(item.lastWatchedAt)}</span>
                   </div>
@@ -172,7 +190,7 @@ export const HistoryPage: React.FC = () => {
               <div className="flex items-center gap-1.5 sm:gap-2.5 pl-1 sm:pl-4 flex-shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleResume(item.url || item.mediaId, item.season, item.episode, item.currentTime, item.duration)}
+                  onClick={() => handleResume(item)}
                   aria-label={t.history.resume}
                   className="flex items-center gap-1.5 p-2.5 sm:px-4 sm:py-2.5 rounded-full btn-ember text-white text-xs font-extrabold active:scale-95 cursor-pointer"
                 >

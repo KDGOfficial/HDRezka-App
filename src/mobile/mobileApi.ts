@@ -652,10 +652,18 @@ export function createMobileApi() {
     },
     saveWatchHistory: async (entry: WatchHistoryEntry) => {
       const idx = store.watchHistory.findIndex((h) => h.id === entry.id);
+      const prev = idx >= 0 ? store.watchHistory[idx] : undefined;
+      const hasTrId = typeof entry.translatorId === 'number' && Number.isFinite(entry.translatorId);
+      const nextEntry: WatchHistoryEntry = {
+        ...prev,
+        ...entry,
+        translatorId: hasTrId ? entry.translatorId : prev?.translatorId,
+        translatorName: hasTrId ? entry.translatorName : (entry.translatorName || prev?.translatorName),
+      };
       if (idx >= 0) {
-        store.watchHistory[idx] = { ...store.watchHistory[idx], ...entry };
+        store.watchHistory[idx] = nextEntry;
       } else {
-        store.watchHistory.unshift(entry);
+        store.watchHistory.unshift(nextEntry);
       }
       store.watchHistory = store.watchHistory.slice(0, 500);
       persistStore();

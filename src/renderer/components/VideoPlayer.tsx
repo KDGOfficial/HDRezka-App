@@ -56,6 +56,7 @@ import {
   applySubtitleCueDelay,
   getVisibleSubtitleText,
   getNextEpisodeTarget,
+  findMatchingWatchHistory,
 } from '../../shared/utils';
 import { DEFAULT_HOTKEYS, BROWSER_USER_AGENT, DEFAULT_SUBTITLE_STYLE } from '../../shared/constants';
 import {
@@ -1603,36 +1604,71 @@ export const VideoPlayer: React.FC = () => {
     };
   }, [currentStreamUrl, isHls, isOpen]);
 
-  const persistProgress = () => {
-    if (!window.api || !videoRef.current || !mediaDetails) return;
-    const time = videoRef.current.currentTime;
-    const dur = videoRef.current.duration;
-    if (!Number.isFinite(time) || !Number.isFinite(dur) || time <= 0 || dur <= 0) return;
-    const percent = (time / dur) * 100;
+  const persistProgress = (overrideTranslatorId?: number) => {
+    if (!window.api || !mediaDetails) return;
+    const effectiveTrId =
+      typeof overrideTranslatorId === 'number' && Number.isFinite(overrideTranslatorId)
+        ? overrideTranslatorId
+        : translatorId;
+    const effectiveTr = mediaDetails.translators?.find((tr) => tr.id === effectiveTrId);
 
-    window.api.saveProgress(mediaDetails.id, seasonId || 0, episodeId || 0, time, dur);
-    window.api.saveWatchHistory({
-      id: `${mediaDetails.id}_${seasonId || 0}_${episodeId || 0}`,
-      mediaId: mediaDetails.id,
-      title: mediaDetails.title,
-      origTitle: mediaDetails.origTitle,
-      poster: mediaDetails.poster,
-      type: mediaDetails.type,
-      season: seasonId,
-      episode: episodeId,
-      currentTime: time,
-      duration: dur,
-      percent: Math.min(100, Math.round(percent)),
-      lastWatchedAt: Date.now(),
-      url: mediaDetails.url || undefined,
-    });
+    const video = videoRef.current;
+    const time = video?.currentTime ?? 0;
+    const dur = video?.duration ?? 0;
+    if (video && Number.isFinite(time) && Number.isFinite(dur) && time > 0 && dur > 0) {
+      const percent = (time / dur) * 100;
+      window.api.saveProgress(mediaDetails.id, seasonId || 0, episodeId || 0, time, dur);
+      window.api.saveWatchHistory({
+        id: `${mediaDetails.id}_${seasonId || 0}_${episodeId || 0}`,
+        mediaId: mediaDetails.id,
+        title: mediaDetails.title,
+        origTitle: mediaDetails.origTitle,
+        poster: mediaDetails.poster,
+        type: mediaDetails.type,
+        season: seasonId,
+        episode: episodeId,
+        translatorId: effectiveTrId,
+        translatorName: effectiveTr?.name,
+        currentTime: time,
+        duration: dur,
+        percent: Math.min(100, Math.round(percent)),
+        lastWatchedAt: Date.now(),
+        url: mediaDetails.url || undefined,
+      });
+      return;
+    }
+
+    if (currentEmbedUrl && !isLoading && !error) {
+      const existing = findMatchingWatchHistory(useMediaStore.getState().watchHistory, mediaDetails);
+      const sameEp =
+        existing &&
+        (existing.season || 0) === (seasonId || 0) &&
+        (existing.episode || 0) === (episodeId || 0);
+      window.api.saveWatchHistory({
+        id: `${mediaDetails.id}_${seasonId || 0}_${episodeId || 0}`,
+        mediaId: mediaDetails.id,
+        title: mediaDetails.title,
+        origTitle: mediaDetails.origTitle,
+        poster: mediaDetails.poster,
+        type: mediaDetails.type,
+        season: seasonId,
+        episode: episodeId,
+        translatorId: effectiveTrId,
+        translatorName: effectiveTr?.name,
+        currentTime: sameEp ? existing.currentTime || 0 : 0,
+        duration: sameEp ? existing.duration || 0 : 0,
+        percent: sameEp ? existing.percent || 0 : 0,
+        lastWatchedAt: Date.now(),
+        url: mediaDetails.url || undefined,
+      });
+    }
   };
 
   // Periodic progress saving (stable 5s interval — never re-armed on every timeupdate frame)
   useEffect(() => {
     if (!isOpen || !mediaDetails) return;
 
-    const interval = setInterval(persistProgress, 5000);
+    const interval = setInterval(() => persistProgress(), 5000);
     const onBeforeUnload = () => persistProgress();
     window.addEventListener('beforeunload', onBeforeUnload);
 
@@ -1640,7 +1676,14 @@ export const VideoPlayer: React.FC = () => {
       clearInterval(interval);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [isOpen, mediaDetails, seasonId, episodeId]);
+  }, [isOpen, mediaDetails, seasonId, episodeId, translatorId, currentEmbedUrl]);
+
+  // Persist remembered voiceover immediately when an embedded player opens
+  useEffect(() => {
+    if (isOpen && currentEmbedUrl && !isLoading && !error && mediaDetails) {
+      persistProgress();
+    }
+  }, [isOpen, currentEmbedUrl, isLoading, error, mediaDetails?.id, seasonId, episodeId, translatorId]);
 
   // Keyboard controls (customizable via Settings)
   useEffect(() => {
@@ -1861,7 +1904,7 @@ export const VideoPlayer: React.FC = () => {
   };
 
   const handleSwitchTranslator = (targetTranslatorId: number) => {
-    persistProgress();
+    persistProgress(targetTranslatorId);
     const liveTime = videoRef.current?.currentTime || 0;
     const resumePos = liveTime > 0 ? liveTime : currentTime > 0 ? currentTime : undefined;
     switchTranslator(targetTranslatorId, resumePos);

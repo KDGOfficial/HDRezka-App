@@ -29,7 +29,7 @@ const {
 const { DEFAULT_USER_SETTINGS, APP_VERSION } = loadTsModule('../src/shared/constants/index.ts');
 const { translations } = loadTsModule('../src/renderer/i18n/translations.ts');
 
-test('v0.11.0 playerGestures pure helpers validate seek intervals, tap zones, swipes, and scrub math', () => {
+test('v0.12.0 playerGestures pure helpers validate seek intervals, tap zones, swipes, and scrub math', () => {
   assert.deepEqual(SEEK_STEP_OPTIONS, [5, 10, 15, 20, 30, 60]);
   assert.equal(normalizeSeekStepSec(undefined), 10);
   assert.equal(normalizeSeekStepSec(NaN), 10);
@@ -66,8 +66,8 @@ test('v0.11.0 playerGestures pure helpers validate seek intervals, tap zones, sw
   assert.equal(isNearSystemVerticalEdge(20, 0, 60), false);
 });
 
-test('v0.11.0 VideoPlayer, SettingsPage, CSS, i18n, and Android version are wired', () => {
-  assert.equal(APP_VERSION, '0.11.0');
+test('v0.12.0 VideoPlayer, SettingsPage, CSS, i18n, and Android version are wired', () => {
+  assert.equal(APP_VERSION, '0.12.0');
   assert.equal(DEFAULT_USER_SETTINGS.player.seekStepSec, 10);
 
   const rootDir = path.resolve(__dirname, '..');
@@ -76,8 +76,8 @@ test('v0.11.0 VideoPlayer, SettingsPage, CSS, i18n, and Android version are wire
   const cssSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/styles/globals.css'), 'utf8');
   const gradleSrc = fs.readFileSync(path.join(rootDir, 'android/app/build.gradle'), 'utf8');
 
-  assert.match(gradleSrc, /versionCode\s+1100/);
-  assert.match(gradleSrc, /versionName\s+"0\.11\.0"/);
+  assert.match(gradleSrc, /versionCode\s+1200/);
+  assert.match(gradleSrc, /versionName\s+"0\.12\.0"/);
 
   assert.match(videoPlayerSrc, /normalizeSeekStepSec/);
   assert.match(videoPlayerSrc, /getTapSeekZone/);
@@ -108,6 +108,6 @@ test('v0.11.0 VideoPlayer, SettingsPage, CSS, i18n, and Android version are wire
     assert.ok(translations[loc].player.speedHold2x);
     assert.ok(translations[loc].player.swipeFullscreenHint);
     assert.ok(translations[loc].player.swipeCollapseHint);
-    assert.match(translations[loc].whatsNew.f1_title, /0\.11\.0/);
+    assert.match(translations[loc].whatsNew.f1_title, /0\.12\.0/);
   }
 });

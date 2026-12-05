@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS watch_history (
   type TEXT NOT NULL,
   season INTEGER,
   episode INTEGER,
+  translator_id INTEGER,
+  translator_name TEXT,
   current_time REAL NOT NULL,
   duration REAL NOT NULL,
   percent REAL NOT NULL,

@@ -29,6 +29,7 @@ import {
   getAgeRatingBadgeClass,
   selectPreferredTranslatorId,
   findMatchingWatchHistory,
+  findSavedTranslatorId,
 } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
@@ -53,15 +54,18 @@ export const DetailsPage: React.FC = () => {
   const [details, setDetails] = useState<MediaDetails | null>(selectedMediaDetails);
   const [loading, setLoading] = useState<boolean>(!selectedMediaDetails);
   const [isFetchingDetails, setIsFetchingDetails] = useState<boolean>(false);
-  const [selectedTranslatorId, setSelectedTranslatorId] = useState<number>(() =>
-    selectedMediaDetails?.translators?.length
+  const [selectedTranslatorId, setSelectedTranslatorId] = useState<number>(() => {
+    const initialHistory = findMatchingWatchHistory(watchHistory, selectedMediaDetails);
+    return selectedMediaDetails?.translators?.length
       ? selectPreferredTranslatorId(selectedMediaDetails.translators, uiLanguage, {
           currentTranslatorId: selectedMediaDetails.currentTranslatorId,
           type: selectedMediaDetails.type,
           country: selectedMediaDetails.country,
+          savedTranslatorId: initialHistory?.translatorId,
+          savedTranslatorName: initialHistory?.translatorName,
         })
-      : (selectedMediaDetails?.currentTranslatorId ?? 56)
-  );
+      : (selectedMediaDetails?.currentTranslatorId ?? 56);
+  });
   const [selectedSeasonId, setSelectedSeasonId] = useState<number>(1);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [loadingEpisodes, setLoadingEpisodes] = useState<boolean>(false);
@@ -73,6 +77,8 @@ export const DetailsPage: React.FC = () => {
   const [backdropFailed, setBackdropFailed] = useState<boolean>(false);
   const triedPostersRef = useRef<Set<string>>(new Set());
   const syncedResumeSeasonRef = useRef<string | null>(null);
+  const syncedSavedTranslatorKeyRef = useRef<string | null>(null);
+  const openedAtRef = useRef<number>(Date.now());
   const userPickedTranslatorRef = useRef<boolean>(false);
   const detailsReqSeqRef = useRef<number>(0);
   const episodesReqSeqRef = useRef<number>(0);
@@ -102,11 +108,53 @@ export const DetailsPage: React.FC = () => {
     }
   }, [details?.id, seasons, lastWatch?.season]);
 
+  // Sync remembered voiceover from watch history (including async load and updates after closing VideoPlayer)
+  useEffect(() => {
+    if (!details?.translators?.length || !lastWatch) return;
+    if (typeof lastWatch.translatorId !== 'number' && !lastWatch.translatorName) return;
+    const savedKey = `${details.id}|${lastWatch.lastWatchedAt || 0}|${lastWatch.translatorId ?? ''}|${lastWatch.translatorName || ''}`;
+    if (syncedSavedTranslatorKeyRef.current === savedKey) return;
+    const isFreshSession = (lastWatch.lastWatchedAt || 0) > openedAtRef.current;
+    syncedSavedTranslatorKeyRef.current = savedKey;
+    if (userPickedTranslatorRef.current && !isFreshSession) return;
+
+    const rememberedId = findSavedTranslatorId(
+      details.translators,
+      lastWatch.translatorId,
+      lastWatch.translatorName
+    );
+    if (rememberedId === null) return;
+    if (isFreshSession) {
+      userPickedTranslatorRef.current = false;
+    }
+    if (rememberedId !== selectedTranslatorId) {
+      setSelectedTranslatorId(rememberedId);
+      if (
+        window.api &&
+        (details.type === 'series' || details.type === 'animation' || details.type === 'cartoons')
+      ) {
+        const epSeq = ++episodesReqSeqRef.current;
+        const detailsId = details.id;
+        window.api
+          .getSeriesEpisodes(detailsId, rememberedId)
+          .then((newSeasons) => {
+            if (epSeq !== episodesReqSeqRef.current) return;
+            if (newSeasons && newSeasons.length > 0) {
+              setSeasons(newSeasons);
+              setSelectedSeasonId((prev) => (newSeasons.some((s: Season) => s.id === prev) ? prev : newSeasons[0].id));
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  }, [details?.id, details?.translators, lastWatch?.lastWatchedAt, lastWatch?.translatorId, lastWatch?.translatorName]);
+
   useEffect(() => {
     if (prevMirrorRef.current === activeMirror) return;
     prevMirrorRef.current = activeMirror;
     if (selectedMediaId) {
       syncedResumeSeasonRef.current = null;
+      syncedSavedTranslatorKeyRef.current = null;
       loadMediaDetails(selectedMediaId);
     }
   }, [activeMirror, selectedMediaId]);
@@ -114,17 +162,25 @@ export const DetailsPage: React.FC = () => {
   useEffect(() => {
     if (selectedMediaId) {
       userPickedTranslatorRef.current = false;
+      syncedSavedTranslatorKeyRef.current = null;
+      openedAtRef.current = Date.now();
       loadWatchHistory();
       if (selectedMediaDetails) {
         setDetails(selectedMediaDetails);
         setSeasons(selectedMediaDetails.seasons || []);
         if (selectedMediaDetails.translators && selectedMediaDetails.translators.length > 0) {
           const lang = useSettingsStore.getState().settings.language || 'ru';
+          const preloadedHistory = findMatchingWatchHistory(
+            useMediaStore.getState().watchHistory,
+            selectedMediaDetails
+          );
           setSelectedTranslatorId(
             selectPreferredTranslatorId(selectedMediaDetails.translators, lang, {
               currentTranslatorId: selectedMediaDetails.currentTranslatorId,
               type: selectedMediaDetails.type,
               country: selectedMediaDetails.country,
+              savedTranslatorId: preloadedHistory?.translatorId,
+              savedTranslatorName: preloadedHistory?.translatorName,
             })
           );
         }
@@ -140,6 +196,8 @@ export const DetailsPage: React.FC = () => {
       currentTranslatorId: details.currentTranslatorId,
       type: details.type,
       country: details.country,
+      savedTranslatorId: lastWatch?.translatorId,
+      savedTranslatorName: lastWatch?.translatorName,
     });
     if (preferredId !== selectedTranslatorId) {
       setSelectedTranslatorId(preferredId);
@@ -186,6 +244,7 @@ export const DetailsPage: React.FC = () => {
       if (data && !data.antiBot) {
         useSettingsStore.getState().recordTasteSignal(data, 'view');
       }
+      const latestHistory = findMatchingWatchHistory(useMediaStore.getState().watchHistory, data);
       let autoSelectedTrId: number | undefined;
       if (data.translators && data.translators.length > 0) {
         const keepManualPick =
@@ -196,13 +255,17 @@ export const DetailsPage: React.FC = () => {
             currentTranslatorId: data.currentTranslatorId,
             type: data.type,
             country: data.country,
+            savedTranslatorId: latestHistory?.translatorId,
+            savedTranslatorName: latestHistory?.translatorName,
           });
           setSelectedTranslatorId(autoSelectedTrId);
+          if (latestHistory && (typeof latestHistory.translatorId === 'number' || latestHistory.translatorName)) {
+            syncedSavedTranslatorKeyRef.current = `${data.id}|${latestHistory.lastWatchedAt || 0}|${latestHistory.translatorId ?? ''}|${latestHistory.translatorName || ''}`;
+          }
         }
       }
       if (data.seasons && data.seasons.length > 0) {
         setSeasons(data.seasons);
-        const latestHistory = findMatchingWatchHistory(useMediaStore.getState().watchHistory, data);
         const resumeSeason = latestHistory?.season;
         if (resumeSeason && data.seasons.some((s: Season) => s.id === resumeSeason)) {
           setSelectedSeasonId(resumeSeason);
@@ -281,6 +344,8 @@ export const DetailsPage: React.FC = () => {
           currentTranslatorId: details.currentTranslatorId,
           type: details.type,
           country: details.country,
+          savedTranslatorId: lastWatch?.translatorId,
+          savedTranslatorName: lastWatch?.translatorName,
         });
 
     const isExplicitEpisode = seasonId !== undefined || episodeId !== undefined;

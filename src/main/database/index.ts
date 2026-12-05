@@ -61,6 +61,7 @@ export function sanitizeStorageMojibake(data: StorageData): StorageData {
     for (const item of data.watchHistory) {
       if (item.title) item.title = fixMojibake(item.title);
       if (item.origTitle) item.origTitle = fixMojibake(item.origTitle);
+      if (item.translatorName) item.translatorName = fixMojibake(item.translatorName);
     }
   }
   if (Array.isArray(data.favorites)) {
@@ -616,6 +617,14 @@ export class AppDatabase {
       try {
         this.db = new DatabaseSync(this.dbPath);
         this.db.exec(SCHEMA_V1);
+        const cols = this.db.prepare('PRAGMA table_info(watch_history)').all() as Array<{ name: string }>;
+        const colNames = new Set(cols.map((c) => c.name));
+        if (!colNames.has('translator_id')) {
+          this.db.exec('ALTER TABLE watch_history ADD COLUMN translator_id INTEGER');
+        }
+        if (!colNames.has('translator_name')) {
+          this.db.exec('ALTER TABLE watch_history ADD COLUMN translator_name TEXT');
+        }
         console.log('[AppDatabase] Initialized with node:sqlite at', this.dbPath);
         return;
       } catch (err) {
@@ -642,6 +651,8 @@ export class AppDatabase {
         type: r.type,
         season: r.season,
         episode: r.episode,
+        ...(typeof r.translator_id === 'number' ? { translatorId: r.translator_id } : {}),
+        ...(r.translator_name ? { translatorName: r.translator_name } : {}),
         currentTime: r.current_time,
         duration: r.duration,
         percent: r.percent,
@@ -657,18 +668,22 @@ export class AppDatabase {
   public saveWatchHistory(entry: WatchHistoryEntry): void {
     if (entry.title) entry.title = fixMojibake(entry.title);
     if (entry.origTitle) entry.origTitle = fixMojibake(entry.origTitle);
+    if (entry.translatorName) entry.translatorName = fixMojibake(entry.translatorName);
+    const hasTrId = typeof entry.translatorId === 'number' && Number.isFinite(entry.translatorId);
 
     if (this.db) {
       const stmt = this.db.prepare(`
-        INSERT INTO watch_history (id, media_id, title, orig_title, poster, type, season, episode, current_time, duration, percent, last_watched_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO watch_history (id, media_id, title, orig_title, poster, type, season, episode, translator_id, translator_name, current_time, duration, percent, last_watched_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           current_time = excluded.current_time,
           duration = excluded.duration,
           percent = excluded.percent,
           last_watched_at = excluded.last_watched_at,
           season = excluded.season,
-          episode = excluded.episode
+          episode = excluded.episode,
+          translator_id = CASE WHEN excluded.translator_id IS NOT NULL THEN excluded.translator_id ELSE watch_history.translator_id END,
+          translator_name = CASE WHEN excluded.translator_id IS NOT NULL OR excluded.translator_name IS NOT NULL THEN excluded.translator_name ELSE watch_history.translator_name END
       `);
       stmt.run(
         entry.id,
@@ -679,6 +694,8 @@ export class AppDatabase {
         entry.type,
         entry.season || null,
         entry.episode || null,
+        hasTrId ? entry.translatorId : null,
+        entry.translatorName || null,
         entry.currentTime,
         entry.duration,
         entry.percent,
@@ -689,9 +706,12 @@ export class AppDatabase {
 
     const list = this.storage.watchHistory || [];
     const idx = list.findIndex((w) => w.id === entry.id || w.mediaId === entry.mediaId);
+    const prev = idx >= 0 ? list[idx] : undefined;
     const updated: WatchHistoryEntry = {
       ...entry,
-      url: entry.url || (idx >= 0 ? list[idx].url : undefined),
+      url: entry.url || prev?.url,
+      translatorId: hasTrId ? entry.translatorId : prev?.translatorId,
+      translatorName: hasTrId ? entry.translatorName : (entry.translatorName || prev?.translatorName),
       lastWatchedAt: entry.lastWatchedAt || Date.now(),
     };
     if (idx >= 0) {

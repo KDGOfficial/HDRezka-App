@@ -703,17 +703,82 @@ export function detectTranslatorLanguage(
   return 'ru';
 }
 
+function cleanTranslatorFull(raw?: string): string {
+  return (raw || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+function cleanTranslatorBase(raw?: string): string {
+  return (raw || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Resolves a previously watched voiceover against the current translator list.
+ * Guards against cross-mirror synthetic ID collisions by checking savedTranslatorName when present.
+ */
+export function findSavedTranslatorId(
+  translators: TranslatorLike[] | undefined | null,
+  savedTranslatorId?: number,
+  savedTranslatorName?: string
+): number | null {
+  if (!translators || translators.length === 0) return null;
+  const hasSavedId = typeof savedTranslatorId === 'number' && Number.isFinite(savedTranslatorId);
+  const savedFull = cleanTranslatorFull(savedTranslatorName);
+  const savedBase = cleanTranslatorBase(savedTranslatorName);
+
+  if (hasSavedId) {
+    const byId = translators.find((t) => t.id === savedTranslatorId);
+    if (byId) {
+      if (!savedFull) return byId.id;
+      const byIdFull = cleanTranslatorFull(byId.name);
+      const byIdBase = cleanTranslatorBase(byId.name);
+      if (byIdFull === savedFull || (savedBase.length >= 2 && byIdBase === savedBase)) {
+        return byId.id;
+      }
+    }
+  }
+
+  if (savedFull) {
+    const byExact = translators.find((t) => cleanTranslatorFull(t.name) === savedFull);
+    if (byExact) return byExact.id;
+  }
+
+  if (savedBase.length >= 2) {
+    const byBase = translators.find((t) => cleanTranslatorBase(t.name) === savedBase);
+    if (byBase) return byBase.id;
+  }
+
+  return null;
+}
+
 /**
  * Picks the best voiceover ID for the active UI language ('ru' | 'uk' | 'en').
- * If no voiceover matches the UI language, falls back to Russian ('ru'), and finally to site default / first item.
+ * If a saved voiceover from watch history matches, it takes priority.
+ * Otherwise falls back to UI language, then Russian ('ru'), and finally site default / first item.
  */
 export function selectPreferredTranslatorId(
   translators: TranslatorLike[] | undefined | null,
   uiLanguage: 'ru' | 'uk' | 'en' = 'ru',
-  options: { currentTranslatorId?: number; type?: string; country?: string } = {}
+  options: {
+    currentTranslatorId?: number;
+    type?: string;
+    country?: string;
+    savedTranslatorId?: number;
+    savedTranslatorName?: string;
+  } = {}
 ): number {
   if (!translators || translators.length === 0) {
     return typeof options.currentTranslatorId === 'number' ? options.currentTranslatorId : 0;
+  }
+
+  const remembered = findSavedTranslatorId(translators, options.savedTranslatorId, options.savedTranslatorName);
+  if (remembered !== null) {
+    return remembered;
   }
 
   const ctx = { type: options.type, country: options.country };
