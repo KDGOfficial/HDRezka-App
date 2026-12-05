@@ -39,6 +39,7 @@ import {
   AUTHOR_GITHUB_URL,
 } from '../../shared/constants';
 import { HotkeyAction } from '../../shared/types';
+import { SEEK_STEP_OPTIONS, normalizeSeekStepSec } from '../../shared/playerGestures';
 import { buildShortcutFromEvent, formatShortcutLabel } from '../../shared/utils';
 import { useTranslation } from '../i18n';
 import { SyncSettingsCard } from '../components/SyncSettingsCard';
@@ -907,7 +908,7 @@ export const SettingsPage: React.FC = () => {
               />
             </label>
 
-            <div className="flex items-center justify-between p-4 rounded-2xl bg-white/[0.04] border border-white/[0.07] sm:col-span-2">
+            <div className="flex items-center justify-between p-4 rounded-2xl bg-white/[0.04] border border-white/[0.07]">
               <div>
                 <div className="text-xs font-bold text-white">{t.settings.defaultQuality}</div>
                 <div className="text-[11px] text-zinc-400 mt-0.5">{t.settings.defaultQualityDesc}</div>
@@ -924,6 +925,29 @@ export const SettingsPage: React.FC = () => {
                 <option value="720p" className="bg-[#140E12]">720p</option>
                 <option value="480p" className="bg-[#140E12]">480p</option>
                 <option value="360p" className="bg-[#140E12]">360p</option>
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-white/[0.04] border border-white/[0.07]">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white">{t.settings.seekInterval}</div>
+                <div className="text-[11px] text-zinc-400 mt-0.5">{t.settings.seekIntervalDesc}</div>
+              </div>
+              <select
+                aria-label={t.settings.seekInterval}
+                value={normalizeSeekStepSec(settings.player.seekStepSec)}
+                onChange={(e) =>
+                  updateSettings({
+                    player: { ...settings.player, seekStepSec: normalizeSeekStepSec(Number(e.target.value)) },
+                  })
+                }
+                className="bg-[#0B070A] border border-white/[0.12] rounded-full px-4 py-1.5 text-xs text-white outline-none focus:border-brand-ember cursor-pointer font-bold flex-shrink-0"
+              >
+                {SEEK_STEP_OPTIONS.map((sec) => (
+                  <option key={sec} value={sec} className="bg-[#140E12]">
+                    {sec} {t.settings.seekSecondsUnit}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

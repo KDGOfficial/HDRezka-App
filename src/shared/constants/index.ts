@@ -1,7 +1,7 @@
 import { UserSettings, HotkeysConfig, SubtitleStyle, UpdateTier } from '../types';
 
 export const APP_NAME = 'HDREZKA';
-export const APP_VERSION = '0.10.7';
+export const APP_VERSION = '0.11.0';
 export const GITHUB_REPO = 'KDGOfficial/HDRezka-App';
 export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-App/releases/latest';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/HDRezkaPC';
@@ -209,6 +209,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     playbackSpeed: 1.0,
     volume: 0.8,
     fullscreenOnPlay: false,
+    seekStepSec: 10,
   },
   hotkeys: { ...DEFAULT_HOTKEYS },
   subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE },

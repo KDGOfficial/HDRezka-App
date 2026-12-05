@@ -295,6 +295,7 @@ export interface UserSettings {
     playbackSpeed: number;
     volume: number;
     fullscreenOnPlay: boolean;
+    seekStepSec?: number;
   };
   hotkeys: HotkeysConfig;
   subtitleStyle?: SubtitleStyle;

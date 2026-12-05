@@ -1857,6 +1857,33 @@ html[data-layout="phone"] .mobile-library-switcher {
   }
 }
 
+@media (pointer: coarse) {
+  .player-seek-bar {
+    min-block-size: 44px;
+  }
+}
+
+@keyframes playerGesturePulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .player-gesture-ripple {
+    animation: playerGesturePulse 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
 /* Compact chrome on landscape phones (short viewport height) */
 @media (max-height: 500px) and (orientation: landscape) {
   .mobile-top-bar {

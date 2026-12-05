@@ -30,6 +30,9 @@ import {
   Check,
   ArrowUpDown,
   Headphones,
+  ChevronsLeft,
+  ChevronsRight,
+  FastForward,
 } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useMediaStore } from '../stores/useMediaStore';
@@ -55,6 +58,13 @@ import {
   getNextEpisodeTarget,
 } from '../../shared/utils';
 import { DEFAULT_HOTKEYS, BROWSER_USER_AGENT, DEFAULT_SUBTITLE_STYLE } from '../../shared/constants';
+import {
+  normalizeSeekStepSec,
+  getTapSeekZone,
+  classifySwipeGesture,
+  computeHorizontalScrubTarget,
+  isNearSystemVerticalEdge,
+} from '../../shared/playerGestures';
 import type { SubtitleStyle } from '../../shared/types';
 import appLogo from '../assets/logo.png';
 
@@ -169,6 +179,7 @@ export const VideoPlayer: React.FC = () => {
 
   const customHotkeys = useSettingsStore((s) => s.settings.hotkeys);
   const autoPlayNextEpisode = useSettingsStore((s) => s.settings.player.autoPlayNextEpisode);
+  const seekStepSec = normalizeSeekStepSec(useSettingsStore((s) => s.settings.player.seekStepSec));
   const isSearchingMirrors = useSettingsStore((s) => s.isFindingMirrors || s.isCheckingMirrors);
   const hotkeys = { ...DEFAULT_HOTKEYS, ...(customHotkeys || {}) };
   const {
@@ -203,6 +214,15 @@ export const VideoPlayer: React.FC = () => {
   const [showScaleMenu, setShowScaleMenu] = useState(false);
   const [videoFit, setVideoFit] = useState<'contain' | '16:10' | '21:9' | '4:3' | 'cover' | 'fill'>('contain');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [doubleTapFeedback, setDoubleTapFeedback] = useState<{
+    side: 'left' | 'right';
+    totalSec: number;
+    pulseId: number;
+  } | null>(null);
+  const [isHoldSpeedActive, setIsHoldSpeedActive] = useState(false);
+  const [scrubPreview, setScrubPreview] = useState<{ targetTime: number; deltaSec: number } | null>(null);
+  const [seekbarDragTime, setSeekbarDragTime] = useState<number | null>(null);
+  const [verticalSwipeHint, setVerticalSwipeHint] = useState<'up' | 'down' | null>(null);
   const [resolvedSubtitle, setResolvedSubtitle] = useState<{ url: string; label: string; lang: string } | null>(null);
   const [isLoadingSubtitle, setIsLoadingSubtitle] = useState(false);
   const subtitleBlobRef = useRef<string | null>(null);
@@ -229,10 +249,43 @@ export const VideoPlayer: React.FC = () => {
   const audioTrackIndexRef = useRef<number | undefined>(streamData?.audioTrackIndex);
   const announcedStreamRef = useRef<string | null>(null);
   const pendingSeasonToastRef = useRef<{ key: string; message: string } | null>(null);
+  const suppressTouchCompatUntilRef = useRef(0);
+  const activeTouchGestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    videoStartTime: number;
+    rect: DOMRect;
+    mode: 'pending' | 'speed2x' | 'scrub' | 'swipe-vertical';
+    lastDy: number;
+    savedSpeed: number;
+    scrubTargetTime: number | null;
+    cleanup: () => void;
+  } | null>(null);
+  const longPressTimerRef = useRef<any>(null);
+  const singleTapTimerRef = useRef<any>(null);
+  const lastTapRef = useRef<{ time: number; zone: 'left' | 'center' | 'right' } | null>(null);
+  const seekStreakRef = useRef<{ side: 'left' | 'right'; totalSec: number; expiresAt: number } | null>(null);
+  const seekRippleTimerRef = useRef<any>(null);
+  const lastSeekbarCommitRef = useRef(0);
+  const isFullscreenRef = useRef(isFullscreen);
+  const playbackSpeedRef = useRef(playbackSpeed);
+  const seekStepSecRef = useRef(seekStepSec);
+  const durationRef = useRef(duration);
+  const isUiLockedRef = useRef(isUiLocked);
+  const activeMenuRef = useRef(activeMenu);
+  const showScaleMenuRef = useRef(showScaleMenu);
 
   showControlsRef.current = showControls;
   currentQualityRef.current = currentQuality;
   audioTrackIndexRef.current = streamData?.audioTrackIndex;
+  isFullscreenRef.current = isFullscreen;
+  playbackSpeedRef.current = playbackSpeed;
+  seekStepSecRef.current = seekStepSec;
+  durationRef.current = duration;
+  isUiLockedRef.current = isUiLocked;
+  activeMenuRef.current = activeMenu;
+  showScaleMenuRef.current = showScaleMenu;
 
   // Apply multi-audio track index immediately if it changes on an active HLS session
   useEffect(() => {
@@ -288,15 +341,67 @@ export const VideoPlayer: React.FC = () => {
     mediaDetails?.translators?.find((tr) => tr.id === translatorId) || mediaDetails?.translators?.[0];
   const effectiveVolume = isMuted ? 0 : volume;
   const effectivePercent = Math.round(effectiveVolume * 100);
-  const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const displayedTime =
+    scrubPreview !== null ? scrubPreview.targetTime : seekbarDragTime !== null ? seekbarDragTime : currentTime;
+  const progressPercent = duration > 0 ? Math.min(100, (displayedTime / duration) * 100) : 0;
   const bufferedPercent = duration > 0 ? Math.min(100, (buffered / duration) * 100) : 0;
+
+  const restoreAndroidImmersiveUi = () => {
+    if (isCapacitorNative()) {
+      import('@capacitor/status-bar')
+        .then(({ StatusBar }) => {
+          StatusBar.show().catch(() => {});
+        })
+        .catch(() => {});
+    }
+    if (isAndroidPlatform()) {
+      try {
+        (screen.orientation as any)?.unlock?.();
+      } catch {}
+    }
+  };
+
+  const enterFullscreen = () => {
+    containerRef.current?.requestFullscreen?.().catch(() => {});
+    if (isAndroidPlatform() || isCapacitorNative()) {
+      setIsFullscreen(true);
+      if (isCapacitorNative()) {
+        import('@capacitor/status-bar')
+          .then(({ StatusBar }) => {
+            StatusBar.hide().catch(() => {});
+          })
+          .catch(() => {});
+      }
+      if (isAndroidPlatform()) {
+        try {
+          (screen.orientation as any)?.lock?.('landscape')?.catch?.(() => {});
+        } catch {}
+      }
+    }
+  };
+
+  const exitFullscreen = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    if (isAndroidPlatform() || isCapacitorNative()) {
+      setIsFullscreen(false);
+      restoreAndroidImmersiveUi();
+    }
+  };
 
   // Sync window pin state on mount or open, and keep fullscreen state accurate on OS/Escape exits
   useEffect(() => {
     if (isOpen && window.api?.isAlwaysOnTop) {
       window.api.isAlwaysOnTop().then(setIsPinned);
     }
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFsChange = () => {
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (!fs) {
+        restoreAndroidImmersiveUi();
+      }
+    };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => {
       document.removeEventListener('fullscreenchange', onFsChange);
@@ -441,6 +546,272 @@ export const VideoPlayer: React.FC = () => {
   };
 
   const handleVideoPointerDown = (e: React.PointerEvent<HTMLVideoElement>) => {
+    if (e.pointerType !== 'mouse') {
+      if (error || isLoading || currentEmbedUrl) return;
+      if (activeTouchGestureRef.current) return;
+
+      const el = e.currentTarget;
+      const pointerId = e.pointerId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const rect = (containerRef.current || el).getBoundingClientRect();
+      const videoEl = videoRef.current;
+      const videoStartTime = videoEl?.currentTime || 0;
+      const savedSpeed = playbackSpeedRef.current;
+
+      suppressTouchCompatUntilRef.current = performance.now() + 500;
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+
+      const state = {
+        pointerId,
+        startX,
+        startY,
+        videoStartTime,
+        rect,
+        mode: 'pending' as 'pending' | 'speed2x' | 'scrub' | 'swipe-vertical',
+        lastDy: 0,
+        savedSpeed,
+        scrubTargetTime: null as number | null,
+        cleanup: () => {},
+      };
+
+      const clearLongPress = () => {
+        if (longPressTimerRef.current) {
+          clearTimeout(longPressTimerRef.current);
+          longPressTimerRef.current = null;
+        }
+      };
+
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        const active = activeTouchGestureRef.current;
+        const v = videoRef.current;
+        if (!active || active !== state || active.mode !== 'pending' || !v || v.paused) return;
+        active.mode = 'speed2x';
+        v.playbackRate = 2.0;
+        setIsHoldSpeedActive(true);
+        try {
+          navigator.vibrate?.(12);
+        } catch {}
+      }, 320);
+
+      let finished = false;
+      const cleanup = () => {
+        if (finished) return;
+        finished = true;
+        clearLongPress();
+        if (activeTouchGestureRef.current === state) {
+          activeTouchGestureRef.current = null;
+        }
+        try {
+          if (el.hasPointerCapture(pointerId)) {
+            el.releasePointerCapture(pointerId);
+          }
+        } catch {}
+        el.removeEventListener('pointermove', onTouchMove);
+        el.removeEventListener('pointerup', onTouchUp);
+        el.removeEventListener('pointercancel', onTouchCancel);
+        el.removeEventListener('lostpointercapture', onTouchCancel);
+      };
+      state.cleanup = cleanup;
+      activeTouchGestureRef.current = state;
+
+      const onTouchMove = (moveEvt: PointerEvent) => {
+        if (moveEvt.pointerId !== pointerId || activeTouchGestureRef.current !== state) return;
+        const dx = moveEvt.clientX - state.startX;
+        const dy = moveEvt.clientY - state.startY;
+        const videoDur =
+          durationRef.current > 0
+            ? durationRef.current
+            : Number.isFinite(videoRef.current?.duration)
+              ? videoRef.current!.duration
+              : 0;
+
+        if (state.mode === 'pending' && Math.hypot(dx, dy) > 14) {
+          clearLongPress();
+        }
+
+        if (state.mode === 'pending') {
+          const gesture = classifySwipeGesture(dx, dy, { minHorizontal: 24, minVertical: 48 });
+          if (gesture === 'scrub' && videoDur > 0) {
+            state.mode = 'scrub';
+            const scrub = computeHorizontalScrubTarget(state.videoStartTime, dx, state.rect.width, videoDur);
+            state.scrubTargetTime = scrub.targetTime;
+            setScrubPreview(scrub);
+            return;
+          }
+          if (
+            (gesture === 'swipe-up' || gesture === 'swipe-down') &&
+            !isNearSystemVerticalEdge(state.startY, state.rect.top, state.rect.height) &&
+            activeMenuRef.current === 'none' &&
+            !showScaleMenuRef.current
+          ) {
+            state.mode = 'swipe-vertical';
+            state.lastDy = dy;
+            setVerticalSwipeHint(dy <= -64 ? 'up' : dy >= 64 ? 'down' : null);
+            return;
+          }
+          return;
+        }
+
+        if (state.mode === 'speed2x') {
+          if (Math.abs(dx) >= 28 && Math.abs(dx) > Math.abs(dy) * 1.4 && videoDur > 0) {
+            if (videoRef.current) {
+              videoRef.current.playbackRate = state.savedSpeed;
+            }
+            setIsHoldSpeedActive(false);
+            state.mode = 'scrub';
+            const scrub = computeHorizontalScrubTarget(state.videoStartTime, dx, state.rect.width, videoDur);
+            state.scrubTargetTime = scrub.targetTime;
+            setScrubPreview(scrub);
+          }
+          return;
+        }
+
+        if (state.mode === 'scrub') {
+          const scrub = computeHorizontalScrubTarget(state.videoStartTime, dx, state.rect.width, videoDur);
+          state.scrubTargetTime = scrub.targetTime;
+          setScrubPreview(scrub);
+          return;
+        }
+
+        if (state.mode === 'swipe-vertical') {
+          state.lastDy = dy;
+          setVerticalSwipeHint(dy <= -64 ? 'up' : dy >= 64 ? 'down' : null);
+        }
+      };
+
+      const finishGesture = (commit: boolean, upEvt?: PointerEvent) => {
+        if (activeTouchGestureRef.current !== state && finished) return;
+        cleanup();
+        suppressTouchCompatUntilRef.current = performance.now() + 450;
+
+        if (state.mode === 'speed2x') {
+          if (videoRef.current) {
+            videoRef.current.playbackRate = state.savedSpeed;
+          }
+          setIsHoldSpeedActive(false);
+          return;
+        }
+
+        if (state.mode === 'scrub') {
+          const targetTime = state.scrubTargetTime;
+          setScrubPreview(null);
+          if (commit && targetTime !== null && videoRef.current) {
+            userSeekedRef.current = true;
+            dismissResumeOffer();
+            videoRef.current.currentTime = targetTime;
+            setCurrentTime(targetTime);
+          }
+          return;
+        }
+
+        if (state.mode === 'swipe-vertical') {
+          setVerticalSwipeHint(null);
+          if (commit) {
+            if (state.lastDy <= -64) {
+              if (!isFullscreenRef.current && !document.fullscreenElement) {
+                enterFullscreen();
+              }
+            } else if (state.lastDy >= 64) {
+              if (isFullscreenRef.current || document.fullscreenElement) {
+                exitFullscreen();
+              } else {
+                handleClose();
+              }
+            }
+          }
+          return;
+        }
+
+        if (state.mode === 'pending' && commit && upEvt) {
+          const now = performance.now();
+          const zone = getTapSeekZone(upEvt.clientX, state.rect.left, state.rect.width);
+          const stepSec = seekStepSecRef.current;
+
+          const triggerTapSeek = (side: 'left' | 'right', nextTotal: number) => {
+            seekDelta(side === 'left' ? -stepSec : stepSec);
+            seekStreakRef.current = { side, totalSec: nextTotal, expiresAt: now + 650 };
+            setDoubleTapFeedback({ side, totalSec: nextTotal, pulseId: Date.now() });
+            if (seekRippleTimerRef.current) clearTimeout(seekRippleTimerRef.current);
+            seekRippleTimerRef.current = setTimeout(() => {
+              setDoubleTapFeedback(null);
+              seekStreakRef.current = null;
+            }, 650);
+            try {
+              navigator.vibrate?.(10);
+            } catch {}
+          };
+
+          const streak = seekStreakRef.current;
+          if ((zone === 'left' || zone === 'right') && streak && now < streak.expiresAt && streak.side === zone) {
+            if (singleTapTimerRef.current) {
+              clearTimeout(singleTapTimerRef.current);
+              singleTapTimerRef.current = null;
+            }
+            lastTapRef.current = null;
+            triggerTapSeek(zone, streak.totalSec + stepSec);
+            return;
+          }
+
+          const lastTap = lastTapRef.current;
+          if (lastTap && now - lastTap.time <= 280 && lastTap.zone === zone) {
+            if (singleTapTimerRef.current) {
+              clearTimeout(singleTapTimerRef.current);
+              singleTapTimerRef.current = null;
+            }
+            lastTapRef.current = null;
+            if (zone === 'left' || zone === 'right') {
+              triggerTapSeek(zone, stepSec);
+            } else {
+              togglePlay();
+            }
+            return;
+          }
+
+          lastTapRef.current = { time: now, zone };
+          if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = setTimeout(() => {
+            singleTapTimerRef.current = null;
+            lastTapRef.current = null;
+            if (isUiLockedRef.current) {
+              toggleUiLock();
+            } else if (activeMenuRef.current !== 'none' || showScaleMenuRef.current) {
+              setActiveMenu('none');
+              setShowScaleMenu(false);
+            } else if (showControlsRef.current) {
+              if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+              setShowControls(false);
+            } else {
+              resetHideTimer();
+            }
+          }, 260);
+        }
+      };
+
+      const onTouchUp = (upEvt: PointerEvent) => {
+        if (upEvt.pointerId !== pointerId) return;
+        finishGesture(true, upEvt);
+      };
+
+      const onTouchCancel = (cancelEvt: PointerEvent) => {
+        if (cancelEvt.pointerId !== pointerId) return;
+        finishGesture(false);
+      };
+
+      try {
+        el.setPointerCapture(pointerId);
+      } catch {}
+      el.addEventListener('pointermove', onTouchMove);
+      el.addEventListener('pointerup', onTouchUp);
+      el.addEventListener('pointercancel', onTouchCancel);
+      el.addEventListener('lostpointercapture', onTouchCancel);
+      return;
+    }
+
     if (!isPinned || e.button !== 0 || (!window.api?.moveWindow && !window.api?.setBounds)) return;
     const el = e.currentTarget;
     const pointerId = e.pointerId;
@@ -730,6 +1101,7 @@ export const VideoPlayer: React.FC = () => {
   };
 
   const handlePlayerMouseMove = (e: React.MouseEvent) => {
+    if (performance.now() < suppressTouchCompatUntilRef.current) return;
     if (isUiLocked || isDraggingWindowRef.current) return;
     const prev = lastPointerPosRef.current;
     if (prev && prev.x === e.clientX && prev.y === e.clientY) return;
@@ -803,9 +1175,34 @@ export const VideoPlayer: React.FC = () => {
     if (isOpen) {
       setShowControls(false);
       lastPointerPosRef.current = null;
+    } else {
+      restoreAndroidImmersiveUi();
+      setIsFullscreen(false);
+      setIsHoldSpeedActive(false);
+      setDoubleTapFeedback(null);
+      setScrubPreview(null);
+      setSeekbarDragTime(null);
+      setVerticalSwipeHint(null);
     }
     return () => {
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      if (seekRippleTimerRef.current) {
+        clearTimeout(seekRippleTimerRef.current);
+        seekRippleTimerRef.current = null;
+      }
+      activeTouchGestureRef.current?.cleanup();
+      if (videoRef.current) {
+        videoRef.current.playbackRate = playbackSpeedRef.current;
+      }
+      restoreAndroidImmersiveUi();
     };
   }, [isOpen]);
 
@@ -1286,10 +1683,10 @@ export const VideoPlayer: React.FC = () => {
         togglePlay();
       } else if (matchesShortcut(e, hotkeys.seekBackward)) {
         e.preventDefault();
-        seekDelta(-10);
+        seekDelta(-seekStepSec);
       } else if (matchesShortcut(e, hotkeys.seekForward)) {
         e.preventDefault();
-        seekDelta(10);
+        seekDelta(seekStepSec);
       } else if (matchesShortcut(e, hotkeys.volumeUp)) {
         e.preventDefault();
         adjustVolume(0.1);
@@ -1342,6 +1739,15 @@ export const VideoPlayer: React.FC = () => {
     userSeekedRef.current = true;
     dismissResumeOffer();
     setCurrentTime(target);
+    if (seekbarDragTime !== null) {
+      setSeekbarDragTime(target);
+      const now = performance.now();
+      if (videoRef.current && now - lastSeekbarCommitRef.current >= 100) {
+        lastSeekbarCommitRef.current = now;
+        videoRef.current.currentTime = target;
+      }
+      return;
+    }
     if (videoRef.current) {
       videoRef.current.currentTime = target;
     }
@@ -1414,18 +1820,37 @@ export const VideoPlayer: React.FC = () => {
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
-    if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+    if (isFullscreen || document.fullscreenElement) {
+      exitFullscreen();
     } else {
-      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+      enterFullscreen();
     }
   };
 
   const handleClose = () => {
-    persistProgress();
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
+    activeTouchGestureRef.current?.cleanup();
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
     }
+    if (singleTapTimerRef.current) {
+      clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
+    if (seekRippleTimerRef.current) {
+      clearTimeout(seekRippleTimerRef.current);
+      seekRippleTimerRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackSpeedRef.current;
+    }
+    setIsHoldSpeedActive(false);
+    setDoubleTapFeedback(null);
+    setScrubPreview(null);
+    setSeekbarDragTime(null);
+    setVerticalSwipeHint(null);
+    persistProgress();
+    exitFullscreen();
     closePlayer();
     useMediaStore.getState().loadWatchHistory();
   };
@@ -1650,7 +2075,7 @@ export const VideoPlayer: React.FC = () => {
         ref={videoRef}
         playsInline
         crossOrigin={isElectronPlatform() ? undefined : 'anonymous'}
-        className={`${isPinned ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${useNativePipDrag ? 'drag-region ' : ''}${
+        className={`${isPinned ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer touch-none'} ${useNativePipDrag ? 'drag-region ' : ''}${
           videoFit === 'cover'
             ? 'w-full h-full object-cover'
             : videoFit === 'fill'
@@ -1664,7 +2089,11 @@ export const VideoPlayer: React.FC = () => {
                     : 'w-full h-full object-contain'
         }`}
         onPointerDown={handleVideoPointerDown}
+        onContextMenu={(e) => {
+          if (isAndroidPlatform()) e.preventDefault();
+        }}
         onClick={() => {
+          if (performance.now() < suppressTouchCompatUntilRef.current) return;
           if (didDragWindowRef.current) {
             didDragWindowRef.current = false;
             return;
@@ -1726,6 +2155,74 @@ export const VideoPlayer: React.FC = () => {
           />
         )}
       </video>
+      )}
+
+      {/* Touch Gesture Feedback Overlays (Double-Tap ±N sec, 2x Hold, Horizontal Scrub, Vertical Swipe) */}
+      {!currentEmbedUrl && doubleTapFeedback && (
+        <div
+          key={doubleTapFeedback.pulseId}
+          className={`player-gesture-ripple pointer-events-none absolute top-0 bottom-0 w-[44%] z-[25] flex flex-col items-center justify-center gap-1.5 text-white ${
+            doubleTapFeedback.side === 'left'
+              ? 'left-0 rounded-r-[50%] bg-gradient-to-r from-[#FF124F]/28 via-[#140E12]/55 to-transparent'
+              : 'right-0 rounded-l-[50%] bg-gradient-to-l from-[#FF7A00]/28 via-[#140E12]/55 to-transparent'
+          }`}
+        >
+          {doubleTapFeedback.side === 'left' ? (
+            <ChevronsLeft className="w-8 h-8 text-brand-orange drop-shadow" aria-hidden="true" />
+          ) : (
+            <ChevronsRight className="w-8 h-8 text-brand-orange drop-shadow" aria-hidden="true" />
+          )}
+          <span className="font-mono text-xs font-black tabular-nums drop-shadow">
+            {doubleTapFeedback.side === 'left' ? '−' : '+'}
+            {doubleTapFeedback.totalSec} {t.player.seekSecondsShort}
+          </span>
+        </div>
+      )}
+
+      {!currentEmbedUrl && isHoldSpeedActive && (
+        <div className="pointer-events-none absolute top-8 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full cinema-glass border border-brand-ember/60 text-white text-xs font-extrabold shadow-glow-sm flex items-center gap-2 animate-fade-in">
+          <FastForward className="w-3.5 h-3.5 text-brand-orange fill-current" aria-hidden="true" />
+          <span>{t.player.speedHold2x}</span>
+        </div>
+      )}
+
+      {!currentEmbedUrl && scrubPreview && (
+        <div className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-2xl cinema-glass border border-brand-ember/50 text-white shadow-elevated flex flex-col items-center gap-1.5 min-w-[170px] animate-fade-in">
+          <div className="flex items-center gap-2 font-mono text-sm font-black tabular-nums">
+            <span>{formatDuration(scrubPreview.targetTime)}</span>
+            <span className="text-zinc-500">/</span>
+            <span className="text-zinc-400 text-xs">{formatDuration(duration)}</span>
+          </div>
+          <span className="font-mono text-[11px] font-bold text-brand-orange tabular-nums">
+            {scrubPreview.deltaSec >= 0 ? '+' : '−'}
+            {formatDuration(Math.abs(scrubPreview.deltaSec))}
+          </span>
+          <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
+            <div
+              className="h-full rounded-full"
+              style={{
+                width: `${duration > 0 ? Math.min(100, (scrubPreview.targetTime / duration) * 100) : 0}%`,
+                background: 'linear-gradient(90deg, #FF124F 0%, #FF7A00 100%)',
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {!currentEmbedUrl && verticalSwipeHint && (
+        <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 px-4 py-2 rounded-full cinema-glass border border-white/20 text-white text-xs font-bold shadow-elevated flex items-center gap-2">
+          {verticalSwipeHint === 'up' ? (
+            <>
+              <Maximize className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+              <span>{t.player.swipeFullscreenHint}</span>
+            </>
+          ) : (
+            <>
+              <Minimize className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+              <span>{isFullscreen ? t.player.exitFullscreen : t.player.swipeCollapseHint}</span>
+            </>
+          )}
+        </div>
       )}
 
       {/* Custom subtitle overlay (live preview shown while tuning settings in a silent scene) */}
@@ -2058,8 +2555,20 @@ export const VideoPlayer: React.FC = () => {
         {/* Bottom Cinema Controls Dock */}
         <div className="player-bottom-dock no-drag pointer-events-auto bg-gradient-to-t from-[#070507]/95 via-[#070507]/65 to-transparent px-6 pb-5 pt-10 -m-6 mt-0 flex flex-col gap-3">
           {/* Ember Gradient Seekbar */}
-          <div className="relative group w-full flex items-center py-1">
-            <div className="relative w-full h-1.5 group-hover:h-2 bg-white/20 rounded-full overflow-hidden cursor-pointer transition-[height]">
+          <div className="player-seek-bar relative group w-full flex items-center py-2.5 min-h-[36px]">
+            {seekbarDragTime !== null && (
+              <div
+                className="pointer-events-none absolute -top-9 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#140E12]/95 border border-brand-ember/60 text-white font-mono text-[11px] font-black tabular-nums shadow-elevated whitespace-nowrap z-20"
+                style={{ left: `clamp(2.5rem, ${progressPercent}%, calc(100% - 2.5rem))` }}
+              >
+                {formatDuration(seekbarDragTime)}
+              </div>
+            )}
+            <div
+              className={`relative w-full ${
+                seekbarDragTime !== null ? 'h-2.5' : 'h-1.5 group-hover:h-2'
+              } bg-white/20 rounded-full overflow-hidden cursor-pointer transition-[height]`}
+            >
               <div
                 className="absolute top-0 left-0 bottom-0 bg-white/30"
                 style={{ width: `${bufferedPercent}%` }}
@@ -2074,17 +2583,44 @@ export const VideoPlayer: React.FC = () => {
             </div>
             {/* Glowing Scrubber Thumb */}
             <div
-              className="player-seek-thumb absolute w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,122,0,0.95)] pointer-events-none transform -translate-x-1/2 scale-0 group-hover:scale-100 transition-transform"
+              className={`player-seek-thumb absolute rounded-full pointer-events-none transform -translate-x-1/2 transition-transform ${
+                seekbarDragTime !== null
+                  ? 'w-4 h-4 bg-[#FF333D] ring-2 ring-white scale-125 shadow-[0_0_16px_rgba(255,51,61,0.95)]'
+                  : 'w-3.5 h-3.5 bg-white shadow-[0_0_12px_rgba(255,122,0,0.95)] scale-0 group-hover:scale-100'
+              }`}
               style={{ left: `${progressPercent}%` }}
             />
             <input
               type="range"
               min={0}
               max={duration || 100}
-              value={currentTime}
+              step={0.1}
+              value={displayedTime}
+              onPointerDown={(e) => {
+                const v = parseFloat(e.currentTarget.value);
+                setSeekbarDragTime(Number.isFinite(v) ? v : currentTime);
+              }}
+              onPointerUp={(e) => {
+                const target = parseFloat(e.currentTarget.value);
+                setSeekbarDragTime(null);
+                if (Number.isFinite(target) && videoRef.current) {
+                  userSeekedRef.current = true;
+                  dismissResumeOffer();
+                  videoRef.current.currentTime = target;
+                  setCurrentTime(target);
+                }
+              }}
+              onPointerCancel={(e) => {
+                const target = parseFloat(e.currentTarget.value);
+                setSeekbarDragTime(null);
+                if (Number.isFinite(target) && videoRef.current) {
+                  videoRef.current.currentTime = target;
+                  setCurrentTime(target);
+                }
+              }}
               onChange={handleSeek}
               aria-label={t.player.seekBar}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer touch-none"
             />
           </div>
 
@@ -2104,20 +2640,20 @@ export const VideoPlayer: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => seekDelta(-10)}
-                aria-label={t.player.seekBackward10}
+                onClick={() => seekDelta(-seekStepSec)}
+                aria-label={t.player.seekBackwardSec.replace('{sec}', String(seekStepSec))}
                 className="player-skip-btn player-ctrl-btn p-2 rounded-full hover:bg-white/[0.12] text-zinc-200 hover:text-white cursor-pointer flex-shrink-0"
-                title={`${t.player.seekBackward10Short} (${formatShortcutLabel(hotkeys.seekBackward)})`}
+                title={`${t.player.seekBackwardSec.replace('{sec}', String(seekStepSec))} (${formatShortcutLabel(hotkeys.seekBackward)})`}
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
 
               <button
                 type="button"
-                onClick={() => seekDelta(10)}
-                aria-label={t.player.seekForward10}
+                onClick={() => seekDelta(seekStepSec)}
+                aria-label={t.player.seekForwardSec.replace('{sec}', String(seekStepSec))}
                 className="player-skip-btn player-ctrl-btn p-2 rounded-full hover:bg-white/[0.12] text-zinc-200 hover:text-white cursor-pointer flex-shrink-0"
-                title={`${t.player.seekForward10Short} (${formatShortcutLabel(hotkeys.seekForward)})`}
+                title={`${t.player.seekForwardSec.replace('{sec}', String(seekStepSec))} (${formatShortcutLabel(hotkeys.seekForward)})`}
               >
                 <RotateCw className="w-4 h-4" />
               </button>
@@ -2228,7 +2764,7 @@ export const VideoPlayer: React.FC = () => {
               )}
 
               <span className="player-time text-xs font-mono font-semibold text-zinc-300 tabular-nums ml-1 whitespace-nowrap truncate">
-                {formatDuration(currentTime)}
+                {formatDuration(displayedTime)}
                 <span className="player-time-total">
                   {' '}
                   <span className="text-zinc-500">/</span> {formatDuration(duration)}

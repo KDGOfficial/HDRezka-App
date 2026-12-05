@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Cloud, FolderOpen, Smartphone, Sparkles, ShieldCheck, Check, X, ExternalLink, Send } from 'lucide-react';
+import { FastForward, Sliders, Maximize, Smartphone, Sparkles, Check, X, ExternalLink, Send } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { APP_VERSION, TELEGRAM_CHANNEL_URL } from '../../shared/constants';
 import appLogo from '../assets/logo.png';
@@ -28,27 +28,27 @@ export const WhatsNewModal: React.FC<WhatsNewModalProps> = ({ isOpen, onClose })
 
   const features = [
     {
-      icon: <Cloud className="w-4 h-4 text-brand-crimson" />,
+      icon: <FastForward className="w-4 h-4 text-brand-crimson" />,
       title: t.whatsNew.f1_title,
       desc: t.whatsNew.f1_desc,
     },
     {
-      icon: <FolderOpen className="w-4 h-4 text-brand-orange" />,
+      icon: <Sparkles className="w-4 h-4 text-brand-orange" />,
       title: t.whatsNew.f2_title,
       desc: t.whatsNew.f2_desc,
     },
     {
-      icon: <Smartphone className="w-4 h-4 text-brand-gold" />,
+      icon: <Maximize className="w-4 h-4 text-brand-gold" />,
       title: t.whatsNew.f3_title,
       desc: t.whatsNew.f3_desc,
     },
     {
-      icon: <Sparkles className="w-4 h-4 text-emerald-400" />,
+      icon: <Sliders className="w-4 h-4 text-emerald-400" />,
       title: t.whatsNew.f4_title,
       desc: t.whatsNew.f4_desc,
     },
     {
-      icon: <ShieldCheck className="w-4 h-4 text-sky-400" />,
+      icon: <Smartphone className="w-4 h-4 text-sky-400" />,
       title: t.whatsNew.f5_title,
       desc: t.whatsNew.f5_desc,
     },
