@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.15.5',
+          getVersion: () => '0.15.6',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -409,6 +409,9 @@ test('UI wiring for TrailerModal, voiceover hint, voiceover persistence, and Pri
   assert.match(trailerModalSrc, /<video/);
   assert.match(trailerModalSrc, /Hls/);
   assert.match(trailerModalSrc, /createPortal/);
+  assert.match(trailerModalSrc, /player-vol-track/);
+  assert.match(trailerModalSrc, /--control-value/);
+  assert.match(trailerModalSrc, /cinema-player-surface/);
   assert.doesNotMatch(trailerModalSrc, /<iframe/i);
   assert.doesNotMatch(trailerModalSrc, /youtube/i);
   assert.doesNotMatch(trailerModalSrc, /openTrailerOnYoutube/);

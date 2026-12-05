@@ -922,7 +922,7 @@ const COLLAPS_EMBED_URL_RE =
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.15.5';
+  public version = '0.15.6';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,

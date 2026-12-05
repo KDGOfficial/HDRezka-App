@@ -7,6 +7,7 @@ import {
   AlertCircle,
   Play,
   Pause,
+  Volume1,
   Volume2,
   VolumeX,
   Maximize,
@@ -201,6 +202,7 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
   if (!isOpen) return null;
 
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const effectiveVolumePercent = Math.round((isMuted ? 0 : volume) * 100);
 
   const modalContent = (
     <div
@@ -242,7 +244,7 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
         {/* Native Neon Ember Cinema 16:9 Video Player */}
         <div
           ref={stageRef}
-          className="relative w-full aspect-video bg-black flex items-center justify-center overflow-hidden group select-none"
+          className="cinema-player-surface relative w-full aspect-video bg-black flex items-center justify-center overflow-hidden group select-none"
         >
           {loading ? (
             <div className="flex flex-col items-center gap-3" role="status" aria-live="polite">
@@ -340,7 +342,7 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
                       )}
                     </button>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={toggleMute}
@@ -348,25 +350,42 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
                         className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
                       >
                         {isMuted || volume === 0 ? (
-                          <VolumeX className="w-4 h-4" aria-hidden="true" />
+                          <VolumeX className="w-4 h-4 text-brand-crimson" aria-hidden="true" />
+                        ) : volume < 0.5 ? (
+                          <Volume1 className="w-4 h-4" aria-hidden="true" />
                         ) : (
                           <Volume2 className="w-4 h-4" aria-hidden="true" />
                         )}
                       </button>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={isMuted ? 0 : volume}
-                        aria-label={t.player.volume}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setVolume(v);
-                          if (v > 0 && isMuted) setIsMuted(false);
-                        }}
-                        className="w-16 sm:w-20 ember-range cursor-pointer"
-                      />
+
+                      <div className="player-vol-track flex items-center w-24 h-6">
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={effectiveVolumePercent}
+                          onChange={(e) => {
+                            const v = Number(e.target.value) / 100;
+                            setVolume(v);
+                            if (v > 0 && isMuted) setIsMuted(false);
+                          }}
+                          aria-label={t.player.volume}
+                          aria-valuetext={`${effectiveVolumePercent}%`}
+                          style={
+                            {
+                              '--attr-min': 0,
+                              '--attr-max': 100,
+                              '--control-value': effectiveVolumePercent,
+                            } as React.CSSProperties
+                          }
+                          className="ember-range"
+                        />
+                      </div>
+
+                      <span className="player-vol-pct text-[11px] font-bold text-zinc-300 w-8 select-none tabular-nums font-mono">
+                        {effectiveVolumePercent}%
+                      </span>
                     </div>
 
                     <span className="text-[11px] font-mono font-bold text-zinc-200 tabular-nums">

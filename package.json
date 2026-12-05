@@ -1,6 +1,6 @@
 {
   "name": "hdrezka-app",
-  "version": "0.15.5",
+  "version": "0.15.6",
   "description": "HDREZKA — Unofficial Windows & Android Client",
   "main": "dist/main/main.js",
   "author": "HDRezka App Team",
