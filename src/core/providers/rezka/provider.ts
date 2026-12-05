@@ -918,7 +918,7 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.15.2';
+  public version = '0.15.3';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -7651,88 +7651,107 @@ export class RezkaProvider implements IProvider {
     lang?: string;
     trailerUrl?: string;
   }): Promise<TrailerResult | null> {
-    // 1. Direct trailer URL already known on details
-    if (params.trailerUrl) {
-      const norm = normalizeTrailerUrl(params.trailerUrl);
-      if (norm?.embedUrl || norm?.watchUrl) {
-        return { ...norm, title: params.title };
-      }
+    // 1. Direct video stream URL already known on details (.m3u8 / .mp4 / .webm)
+    if (params.trailerUrl && /\.(?:m3u8|mp4|webm)(?:$|[?#])/i.test(params.trailerUrl.trim())) {
+      const streamUrl = params.trailerUrl.trim().startsWith('//')
+        ? `https:${params.trailerUrl.trim()}`
+        : params.trailerUrl.trim();
+      return {
+        streamUrl,
+        isHls: /\.m3u8(?:$|[?#])/i.test(streamUrl),
+        title: params.title,
+      };
     }
 
-    // 2. Try HDRezka official AJAX trailer endpoint if this is a numeric HDRezka ID
-    const idCandidate = params.url || params.mediaId || '';
-    const numMatch = idCandidate.match(/\/(\d{2,10})-[^/]+\.html/i) || (/^\d{2,10}$/.test(idCandidate) ? [idCandidate, idCandidate] : null);
-    if (numMatch && numMatch[1]) {
+    // 2. Resolve a direct HLS (.m3u8) trailer stream via Rutube public API (plays natively in our app's <video> + hls.js player, zero YouTube iframe)
+    const primaryTitle = (params.title || params.origTitle || '').trim();
+    const secondaryTitle =
+      params.origTitle && params.origTitle.trim().toLowerCase() !== primaryTitle.toLowerCase()
+        ? params.origTitle.trim()
+        : '';
+    if (!primaryTitle) return null;
+
+    const yearStr = params.year && params.year > 1900 ? ` ${params.year}` : '';
+    const queries = [
+      `${primaryTitle}${yearStr} трейлер`,
+      ...(yearStr ? [`${primaryTitle} трейлер`] : []),
+      ...(secondaryTitle ? [`${secondaryTitle}${yearStr} trailer`, `${secondaryTitle} трейлер`] : []),
+    ];
+
+    const titleTokens = `${primaryTitle} ${secondaryTitle}`
+      .toLowerCase()
+      .replace(/[^a-zа-яёіїєґ0-9\s]+/gi, ' ')
+      .split(/\s+/)
+      .filter((tok) => tok.length >= 3);
+
+    const scoreCandidate = (item: any): number => {
+      const t = String(item?.title || '').toLowerCase();
+      const dur = Number(item?.duration || 0);
+      if (!item?.id || !t) return -1000;
+      let score = 0;
+      if (dur >= 30 && dur <= 360) score += 60;
+      else if (dur >= 15 && dur <= 480) score += 20;
+      else score -= 80;
+      if (/официальн\w*\s+трейлер|official\s+trailer|русск\w*\s+трейлер/i.test(t)) score += 70;
+      else if (/трейлер|тизер|trailer|teaser/i.test(t)) score += 45;
+      else score -= 60;
+      if (/обзор|разбор|реакция|мнение|серия\s*\d|смотреть\s+онлайн|полностью|саундтрек|ost\b/i.test(t)) score -= 90;
+      for (const tok of titleTokens) {
+        if (t.includes(tok)) score += 25;
+      }
+      if (yearStr && t.includes(String(params.year))) score += 20;
+      return score;
+    };
+
+    const triedIds = new Set<string>();
+    for (const q of queries) {
       try {
-        let origin = this.activeMirror;
-        if (idCandidate.startsWith('http://') || idCandidate.startsWith('https://')) {
-          origin = new URL(idCandidate).origin;
-        }
-        if (/rezka/i.test(origin) && !/rezka\.(?:ac|ai)/i.test(origin)) {
-          const res = await appFetch(`${origin}/engine/ajax/gettrailervideo.php`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-              'User-Agent': BROWSER_USER_AGENT,
-              'X-Requested-With': 'XMLHttpRequest',
-              Referer: idCandidate.startsWith('http') ? idCandidate : `${origin}/`,
-            },
-            body: `id=${encodeURIComponent(numMatch[1])}`,
-            signal: createTimeoutSignal(4000),
-          });
-          if (res.ok) {
-            const json: any = await res.json().catch(() => null);
-            const code = typeof json?.code === 'string' ? json.code : '';
-            const srcMatch = code.match(/src=["']([^"']+)["']/i);
-            if (srcMatch && srcMatch[1]) {
-              const norm = normalizeTrailerUrl(srcMatch[1]);
-              if (norm?.embedUrl || norm?.watchUrl) {
-                return { ...norm, title: params.title };
-              }
-            }
+        const searchRes = await appFetch(
+          `https://rutube.ru/api/search/video/?query=${encodeURIComponent(q)}&format=json`,
+          {
+            headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'application/json' },
+            signal: createTimeoutSignal(6000),
           }
+        );
+        if (!searchRes.ok) continue;
+        const searchJson: any = await searchRes.json().catch(() => null);
+        const results: any[] = Array.isArray(searchJson?.results) ? searchJson.results : [];
+        if (results.length === 0) continue;
+
+        const ranked = results
+          .filter((r) => r?.id && !r?.is_hidden && !r?.is_deleted && !triedIds.has(String(r.id)))
+          .map((r) => ({ item: r, score: scoreCandidate(r) }))
+          .filter((x) => x.score > -20)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 3);
+
+        for (const { item } of ranked) {
+          const vidId = String(item.id);
+          triedIds.add(vidId);
+          try {
+            const optRes = await appFetch(
+              `https://rutube.ru/api/play/options/${encodeURIComponent(vidId)}/?no_404=true&referer=https://rutube.ru&format=json`,
+              {
+                headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'application/json' },
+                signal: createTimeoutSignal(5000),
+              }
+            );
+            if (!optRes.ok) continue;
+            const optJson: any = await optRes.json().catch(() => null);
+            const streamUrl = String(optJson?.video_balancer?.m3u8 || optJson?.video_balancer?.default || '').trim();
+            if (streamUrl && /^https?:\/\//i.test(streamUrl)) {
+              return {
+                streamUrl,
+                isHls: /\.m3u8(?:$|[?#])/i.test(streamUrl),
+                poster: typeof optJson?.thumbnail_url === 'string' ? optJson.thumbnail_url : item.thumbnail_url,
+                title: params.title,
+              };
+            }
+          } catch {}
         }
       } catch {}
     }
 
-    // 3. Universal YouTube search fallback (no API key needed, works for every mirror & title)
-    const cleanTitle = (params.lang === 'en' ? params.origTitle || params.title : params.title || params.origTitle || '').trim();
-    if (!cleanTitle) return null;
-    const yearStr = params.year && params.year > 1900 ? ` ${params.year}` : '';
-    const suffix =
-      params.lang === 'uk'
-        ? 'офіційний трейлер'
-        : params.lang === 'en'
-          ? 'official trailer'
-          : 'официальный трейлер';
-    const query = `${cleanTitle}${yearStr} ${suffix}`.trim();
-
-    try {
-      const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
-      const res = await appFetch(searchUrl, {
-        headers: {
-          'User-Agent': BROWSER_USER_AGENT,
-          'Accept-Language': params.lang === 'uk' ? 'uk-UA,uk;q=0.9,ru;q=0.7' : params.lang === 'en' ? 'en-US,en;q=0.9' : 'ru-RU,ru;q=0.9,en;q=0.6',
-          // Bypass YouTube consent gate so videoRenderer results are always present in HTML
-          Cookie: 'CONSENT=PENDING+987; SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg',
-        },
-        signal: createTimeoutSignal(6500),
-      });
-      if (res.ok) {
-        const html = await res.text();
-        const videoMatch = html.match(/"videoRenderer"\s*:\s*\{\s*"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/);
-        const fallbackMatch = videoMatch || html.match(/"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/);
-        if (fallbackMatch && fallbackMatch[1]) {
-          const norm = normalizeTrailerUrl(`https://www.youtube.com/watch?v=${fallbackMatch[1]}`);
-          if (norm) return { ...norm, title: params.title };
-        }
-      }
-    } catch {}
-
-    // 4. Last-resort direct YouTube search link so the user can always open it externally
-    return {
-      watchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
-      title: params.title,
-    };
+    return null;
   }
 }

@@ -192,27 +192,6 @@ export function createMainWindow(): BrowserWindow {
       return callback({ requestHeaders: details.requestHeaders });
     }
 
-    const url = details.url.toLowerCase();
-
-    // YouTube embed iframes are subFrame navigations; on Electron file:// origins Chromium omits Referer,
-    // which triggers YouTube Error 153 (YouTube also rejects self-referer youtube.com). Inject a valid external HTTPS Referer.
-    if (url.includes('youtube.com/embed/') || url.includes('youtube-nocookie.com/embed/')) {
-      const existingRef = String(details.requestHeaders['Referer'] || details.requestHeaders['referer'] || '');
-      if (
-        !existingRef ||
-        existingRef.startsWith('file://') ||
-        existingRef.startsWith('http://localhost') ||
-        existingRef.startsWith('http://127.0.0.1') ||
-        existingRef.includes('youtube.com') ||
-        existingRef.includes('youtube-nocookie.com')
-      ) {
-        delete details.requestHeaders['referer'];
-        details.requestHeaders['Referer'] = 'https://hdrezka.app/';
-      }
-      details.requestHeaders['User-Agent'] = BROWSER_USER_AGENT;
-      return callback({ requestHeaders: details.requestHeaders });
-    }
-
     // Never modify headers or inject Origin on top-level main or sub frame navigation requests
     if (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') {
       return callback({ requestHeaders: details.requestHeaders });
@@ -222,6 +201,8 @@ export function createMainWindow(): BrowserWindow {
     if (mainWindow && details.webContentsId && details.webContentsId !== mainWindow.webContents.id) {
       return callback({ requestHeaders: details.requestHeaders });
     }
+
+    const url = details.url.toLowerCase();
 
     // Never interfere with bot challenge / Techaro Anubis internal verification requests
     if (
@@ -288,6 +269,14 @@ export function createMainWindow(): BrowserWindow {
         details.requestHeaders['Referer'] = 'https://kinogo.film/';
         if (isImage) delete details.requestHeaders['Origin'];
       }
+      details.requestHeaders['User-Agent'] = BROWSER_USER_AGENT;
+      return callback({ requestHeaders: details.requestHeaders });
+    }
+
+    if (url.includes('rutube.ru') || url.includes('rtbcdn.ru')) {
+      details.requestHeaders['Referer'] = 'https://rutube.ru/';
+      if (!isImage) details.requestHeaders['Origin'] = 'https://rutube.ru';
+      else delete details.requestHeaders['Origin'];
       details.requestHeaders['User-Agent'] = BROWSER_USER_AGENT;
       return callback({ requestHeaders: details.requestHeaders });
     }

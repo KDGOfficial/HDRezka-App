@@ -34,7 +34,6 @@ import {
   findSavedTranslatorId,
   saveVoiceoverPreference,
   resolveRememberedVoiceover,
-  normalizeTrailerUrl,
 } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
@@ -433,12 +432,7 @@ export const DetailsPage: React.FC = () => {
   const handleOpenTrailer = async () => {
     if (!details) return;
     setIsTrailerOpen(true);
-    if (trailerResult?.embedUrl || trailerResult?.watchUrl) return;
-    const direct = normalizeTrailerUrl(details.trailerUrl);
-    if (direct?.embedUrl) {
-      setTrailerResult({ ...direct, title: displayTitle || details.title });
-      return;
-    }
+    if (trailerResult?.streamUrl) return;
     const reqSeq = ++trailerReqSeqRef.current;
     setTrailerLoading(true);
     try {
@@ -454,22 +448,10 @@ export const DetailsPage: React.FC = () => {
           })
         : null;
       if (reqSeq !== trailerReqSeqRef.current) return;
-      if (res) {
-        setTrailerResult(res);
-      } else {
-        const q = `${details.title}${details.year ? ` ${details.year}` : ''} trailer`;
-        setTrailerResult({
-          watchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
-          title: displayTitle || details.title,
-        });
-      }
+      setTrailerResult(res && res.streamUrl ? res : null);
     } catch {
       if (reqSeq !== trailerReqSeqRef.current) return;
-      const q = `${details.title}${details.year ? ` ${details.year}` : ''} trailer`;
-      setTrailerResult({
-        watchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
-        title: displayTitle || details.title,
-      });
+      setTrailerResult(null);
     } finally {
       if (reqSeq === trailerReqSeqRef.current) {
         setTrailerLoading(false);

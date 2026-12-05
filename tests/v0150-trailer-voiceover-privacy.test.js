@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.15.2',
+          getVersion: () => '0.15.3',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -84,41 +84,62 @@ test('normalizeTrailerUrl handles watch, youtu.be, embed, shorts, protocol-relat
 test('RezkaProvider.getTrailer resolves direct URL, HDRezka AJAX, YouTube search, and offline fallback', async () => {
   const provider = new RezkaProvider('https://rezka.ag', ['https://rezka.ag']);
 
-  // 1. Direct trailerUrl short-circuits without network
+  // 1. Direct .m3u8/.mp4 trailer URL returns streamUrl immediately without YouTube iframe
   const direct = await provider.getTrailer({
     title: 'Дюна',
-    trailerUrl: 'https://youtu.be/n9xhJrPXop4',
+    trailerUrl: 'https://cdn.example.com/trailers/dune.m3u8',
   });
-  assert.equal(direct.watchUrl, 'https://www.youtube.com/watch?v=n9xhJrPXop4');
-  assert.match(direct.embedUrl, /youtube\.com\/embed\/n9xhJrPXop4/);
+  assert.equal(direct.streamUrl, 'https://cdn.example.com/trailers/dune.m3u8');
+  assert.equal(direct.isHls, true);
 
   const origFetch = global.fetch;
   try {
-    // 2. YouTube search extraction fallback (must include CONSENT/SOCS cookie to bypass consent gate)
-    let capturedHeaders = null;
-    global.fetch = async (url, init) => {
-      if (String(url).includes('youtube.com/results')) {
-        capturedHeaders = init?.headers || null;
+    // 2. Direct HLS trailer resolution via Rutube API (zero YouTube iframe)
+    global.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes('rutube.ru/api/search/video/')) {
         return {
           ok: true,
           status: 200,
-          text: async () => '{"videoRenderer":{"videoId":"Way9Dexny3w","title":{}}}',
+          json: async () => ({
+            results: [
+              { id: 'bad1', title: 'Дюна 2 полный обзор фильма', duration: 1800 },
+              {
+                id: 'good-trailer-1',
+                title: 'Дюна: Часть вторая (2024) — официальный русский трейлер',
+                duration: 165,
+                thumbnail_url: 'https://pic.rutube.ru/dune2.jpg',
+              },
+            ],
+          }),
+        };
+      }
+      if (s.includes('rutube.ru/api/play/options/good-trailer-1/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            video_balancer: {
+              m3u8: 'https://bl.rutube.ru/route/good-trailer-1.m3u8?token=abc',
+            },
+            thumbnail_url: 'https://pic.rutube.ru/dune2.jpg',
+          }),
         };
       }
       return { ok: false, status: 404, text: async () => '', json: async () => null };
     };
-    const ytRes = await provider.getTrailer({
+    const hlsRes = await provider.getTrailer({
       mediaId: 'kinogo-123',
       title: 'Дюна: Часть вторая',
       origTitle: 'Dune: Part Two',
       year: 2024,
       lang: 'ru',
     });
-    assert.equal(ytRes.watchUrl, 'https://www.youtube.com/watch?v=Way9Dexny3w');
-    assert.match(ytRes.embedUrl, /youtube\.com\/embed\/Way9Dexny3w/);
-    assert.match(String(capturedHeaders?.Cookie || ''), /SOCS=/);
+    assert.equal(hlsRes.streamUrl, 'https://bl.rutube.ru/route/good-trailer-1.m3u8?token=abc');
+    assert.equal(hlsRes.isHls, true);
+    assert.equal(hlsRes.embedUrl, undefined);
 
-    // 3. Offline / network failure returns safe YouTube search watchUrl
+    // 3. Offline / network failure returns null (never opens YouTube iframe)
     global.fetch = async () => {
       throw new Error('offline');
     };
@@ -128,8 +149,7 @@ test('RezkaProvider.getTrailer resolves direct URL, HDRezka AJAX, YouTube search
       year: 2014,
       lang: 'ru',
     });
-    assert.equal(fallbackRes.embedUrl, undefined);
-    assert.match(fallbackRes.watchUrl, /^https:\/\/www\.youtube\.com\/results\?search_query=/);
+    assert.equal(fallbackRes, null);
   } finally {
     global.fetch = origFetch;
   }
@@ -381,19 +401,23 @@ test('UI wiring for TrailerModal, voiceover hint, voiceover persistence, and Pri
   const trailerModalSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/components/TrailerModal.tsx'), 'utf8');
   const windowSrc = fs.readFileSync(path.join(rootDir, 'src/main/window.ts'), 'utf8');
 
-  // Task 1: Trailer on DetailsPage
+  // Task 1: Native app player for trailers (zero YouTube iframe)
   assert.match(detailsSrc, /TrailerModal/);
   assert.match(detailsSrc, /handleOpenTrailer/);
   assert.match(detailsSrc, /window\.api\?\.getTrailer/);
-  assert.match(trailerModalSrc, /embedUrl/);
+  assert.match(trailerModalSrc, /streamUrl/);
+  assert.match(trailerModalSrc, /<video/);
+  assert.match(trailerModalSrc, /Hls/);
   assert.match(trailerModalSrc, /createPortal/);
+  assert.doesNotMatch(trailerModalSrc, /<iframe/i);
+  assert.doesNotMatch(trailerModalSrc, /youtube/i);
   assert.doesNotMatch(trailerModalSrc, /openTrailerOnYoutube/);
-  assert.match(windowSrc, /youtube\.com\/embed\//);
-  assert.match(windowSrc, /https:\/\/hdrezka\.app\//);
-  assert.ok(
-    windowSrc.indexOf("youtube.com/embed/") < windowSrc.indexOf("details.resourceType === 'mainFrame'"),
-    'YouTube embed Referer injection must run BEFORE subFrame early return to avoid Error 153'
-  );
+  assert.match(windowSrc, /rutube\.ru/);
+  assert.match(windowSrc, /rtbcdn\.ru/);
+  const agentsMd = fs.readFileSync(path.join(rootDir, 'AGENTS.md'), 'utf8');
+  const geminiMd = fs.readFileSync(path.join(rootDir, 'GEMINI.md'), 'utf8');
+  assert.match(agentsMd, /Собственный плеер приложения/);
+  assert.match(geminiMd, /Собственный плеер приложения/);
 
   // Task 2: Voiceover persistence across mirrors
   assert.match(detailsSrc, /saveVoiceoverPreference/);

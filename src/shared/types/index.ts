@@ -97,6 +97,9 @@ export interface MediaReview {
 }
 
 export interface TrailerResult {
+  streamUrl?: string;
+  isHls?: boolean;
+  poster?: string;
   embedUrl?: string;
   watchUrl?: string;
   title?: string;
