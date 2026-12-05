@@ -3,85 +3,146 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Privacy Policy — HDREZKA</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0b070a;
-      --panel: #140e12;
-      --border: rgba(255, 255, 255, 0.12);
-      --text: #f5f2f4;
-      --muted: #b6aab2;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: radial-gradient(circle at top right, rgba(255, 18, 79, 0.14), transparent 45%), var(--bg);
-      color: var(--text);
-      line-height: 1.65;
-    }
-    main {
-      max-width: 760px;
-      margin: 0 auto;
-      padding: 48px 20px 64px;
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 28px;
-    }
-    h1 { margin: 0 0 12px; font-size: 1.9rem; }
-    h2 { margin: 24px 0 10px; font-size: 1.15rem; }
-    p, li { color: var(--muted); }
-    code {
-      background: rgba(255, 255, 255, 0.08);
-      padding: 2px 6px;
-      border-radius: 6px;
-      color: var(--text);
-      font-size: 0.9em;
-    }
-    a { color: #fff; }
-    .nav { margin-bottom: 18px; font-size: 0.95rem; }
-  </style>
+  <title>Privacy Policy — HDREZKA (Windows &amp; Android)</title>
+  <link rel="icon" type="image/png" href="./logo.png" />
+  <link rel="stylesheet" href="./style.css" />
+  <script src="./i18n.js" defer></script>
 </head>
-<body>
-  <main>
-    <div class="nav"><a href="./">&larr; Back to HDREZKA Homepage</a></div>
-    <article class="card">
-      <h1>Privacy Policy — HDREZKA</h1>
-      <p>
-        HDREZKA is an open-source unofficial desktop and Android media client
-        (<a href="https://github.com/KDGOfficial/HDRezka-App">https://github.com/KDGOfficial/HDRezka-App</a>).
+<body data-page="privacy">
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <span class="brand-logo-wrap">
+          <img class="brand-logo" src="./logo.png" alt="HDREZKA" width="40" height="40" />
+        </span>
+        <span>HDREZKA</span>
+      </a>
+
+      <div class="nav-group">
+        <nav class="nav-links" aria-label="Main navigation">
+          <a class="nav-link" href="./" data-i18n="navHome">Home</a>
+          <a class="nav-link" href="./privacy.html" aria-current="page" data-i18n="navPrivacy">Privacy Policy</a>
+          <a class="nav-link" href="https://github.com/KDGOfficial/HDRezka-App" target="_blank" rel="noopener noreferrer" data-i18n="navGithub">GitHub</a>
+          <a class="nav-link" href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="navTelegram">Telegram</a>
+        </nav>
+
+        <div class="lang-switcher" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang-btn="ru" aria-pressed="false">RU</button>
+          <button type="button" class="lang-btn" data-lang-btn="uk" aria-pressed="false">УКР</button>
+          <button type="button" class="lang-btn" data-lang-btn="en" aria-pressed="true">EN</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div style="margin-bottom: 1rem;">
+      <a class="btn btn-glass" href="./">&larr; <span data-i18n="privacyBack">Back to Home</span></a>
+    </div>
+
+    <article class="article-card">
+      <div class="pc-pill">
+        <span class="pill-dot" aria-hidden="true"></span>
+        <span data-i18n="heroPill">Open-Source · Windows &amp; Android</span>
+      </div>
+
+      <h1 data-i18n="privacyTitle">Privacy Policy — HDREZKA</h1>
+      <p data-i18n="privacyIntro">
+        HDREZKA is an open-source unofficial media client for Windows (PC) and Android. Your privacy is fundamental: the app runs completely without developer-owned servers or user tracking.
       </p>
 
-      <h2>Google Drive Data Access</h2>
-      <p>When you optionally connect your personal Google Drive account:</p>
-      <ul>
-        <li>
-          HDREZKA requests only the minimal <code>https://www.googleapis.com/auth/drive.file</code> and
-          <code>https://www.googleapis.com/auth/userinfo.email</code> scopes.
+      <h2 data-i18n="privacyPlatformsTitle">1. Covered Applications (Windows &amp; Android)</h2>
+      <p data-i18n="privacyPlatformsText">
+        This Privacy Policy applies to both the Windows desktop application (Setup and Portable builds) and the Android APK client distributed via our official GitHub repository.
+      </p>
+      <div class="scope-grid">
+        <div class="scope-box">
+          <strong data-i18n="winBadge">Windows PC</strong>
+          <span data-i18n="winFormats">Setup .exe · Portable .exe</span>
+        </div>
+        <div class="scope-box">
+          <strong data-i18n="andBadge">Android APK</strong>
+          <span data-i18n="andFormats">Standalone APK · Auto-Update</span>
+        </div>
+      </div>
+
+      <h2 data-i18n="privacyDriveTitle">2. Optional Google Drive Data Access</h2>
+      <p data-i18n="privacyDriveIntro">
+        Google Sign-In is completely optional. If you choose to enable personal Google Drive synchronization on Windows or Android:
+      </p>
+
+      <div class="scope-grid">
+        <div class="scope-box">
+          <strong data-i18n="privacyScopeDriveTitle">Minimal File Scope</strong>
+          <div><code>https://www.googleapis.com/auth/drive.file</code></div>
+          <p style="margin: 0.5rem 0 0;" data-i18n="privacyScopeDriveDesc">
+            Allows HDREZKA to create a dedicated HDREZKA folder in your personal Google Drive and read/write only its own sync file (hdrezka-sync.json).
+          </p>
+        </div>
+        <div class="scope-box">
+          <strong data-i18n="privacyScopeEmailTitle">Account Email Scope</strong>
+          <div><code>https://www.googleapis.com/auth/userinfo.email</code></div>
+          <p style="margin: 0.5rem 0 0;" data-i18n="privacyScopeEmailDesc">
+            Displays the connected Google account email inside Settings so you know which account is used for cross-device sync.
+          </p>
+        </div>
+      </div>
+
+      <ul class="clean-list">
+        <li data-i18n="privacyDriveBullet1">
+          Synced data includes only watch history, playback resume timestamps, favorites, custom collections, and linked device names.
         </li>
-        <li>
-          The app creates a dedicated <code>HDREZKA</code> folder in your personal Google Drive and stores your
-          library sync file (<code>hdrezka-sync.json</code>: watch history, playback resume timestamps, favorites,
-          collections, and linked device names) exclusively in your own Google Drive.
+        <li data-i18n="privacyDriveBullet2">
+          HDREZKA does NOT access, read, index, or modify any other files or folders in your Google Drive.
         </li>
-        <li>HDREZKA does <strong>not</strong> access, read, or modify any other files on your Google Drive.</li>
-        <li>
-          HDREZKA operates without any developer-hosted backend servers: your library data and OAuth tokens are
-          stored locally on your devices and transferred directly between your device and Google APIs
-          (<code>accounts.google.com</code>, <code>oauth2.googleapis.com</code>, <code>www.googleapis.com</code>).
+        <li data-i18n="privacyDriveBullet3">
+          No data is ever sold, shared with third parties, or uploaded to developer-hosted servers.
         </li>
       </ul>
 
-      <h2>Disconnecting &amp; Data Deletion</h2>
-      <p>
-        You can disconnect Google Drive at any time in <strong>Settings &rarr; Personal Google Drive &rarr; Disconnect</strong>
-        (which removes stored tokens from the device) and delete the <code>HDREZKA</code> folder directly from your Google Drive.
+      <h2 data-i18n="privacyStorageTitle">3. Local Storage &amp; Direct Transfers</h2>
+      <p data-i18n="privacyStorageText">
+        Watch history, settings, and OAuth tokens are stored locally on your Windows PC or Android device. Sync requests are sent directly from your device to official Google APIs.
       </p>
+      <div>
+        <code>accounts.google.com</code>
+        <code>oauth2.googleapis.com</code>
+        <code>www.googleapis.com</code>
+      </div>
+
+      <h2 data-i18n="privacyDeleteTitle">4. Disconnecting &amp; Deleting Your Data</h2>
+      <ul class="clean-list">
+        <li data-i18n="privacyDeleteStep1">
+          On Windows or Android, open Settings -&gt; Personal Google Drive -&gt; Disconnect to immediately remove stored OAuth tokens from the device.
+        </li>
+        <li data-i18n="privacyDeleteStep2">
+          To erase synced library data from the cloud, delete the HDREZKA folder directly in your Google Drive.
+        </li>
+      </ul>
+
+      <div class="notice-box">
+        <strong data-i18n="privacyDownloadTitle">Official Downloads &amp; Source Code</strong>
+        <p style="margin: 0.45rem 0 0.9rem;" data-i18n="privacyDownloadText">
+          Always download Windows (.exe) and Android (.apk) builds only from the official GitHub Releases page.
+        </p>
+        <div class="actions" style="margin-top: 0;">
+          <a class="btn btn-ember" href="https://github.com/KDGOfficial/HDRezka-App/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="btnDownload">Download Latest Release</a>
+          <a class="btn btn-glass" href="https://github.com/KDGOfficial/HDRezka-App" target="_blank" rel="noopener noreferrer" data-i18n="btnGithub">GitHub Repository</a>
+        </div>
+      </div>
     </article>
   </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span data-i18n="footerCopy">HDREZKA Open-Source Client · Windows &amp; Android</span>
+      <div class="footer-links">
+        <a href="./" data-i18n="navHome">Home</a>
+        <a href="https://github.com/KDGOfficial/HDRezka-App/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="btnDownload">Download Latest Release</a>
+        <a href="https://github.com/KDGOfficial/HDRezka-App" target="_blank" rel="noopener noreferrer" data-i18n="navGithub">GitHub</a>
+        <a href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="navTelegram">Telegram</a>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

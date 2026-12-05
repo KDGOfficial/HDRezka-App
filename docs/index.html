@@ -4,118 +4,183 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="google-site-verification" content="HVYgeby-hb9LIbde0Kd65iYbV0xsCeSA0jjTe2_IiOE" />
-  <title>HDREZKA — Open-Source Desktop &amp; Android Client</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0b070a;
-      --panel: #140e12;
-      --border: rgba(255, 255, 255, 0.12);
-      --text: #f5f2f4;
-      --muted: #b6aab2;
-      --accent: #ff333d;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: radial-gradient(circle at top right, rgba(255, 18, 79, 0.14), transparent 45%), var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-    }
-    main {
-      max-width: 760px;
-      margin: 0 auto;
-      padding: 48px 20px 64px;
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 28px;
-      margin-bottom: 20px;
-    }
-    h1 { margin: 0 0 8px; font-size: 2rem; letter-spacing: -0.02em; }
-    h2 { margin: 0 0 12px; font-size: 1.15rem; }
-    p { margin: 0 0 14px; color: var(--muted); }
-    ul { margin: 0; padding-left: 20px; color: var(--muted); }
-    li + li { margin-top: 8px; }
-    code {
-      background: rgba(255, 255, 255, 0.08);
-      padding: 2px 6px;
-      border-radius: 6px;
-      color: var(--text);
-      font-size: 0.9em;
-    }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 20px;
-    }
-    .btn {
-      display: inline-block;
-      padding: 10px 18px;
-      border-radius: 10px;
-      text-decoration: none;
-      font-weight: 600;
-      font-size: 0.95rem;
-    }
-    .btn-primary {
-      background: linear-gradient(135deg, #ff124f 0%, #ff333d 45%, #ff7a00 100%);
-      color: #fff;
-    }
-    .btn-secondary {
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid var(--border);
-      color: var(--text);
-    }
-    footer {
-      margin-top: 28px;
-      font-size: 0.9rem;
-      color: var(--muted);
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-    footer a { color: var(--text); }
-  </style>
+  <title>HDREZKA — Desktop (Windows) &amp; Android Media Client</title>
+  <link rel="icon" type="image/png" href="./logo.png" />
+  <link rel="stylesheet" href="./style.css" />
+  <script src="./i18n.js" defer></script>
 </head>
-<body>
-  <main>
-    <section class="card">
-      <h1>HDREZKA</h1>
-      <p>
-        <strong>HDREZKA</strong> is an open-source unofficial desktop (Windows) and Android media client
-        developed in the public repository
-        <a href="https://github.com/KDGOfficial/HDRezka-App" style="color: #fff;">KDGOfficial/HDRezka-App</a>.
-      </p>
-      <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/KDGOfficial/HDRezka-App/releases/latest">Download Latest Release</a>
-        <a class="btn btn-secondary" href="https://github.com/KDGOfficial/HDRezka-App">GitHub Repository</a>
-        <a class="btn btn-secondary" href="./privacy.html">Privacy Policy</a>
+<body data-page="home">
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <span class="brand-logo-wrap">
+          <img class="brand-logo" src="./logo.png" alt="HDREZKA" width="40" height="40" />
+        </span>
+        <span>HDREZKA</span>
+      </a>
+
+      <div class="nav-group">
+        <nav class="nav-links" aria-label="Main navigation">
+          <a class="nav-link" href="./" aria-current="page" data-i18n="navHome">Home</a>
+          <a class="nav-link" href="./privacy.html" data-i18n="navPrivacy">Privacy Policy</a>
+          <a class="nav-link" href="https://github.com/KDGOfficial/HDRezka-App" target="_blank" rel="noopener noreferrer" data-i18n="navGithub">GitHub</a>
+          <a class="nav-link" href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="navTelegram">Telegram</a>
+        </nav>
+
+        <div class="lang-switcher" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang-btn="ru" aria-pressed="false">RU</button>
+          <button type="button" class="lang-btn" data-lang-btn="uk" aria-pressed="false">УКР</button>
+          <button type="button" class="lang-btn" data-lang-btn="en" aria-pressed="true">EN</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-grid">
+        <div>
+          <div class="pc-pill">
+            <span class="pill-dot" aria-hidden="true"></span>
+            <span data-i18n="heroPill">Open-Source · Windows &amp; Android</span>
+          </div>
+          <h1>
+            <span data-i18n="heroTitlePrefix">Cinema experience in </span>
+            <span class="text-ember" data-i18n="heroTitleAccent">HDREZKA</span>
+          </h1>
+          <p class="hero-lead" data-i18n="heroLead">
+            Fast, ad-free unofficial HDRezka client for Windows PC and Android with adaptive HLS playback, multiple voiceovers, smart mirror fallback, and optional Google Drive sync.
+          </p>
+          <div class="actions">
+            <a class="btn btn-ember" href="https://github.com/KDGOfficial/HDRezka-App/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="btnDownload">Download Latest Release</a>
+            <a class="btn btn-glass" href="./privacy.html" data-i18n="btnPrivacy">Privacy Policy</a>
+            <a class="btn btn-glass" href="https://github.com/KDGOfficial/HDRezka-App" target="_blank" rel="noopener noreferrer" data-i18n="btnGithub">GitHub Repository</a>
+            <a class="btn btn-glass" href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="btnTelegram">Telegram Channel</a>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="hero-logo-ring">
+            <img src="./logo.png" alt="HDREZKA App Icon" width="148" height="148" />
+          </div>
+          <span class="hero-meta" data-i18n="heroMeta">Windows · Android · Sync</span>
+        </div>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Optional Personal Google Drive Sync</h2>
-      <p>
-        HDREZKA allows users to optionally connect their personal Google Drive account to synchronize their
-        watch history, playback resume positions, favorites, collections, and linked device names across their own Windows and Android devices.
-      </p>
-      <ul>
-        <li>Requests only minimal non-sensitive scopes: <code>https://www.googleapis.com/auth/drive.file</code> and <code>https://www.googleapis.com/auth/userinfo.email</code>.</li>
-        <li>Creates a dedicated <code>HDREZKA</code> folder in the user's own Google Drive and reads/writes only its sync file (<code>hdrezka-sync.json</code>).</li>
-        <li>Does not access, read, or modify any other files in the user's Google Drive.</li>
-        <li>Operates without any developer-hosted backend servers — OAuth tokens and library data stay on the user's devices and in their personal Google Drive.</li>
-      </ul>
+    <section class="section" aria-labelledby="platforms-heading">
+      <div class="section-header">
+        <h2 id="platforms-heading" data-i18n="platformsTitle">Windows (PC) &amp; Android Versions</h2>
+        <p data-i18n="platformsSubtitle">Unified Neon Ember Cinema interface and cross-device watch progress synchronization.</p>
+      </div>
+
+      <div class="platforms-grid">
+        <div class="card-wrap">
+          <article class="card card-highlight">
+            <div class="platform-card-inner">
+              <div class="platform-top">
+                <span class="platform-badge" data-i18n="winBadge">Windows PC</span>
+                <span class="platform-formats" data-i18n="winFormats">Setup .exe · Portable .exe</span>
+              </div>
+              <h3 data-i18n="winTitle">HDREZKA Desktop for Windows</h3>
+              <p data-i18n="winDesc">Built on Electron &amp; React for high-performance desktop playback with hardware acceleration and local SQLite storage.</p>
+              <ul class="clean-list">
+                <li data-i18n="winItem1">Installer (Setup .exe) and Portable version with automatic updates via GitHub Releases.</li>
+                <li data-i18n="winItem2">HLS streaming up to 1080p Ultra / 4K with instant voiceover &amp; quality switching.</li>
+                <li data-i18n="winItem3">Local SQLite library (watch history, resume timestamps, favorites, custom collections).</li>
+                <li data-i18n="winItem4">Smart mirror latency check, Anti-CamRip filtering, and built-in cinema browser.</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+
+        <div class="card-wrap">
+          <article class="card card-highlight">
+            <div class="platform-card-inner">
+              <div class="platform-top">
+                <span class="platform-badge gold" data-i18n="andBadge">Android APK</span>
+                <span class="platform-formats" data-i18n="andFormats">Standalone APK · Auto-Update</span>
+              </div>
+              <h3 data-i18n="andTitle">HDREZKA Mobile for Android</h3>
+              <p data-i18n="andDesc">Touch-friendly mobile client tailored for smartphones and tablets with seamless sync to your Windows PC.</p>
+              <ul class="clean-list">
+                <li data-i18n="andItem1">Touch-optimized Neon Ember interface with adaptive mobile player and episode switcher.</li>
+                <li data-i18n="andItem2">Exact second-by-second playback resume, favorites, and collections synced with PC.</li>
+                <li data-i18n="andItem3">Supports voiceover selection, quality presets, and smart mirror fallback.</li>
+                <li data-i18n="andItem4">Dedicated Android release channel with in-app APK update checks.</li>
+              </ul>
+            </div>
+          </article>
+        </div>
+      </div>
     </section>
 
-    <footer>
-      <a href="./privacy.html">Privacy Policy</a>
-      <a href="https://github.com/KDGOfficial/HDRezka-App">Source Code (GitHub)</a>
-      <a href="https://github.com/KDGOfficial/HDRezka-App/releases/latest">Releases</a>
-    </footer>
+    <section class="section" aria-labelledby="sync-heading">
+      <div class="section-header">
+        <h2 id="sync-heading" data-i18n="syncTitle">Personal Google Drive Sync (Optional)</h2>
+        <p data-i18n="syncSubtitle">Keep your watch history, resume positions, favorites, and linked devices in sync between Windows and Android.</p>
+      </div>
+
+      <div class="platforms-grid">
+        <article class="card">
+          <h3 data-i18n="syncCard1Title">Minimal Permissions Only</h3>
+          <p data-i18n="syncCard1Text">When you connect your Google account, HDREZKA requests only non-sensitive scopes to create and manage its own sync file inside a dedicated HDREZKA folder.</p>
+          <div><code>drive.file</code> <code>userinfo.email</code> <code>hdrezka-sync.json</code></div>
+        </article>
+
+        <article class="card">
+          <h3 data-i18n="syncCard2Title">Zero Developer Servers</h3>
+          <p data-i18n="syncCard2Text">No developer-hosted backend exists. Your OAuth tokens and sync file remain locally on your Windows/Android device and inside your own Google Drive.</p>
+          <div><code>accounts.google.com</code> <code>www.googleapis.com</code></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="features-heading">
+      <div class="section-header">
+        <h2 id="features-heading" data-i18n="featuresTitle">Key Capabilities</h2>
+        <p data-i18n="featuresSubtitle">Designed for smooth watching across desktop and mobile.</p>
+      </div>
+
+      <div class="features-grid">
+        <article class="card">
+          <h3 data-i18n="feat1Title">Adaptive HLS Player</h3>
+          <p data-i18n="feat1Text">Smooth HLS playback with speed control (0.5x–2.0x), episode menu, and automatic resume.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat2Title">Anti-CamRip &amp; HD Priority</h3>
+          <p data-i18n="feat2Text">Automatically filters out CAMRip/TS releases when clean HD, FullHD, or 4K streams are available.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat3Title">Voiceovers &amp; Critic Reviews</h3>
+          <p data-i18n="feat3Text">Switch dubbing studios on the fly and read user comments alongside critic reviews.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat4Title">Smart Mirror Health</h3>
+          <p data-i18n="feat4Text">Automatic latency testing, fallback data, and background recovery of available mirrors.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat5Title">Multilingual UI (RU / UK / EN)</h3>
+          <p data-i18n="feat5Text">Full Ukrainian, Russian, and English interface localization on both Windows and Android.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat6Title">Open-Source &amp; Transparent</h3>
+          <p data-i18n="feat6Text">MIT-licensed public source code with automated GitHub Actions builds and SHA-256 checksums.</p>
+        </article>
+      </div>
+    </section>
   </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span data-i18n="footerCopy">HDREZKA Open-Source Client · Windows &amp; Android</span>
+      <div class="footer-links">
+        <a href="./privacy.html" data-i18n="navPrivacy">Privacy Policy</a>
+        <a href="https://github.com/KDGOfficial/HDRezka-App/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="btnDownload">Download Latest Release</a>
+        <a href="https://github.com/KDGOfficial/HDRezka-App" target="_blank" rel="noopener noreferrer" data-i18n="navGithub">GitHub</a>
+        <a href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="navTelegram">Telegram</a>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>
