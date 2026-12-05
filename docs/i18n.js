@@ -107,7 +107,7 @@
         'GitHub (@KDGOfficial): 40+ repositories — C++, Python, TypeScript, Electron, Win32 & AI projects.',
       authorEmailLabel: 'Developer Email:',
       authorYoutube: 'YouTube · KanalDobrogoGamera',
-      authorTelegram: 'Author Telegram · @kdg_yt',
+      authorTelegram: 'Author Telegram · @kdg_manager',
       authorGithub: 'GitHub · KDGOfficial',
       tgTitle: 'Official Telegram Group',
       tgDesc:
@@ -252,7 +252,7 @@
         'Профиль GitHub (@KDGOfficial): 40+ репозиториев — C++, Python, TypeScript, Electron, Win32 и AI-проекты.',
       authorEmailLabel: 'Почта разработчика:',
       authorYoutube: 'YouTube · KanalDobrogoGamera',
-      authorTelegram: 'Telegram автора · @kdg_yt',
+      authorTelegram: 'Telegram автора · @kdg_manager',
       authorGithub: 'GitHub · KDGOfficial',
       tgTitle: 'Официальная группа Telegram',
       tgDesc:
@@ -397,7 +397,7 @@
         'Профіль GitHub (@KDGOfficial): 40+ репозиторіїв — C++, Python, TypeScript, Electron, Win32 та AI-проєкти.',
       authorEmailLabel: 'Пошта розробника:',
       authorYoutube: 'YouTube · KanalDobrogoGamera',
-      authorTelegram: 'Telegram автора · @kdg_yt',
+      authorTelegram: 'Telegram автора · @kdg_manager',
       authorGithub: 'GitHub · KDGOfficial',
       tgTitle: 'Офіційна група Telegram',
       tgDesc:
