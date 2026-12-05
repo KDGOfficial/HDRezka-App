@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import { StreamData, VideoQualityStream, SubtitleTrack, MediaDetails } from '../../shared/types';
-import { getResumableTime, selectPreferredTranslatorId, findMatchingWatchHistory } from '../../shared/utils';
+import {
+  getResumableTime,
+  selectPreferredTranslatorId,
+  findMatchingWatchHistory,
+  saveVoiceoverPreference,
+  resolveRememberedVoiceover,
+} from '../../shared/utils';
 import { getTranslation } from '../i18n';
 import { useSettingsStore } from './useSettingsStore';
 import { useMediaStore } from './useMediaStore';
@@ -117,7 +123,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       }
 
       const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
-      const matchedHistory = findMatchingWatchHistory(useMediaStore.getState().watchHistory, details);
+      const matchedHistory = resolveRememberedVoiceover(details, useMediaStore.getState().watchHistory);
       const activeTranslatorId =
         typeof translatorId === 'number'
           ? translatorId
@@ -129,6 +135,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
               savedTranslatorName: matchedHistory?.translatorName,
             });
       const tr = details.translators?.find((t) => t.id === activeTranslatorId);
+      saveVoiceoverPreference(details, activeTranslatorId, tr?.name, {
+        preserveExistingIfMissing: true,
+        availableTranslators: details.translators,
+      });
       const stream = await window.api.getStream({
         mediaId: details.id,
         translatorId: activeTranslatorId,
@@ -279,6 +289,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   switchTranslator: async (translatorId: number, resumeAt?: number) => {
     const { mediaDetails, seasonId, episodeId, initialTime } = get();
     if (!mediaDetails) return;
+    const pickedTr = mediaDetails.translators?.find((t) => t.id === translatorId);
+    saveVoiceoverPreference(mediaDetails, translatorId, pickedTr?.name);
     const reqSeq = ++playRequestSeq;
 
     const effectiveStart =
@@ -333,7 +345,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     if (reqSeq !== playRequestSeq) return;
     const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
-    const matchedHistory = findMatchingWatchHistory(useMediaStore.getState().watchHistory, detailsToUse);
+    const matchedHistory = resolveRememberedVoiceover(detailsToUse, useMediaStore.getState().watchHistory);
     const nextTranslatorId =
       detailsToUse !== mediaDetails
         ? selectPreferredTranslatorId(detailsToUse.translators, uiLanguage, {

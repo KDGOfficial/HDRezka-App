@@ -1,4 +1,4 @@
-﻿const test = require('node:test');
+const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -26,7 +26,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.14.0',
+          getVersion: () => '0.15.0',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,

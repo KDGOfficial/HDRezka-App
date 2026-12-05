@@ -281,6 +281,15 @@ export function createMainWindow(): BrowserWindow {
       return callback({ requestHeaders: details.requestHeaders });
     }
 
+    if (url.includes('youtube.com/embed/') || url.includes('youtube-nocookie.com/embed/')) {
+      const existingRef = details.requestHeaders['Referer'] || details.requestHeaders['referer'] || '';
+      if (!existingRef || existingRef.startsWith('file://') || existingRef.startsWith('http://localhost')) {
+        details.requestHeaders['Referer'] = 'https://www.youtube.com/';
+      }
+      details.requestHeaders['User-Agent'] = BROWSER_USER_AGENT;
+      return callback({ requestHeaders: details.requestHeaders });
+    }
+
     if (
       url.includes('libria.fun') ||
       url.includes('aniliberty.top') ||

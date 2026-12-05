@@ -542,6 +542,10 @@ export function createMobileApi() {
     getSeriesEpisodes: (mediaId: string, translatorId: number) =>
       providerManager.getProvider().getSeriesEpisodes(mediaId, translatorId),
     getStream: (params: any) => providerManager.getProvider().getStream(params),
+    getTrailer: (params: any) => {
+      const provider = providerManager.getProvider() as any;
+      return typeof provider.getTrailer === 'function' ? provider.getTrailer(params) : Promise.resolve(null);
+    },
     searchFast: (query: string) => providerManager.getProvider().searchFast(query),
     searchAdvanced: (query: string, page = 1) => providerManager.getProvider().searchAdvanced(query, page),
     checkMirrors: async () => {

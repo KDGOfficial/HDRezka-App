@@ -5,7 +5,13 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { MobileLibrarySwitcher } from '../components/MobileNav';
 import { WatchHistoryEntry } from '../../shared/types';
-import { formatRelativeTime, formatDuration, getResumableTime, selectPreferredTranslatorId } from '../../shared/utils';
+import {
+  formatRelativeTime,
+  formatDuration,
+  getResumableTime,
+  selectPreferredTranslatorId,
+  getSavedVoiceoverPreference,
+} from '../../shared/utils';
 import { useTranslation } from '../i18n';
 import appLogo from '../assets/logo.png';
 
@@ -42,13 +48,23 @@ export const HistoryPage: React.FC = () => {
       if (reqSeq !== resumeSeqRef.current || !details) return;
       const startTime = getResumableTime(item.currentTime, item.duration);
       const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
-      const preferredTranslatorId = selectPreferredTranslatorId(details.translators, uiLanguage, {
-        currentTranslatorId: details.currentTranslatorId,
-        type: details.type,
-        country: details.country,
-        savedTranslatorId: item.translatorId,
-        savedTranslatorName: item.translatorName,
-      });
+      const savedPref = getSavedVoiceoverPreference(details);
+      const usePref = Boolean(savedPref && (savedPref.updatedAt || 0) >= (item.lastWatchedAt || 0));
+      const preferredTranslatorId = usePref
+        ? selectPreferredTranslatorId(details.translators, uiLanguage, {
+            currentTranslatorId: details.currentTranslatorId,
+            type: details.type,
+            country: details.country,
+            savedTranslatorId: savedPref!.translatorId,
+            savedTranslatorName: savedPref!.translatorName,
+          })
+        : selectPreferredTranslatorId(details.translators, uiLanguage, {
+            currentTranslatorId: details.currentTranslatorId,
+            type: details.type,
+            country: details.country,
+            savedTranslatorId: item.translatorId,
+            savedTranslatorName: item.translatorName,
+          });
 
       let detailsToPlay = details;
       if (

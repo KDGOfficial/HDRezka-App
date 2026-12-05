@@ -653,6 +653,14 @@ export function registerIpcHandlers(): void {
     return await provider.getStream(params);
   });
 
+  ipcMain.handle(IPC_CHANNELS.GET_TRAILER, async (_, params: any) => {
+    const provider = providerManager.getProvider();
+    if (typeof (provider as any).getTrailer === 'function') {
+      return await (provider as any).getTrailer(params);
+    }
+    return null;
+  });
+
   ipcMain.handle(IPC_CHANNELS.SEARCH_FAST, async (_, query: string) => {
     const provider = providerManager.getProvider();
     return await provider.searchFast(query);

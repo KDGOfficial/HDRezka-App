@@ -631,6 +631,7 @@ export interface TranslatorLike {
   id: number;
   name?: string;
   camrip?: boolean;
+  premium?: boolean;
   lang?: VoiceoverLanguage;
 }
 
@@ -717,6 +718,51 @@ function cleanTranslatorBase(raw?: string): string {
     .trim();
 }
 
+const SPECIFIC_STUDIO_ALIASES: Array<[string, RegExp]> = [
+  ['lostfilm', /(?<![a-zа-яёіїєґ])(?:lostfilm|лостфильм\p{L}*|lost\s*film)(?![a-zа-яёіїєґ])/iu],
+  ['hdrezka studio', /(?<![a-zа-яёіїєґ])(?:hdrezka(?:\s*studio)?|rezka(?:\s*studio)?|резк\p{L}*(?:\s*студио)?|хдрезк\p{L}*(?:\s*студио)?)(?![a-zа-яёіїєґ])/iu],
+  ['red head sound', /(?<![a-zа-яёіїєґ])(?:red\s*head\s*sound|ред\s*хед\s*саунд|rhs|рхс)(?![a-zа-яёіїєґ])/iu],
+  ['кубик в кубе', /(?<![a-zа-яёіїєґ])(?:кубик\s*в\s*кубе|kubik\s*v\s*kube|кубик\p{L}*)(?![a-zа-яёіїєґ])/iu],
+  ['newstudio', /(?<![a-zа-яёіїєґ])(?:newstudio|new\s*studio|ньюстудио|нью\s*студио)(?![a-zа-яёіїєґ])/iu],
+  ['coldfilm', /(?<![a-zа-яёіїєґ])(?:coldfilm|колдфильм\p{L}*)(?![a-zа-яёіїєґ])/iu],
+  ['baibako', /(?<![a-zа-яёіїєґ])(?:baibako|байбако)(?![a-zа-яёіїєґ])/iu],
+  ['alexfilm', /(?<![a-zа-яёіїєґ])(?:alexfilm|алексфильм\p{L}*)(?![a-zа-яёіїєґ])/iu],
+  ['amedia', /(?<![a-zа-яёіїєґ])(?:amedia|амедиа\p{L}*)(?![a-zа-яёіїєґ])/iu],
+  ['tvshows', /(?<![a-zа-яёіїєґ])(?:tvshows|tv\s*shows|твшоус)(?![a-zа-яёіїєґ])/iu],
+  ['jaskier', /(?<![a-zа-яёіїєґ])(?:jaskier|яскьер)(?![a-zа-яёіїєґ])/iu],
+  ['flarrow', /(?<![a-zа-яёіїєґ])(?:flarrow(?:\s*films)?|флэрроу)(?![a-zа-яёіїєґ])/iu],
+  ['пифагор', /(?<![a-zа-яёіїєґ])(?:пифагор\p{L}*)(?![a-zа-яёіїєґ])/iu],
+  ['кураж бамбей', /(?<![a-zа-яёіїєґ])(?:кураж\s*бамбей|kuraj\s*bambey)(?![a-zа-яёіїєґ])/iu],
+  ['сыендук', /(?<![a-zа-яёіїєґ])(?:сыендук\p{L}*|sndk)(?![a-zа-яёіїєґ])/iu],
+  ['anilibria', /(?<![a-zа-яёіїєґ])(?:anilibria|aniliberty|анилибри\p{L}*|анилиберти)(?![a-zа-яёіїєґ])/iu],
+  ['anidub', /(?<![a-zа-яёіїєґ])(?:anidub|анидаб\p{L}*)(?![a-zа-яёіїєґ])/iu],
+  ['студийная банда', /(?<![a-zа-яёіїєґ])(?:студийн\p{L}*\s*банд\p{L}*|studioband|studio\s*band)(?![a-zа-яёіїєґ])/iu],
+  ['shiza project', /(?<![a-zа-яёіїєґ])(?:shiza(?:\s*project)?|шиза(?:\s*проджект)?)(?![a-zа-яёіїєґ])/iu],
+  ['dream cast', /(?<![a-zа-яёіїєґ])(?:dream\s*cast|дрим\s*каст|дримкаст)(?![a-zа-яёіїєґ])/iu],
+  ['anistar', /(?<![a-zа-яёіїєґ])(?:anistar|анистар)(?![a-zа-яёіїєґ])/iu],
+];
+
+const GENERIC_DUB_ALIASES: Array<[string, RegExp]> = [
+  ['укр дубляж', /^(?:укр(?:аїнськ\p{L}*|аинск\p{L}*)?\s*(?:дубляж|дублюван\p{L}*|дублирован\p{L}*|озвучк\p{L}*|озвучен\p{L}*)|українськ\p{L}*)$/iu],
+  ['дубляж', /^(?:(?:рус(?:ск\p{L}*)?\s+)?(?:дубляж|дублирован\p{L}*|полн\p{L}*\s+дубляж|официальн\p{L}*\s+дубляж))$/iu],
+  ['оригинал', /^(?:оригинал\p{L}*|оригінал\p{L}*|original|eng(?:lish)?|английск\p{L}*)$/iu],
+];
+
+function canonicalTranslatorKey(raw?: string): string {
+  const base = cleanTranslatorBase(raw)
+    .replace(/\b(?:collaps|alloha|kodik|hdvb|voidboost|kinobase|kinogo|hdstudio|uakino|yummyanime)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!base) return '';
+  for (const [canon, re] of SPECIFIC_STUDIO_ALIASES) {
+    if (re.test(base)) return canon;
+  }
+  for (const [canon, re] of GENERIC_DUB_ALIASES) {
+    if (re.test(base)) return canon;
+  }
+  return base;
+}
+
 /**
  * Resolves a previously watched voiceover against the current translator list.
  * Guards against cross-mirror synthetic ID collisions by checking savedTranslatorName when present.
@@ -730,6 +776,7 @@ export function findSavedTranslatorId(
   const hasSavedId = typeof savedTranslatorId === 'number' && Number.isFinite(savedTranslatorId);
   const savedFull = cleanTranslatorFull(savedTranslatorName);
   const savedBase = cleanTranslatorBase(savedTranslatorName);
+  const savedCanon = canonicalTranslatorKey(savedTranslatorName);
 
   if (hasSavedId) {
     const byId = translators.find((t) => t.id === savedTranslatorId);
@@ -737,7 +784,12 @@ export function findSavedTranslatorId(
       if (!savedFull) return byId.id;
       const byIdFull = cleanTranslatorFull(byId.name);
       const byIdBase = cleanTranslatorBase(byId.name);
-      if (byIdFull === savedFull || (savedBase.length >= 2 && byIdBase === savedBase)) {
+      const byIdCanon = canonicalTranslatorKey(byId.name);
+      if (
+        byIdFull === savedFull ||
+        (savedBase.length >= 2 && byIdBase === savedBase) ||
+        (savedCanon.length >= 2 && byIdCanon === savedCanon)
+      ) {
         return byId.id;
       }
     }
@@ -751,6 +803,20 @@ export function findSavedTranslatorId(
   if (savedBase.length >= 2) {
     const byBase = translators.find((t) => cleanTranslatorBase(t.name) === savedBase);
     if (byBase) return byBase.id;
+  }
+
+  if (savedCanon.length >= 2) {
+    const byCanon = translators.find((t) => canonicalTranslatorKey(t.name) === savedCanon);
+    if (byCanon) return byCanon.id;
+  }
+
+  // Soft studio token containment (e.g. "LostFilm" <-> "Рус. Проф. многоголосый LostFilm")
+  if (savedCanon.length >= 4 && savedCanon !== 'дубляж' && savedCanon !== 'оригинал') {
+    const byContains = translators.find((t) => {
+      const c = canonicalTranslatorKey(t.name);
+      return c.length >= 4 && (c.includes(savedCanon) || savedCanon.includes(c));
+    });
+    if (byContains) return byContains.id;
   }
 
   return null;
@@ -949,8 +1015,9 @@ function normalizeHistoryTitle(raw?: string): string {
 
 function areMediaTypesCompatible(a?: string, b?: string): boolean {
   if (!a || !b || a === b) return true;
-  const seriesLike = new Set(['series', 'animation', 'cartoons', 'show']);
-  return seriesLike.has(a) && seriesLike.has(b);
+  if ((a === 'films' && b === 'series') || (a === 'series' && b === 'films')) return false;
+  if ((a === 'films' && b === 'show') || (a === 'show' && b === 'films')) return false;
+  return true;
 }
 
 /**
@@ -1016,4 +1083,351 @@ export function findMatchingWatchHistory<
     }
   }
   return best;
+}
+
+const VOICEOVER_PREFS_STORAGE_KEY = 'hdrezka_voiceover_prefs_v1';
+const VOICEOVER_PREFS_MAX_ITEMS = 300;
+
+export interface SavedVoiceoverPref {
+  mediaId: string;
+  url?: string;
+  title?: string;
+  origTitle?: string;
+  type?: string;
+  translatorId: number;
+  translatorName?: string;
+  updatedAt: number;
+}
+
+let inMemoryVoiceoverPrefs: SavedVoiceoverPref[] | null = null;
+
+function readVoiceoverPrefs(): SavedVoiceoverPref[] {
+  try {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') {
+      const raw = localStorage.getItem(VOICEOVER_PREFS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          inMemoryVoiceoverPrefs = parsed;
+          return parsed;
+        }
+      }
+    }
+  } catch {}
+  return inMemoryVoiceoverPrefs ? [...inMemoryVoiceoverPrefs] : [];
+}
+
+function writeVoiceoverPrefs(prefs: SavedVoiceoverPref[]): void {
+  const trimmed = prefs
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .slice(0, VOICEOVER_PREFS_MAX_ITEMS);
+  inMemoryVoiceoverPrefs = trimmed;
+  try {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+      localStorage.setItem(VOICEOVER_PREFS_STORAGE_KEY, JSON.stringify(trimmed));
+    }
+  } catch {}
+}
+
+export function clearVoiceoverPreferences(): void {
+  inMemoryVoiceoverPrefs = [];
+  try {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+      localStorage.removeItem(VOICEOVER_PREFS_STORAGE_KEY);
+    }
+  } catch {}
+}
+
+/** Persists the user's chosen voiceover for a title so it survives mirror switches, navigation, and restarts. */
+export function saveVoiceoverPreference(
+  media: { id: string; url?: string; title?: string; origTitle?: string; type?: string } | null | undefined,
+  translatorId: number,
+  translatorName?: string,
+  options?: { preserveExistingIfMissing?: boolean; availableTranslators?: TranslatorLike[] }
+): void {
+  if (!media || typeof translatorId !== 'number' || !Number.isFinite(translatorId)) return;
+  const prefs = readVoiceoverPrefs();
+  if (options?.preserveExistingIfMissing && options.availableTranslators?.length) {
+    const existing = prefs.find((p) => matchesMediaHistory(p, media));
+    if (
+      existing &&
+      findSavedTranslatorId(options.availableTranslators, existing.translatorId, existing.translatorName) === null
+    ) {
+      // Current mirror lacks the user's saved voiceover; keep the explicit preference for mirrors that have it
+      return;
+    }
+  }
+  const entry: SavedVoiceoverPref = {
+    mediaId: media.id,
+    url: media.url || undefined,
+    title: media.title || undefined,
+    origTitle: media.origTitle || undefined,
+    type: media.type || undefined,
+    translatorId,
+    translatorName: translatorName?.trim() || undefined,
+    updatedAt: Date.now(),
+  };
+  const filtered = prefs.filter((p) => !matchesMediaHistory(p, media));
+  filtered.unshift(entry);
+  writeVoiceoverPrefs(filtered);
+}
+
+/** Looks up the saved voiceover preference for a title across mirrors. */
+export function getSavedVoiceoverPreference(
+  media: { id: string; url?: string; title?: string; origTitle?: string; type?: string } | null | undefined
+): SavedVoiceoverPref | undefined {
+  if (!media) return undefined;
+  const prefs = readVoiceoverPrefs();
+  let best: SavedVoiceoverPref | undefined;
+  for (const p of prefs) {
+    if (!matchesMediaHistory(p, media)) continue;
+    if (!best || (p.updatedAt || 0) > (best.updatedAt || 0)) {
+      best = p;
+    }
+  }
+  return best;
+}
+
+/** Returns the freshest remembered voiceover combining dedicated preferences and watch history. */
+export function resolveRememberedVoiceover(
+  media: { id: string; url?: string; title?: string; origTitle?: string; type?: string } | null | undefined,
+  watchHistory?: Array<{
+    mediaId: string;
+    url?: string;
+    title?: string;
+    origTitle?: string;
+    type?: string;
+    translatorId?: number;
+    translatorName?: string;
+    lastWatchedAt?: number;
+  }>
+): { translatorId?: number; translatorName?: string; updatedAt: number } | undefined {
+  if (!media) return undefined;
+  const pref = getSavedVoiceoverPreference(media);
+  const hist = watchHistory ? findMatchingWatchHistory(watchHistory, media) : undefined;
+  const histHasVoice = Boolean(hist && (typeof hist.translatorId === 'number' || hist.translatorName));
+  if (pref && histHasVoice && hist) {
+    if ((pref.updatedAt || 0) >= (hist.lastWatchedAt || 0)) {
+      return { translatorId: pref.translatorId, translatorName: pref.translatorName, updatedAt: pref.updatedAt };
+    }
+    return { translatorId: hist.translatorId, translatorName: hist.translatorName, updatedAt: hist.lastWatchedAt || 0 };
+  }
+  if (pref) {
+    return { translatorId: pref.translatorId, translatorName: pref.translatorName, updatedAt: pref.updatedAt };
+  }
+  if (histHasVoice && hist) {
+    return { translatorId: hist.translatorId, translatorName: hist.translatorName, updatedAt: hist.lastWatchedAt || 0 };
+  }
+  return undefined;
+}
+
+export type VoiceoverReasonKey =
+  | 'reviewMentions'
+  | 'mostPopularOnSite'
+  | 'topStudioChoice'
+  | 'cleanDubChoice'
+  | 'originalWithSubs';
+
+export interface VoiceoverRecommendation {
+  translator: TranslatorLike;
+  sharePercent: number;
+  mentionCount: number;
+  reasonKey: VoiceoverReasonKey;
+}
+
+const STUDIO_POPULARITY_BY_TYPE: Record<string, Array<{ re: RegExp; bonus: number }>> = {
+  films: [
+    { re: /(?:^|\b)(?:дубляж|дублирован|полный\s+дубляж|официальн\p{L}*\s+дубляж)/iu, bonus: 140 },
+    { re: /red\s*head\s*sound|\brhs\b|\bрхс\b/i, bonus: 135 },
+    { re: /hdrezka|резка/i, bonus: 115 },
+    { re: /tvshows|lostfilm|лостфильм|пифагор|моссфильм|невафильм|rhs/i, bonus: 105 },
+    { re: /кубик\s*в\s*кубе|newstudio|jaskier|fhd/i, bonus: 95 },
+  ],
+  series: [
+    { re: /lostfilm|лостфильм/i, bonus: 145 },
+    { re: /hdrezka|резка/i, bonus: 135 },
+    { re: /кубик\s*в\s*кубе|kubik/i, bonus: 132 },
+    { re: /red\s*head\s*sound|\brhs\b|\bрхс\b|amedia|амедиа/i, bonus: 125 },
+    { re: /newstudio|alexfilm|tvshows|jaskier|кураж/i, bonus: 115 },
+    { re: /(?:^|\b)(?:дубляж|дублирован)/iu, bonus: 110 },
+  ],
+  animation: [
+    { re: /anilibria|aniliberty|анилибри/i, bonus: 150 },
+    { re: /студийн\p{L}*\s+банд|studioband/iu, bonus: 142 },
+    { re: /anidub|анидаб|dream\s*cast|дрим\s*каст/i, bonus: 125 },
+    { re: /shiza|шиза|anistar|анистар|jam|джем/i, bonus: 110 },
+    { re: /(?:^|\b)(?:дубляж|дублирован)/iu, bonus: 105 },
+  ],
+  cartoons: [
+    { re: /(?:^|\b)(?:дубляж|дублирован)/iu, bonus: 145 },
+    { re: /сыендук|sndk|пифагор|hdrezka|кубик\s*в\s*кубе/i, bonus: 130 },
+    { re: /red\s*head\s*sound|\brhs\b|\bрхс\b/i, bonus: 120 },
+  ],
+};
+
+const POSITIVE_REVIEW_RE = /(?:топ|лучш|совету|рекоменду|выбирай|смотрите\s+в|классн|огонь|идеальн|супер|бомб|шикарн|best|recommend|great)/i;
+const NEGATIVE_REVIEW_RE = /(?:ужасн|плох|отврат|не\s+совету|только\s+не|уши\s+вянут|кошмар|шлак|мусор|bad|terrible|avoid)/i;
+
+/**
+ * Recommends the voiceovers users most commonly pick for a specific title,
+ * combining real viewer review mentions for this title, site popularity order,
+ * studio reputation for the title's type/genres, and UI language.
+ */
+export function recommendVoiceoversForTitle(
+  translators: TranslatorLike[] | undefined | null,
+  context: {
+    currentTranslatorId?: number;
+    type?: string;
+    country?: string;
+    genres?: string[];
+    reviews?: Array<{ text: string }>;
+    uiLanguage?: 'ru' | 'uk' | 'en';
+  } = {}
+): VoiceoverRecommendation[] {
+  if (!translators || translators.length === 0) return [];
+  const uiLang = context.uiLanguage || 'ru';
+  const typeKey =
+    context.type === 'series' || context.type === 'animation' || context.type === 'cartoons'
+      ? context.type
+      : 'films';
+  const studioRules = STUDIO_POPULARITY_BY_TYPE[typeKey] || STUDIO_POPULARITY_BY_TYPE.films;
+  const isComedyOrSitcom = (context.genres || []).some((g) => /комед|comedy|ситком|sitcom/i.test(g));
+  const reviewTexts = (context.reviews || []).map((r) => (r?.text || '').toLowerCase()).filter(Boolean);
+
+  const scored = translators.map((tr, index) => {
+    const name = (tr.name || '').trim();
+    const canon = canonicalTranslatorKey(name);
+    const isCam = Boolean(tr.camrip || CAMRIP_NAME_RE.test(name));
+    const isSubs = isSubtitlesOnlyTrack(name);
+    const detectedLang = detectTranslatorLanguage(tr, { type: context.type, country: context.country });
+
+    let score = 100;
+    // Earlier position in mirror translator list correlates with popularity on the site
+    score += Math.max(0, 45 - index * 6);
+
+    const isSiteDefault = typeof context.currentTranslatorId === 'number' && tr.id === context.currentTranslatorId;
+    if (isSiteDefault && !isCam && !isSubs) {
+      score += 55;
+    }
+
+    // Studio reputation tailored to this title's content type
+    let studioBonus = 0;
+    for (const rule of studioRules) {
+      if (rule.re.test(name)) {
+        studioBonus = Math.max(studioBonus, rule.bonus);
+      }
+    }
+    if (isComedyOrSitcom && /кураж|кубик\s*в\s*кубе|сыендук/i.test(name)) {
+      studioBonus = Math.max(studioBonus, 145);
+    }
+    score += studioBonus;
+
+    // Language alignment with the user's interface language
+    if (detectedLang === uiLang) {
+      score += uiLang === 'uk' ? 95 : uiLang === 'en' ? 90 : 40;
+    } else if (uiLang === 'uk' && detectedLang === 'ru') {
+      score += 20;
+    }
+
+    // Count real mentions of this voiceover in the title's user reviews/comments (including studio aliases)
+    let mentionCount = 0;
+    const studioAliasEntry = SPECIFIC_STUDIO_ALIASES.find(([key]) => key === canon);
+    if (reviewTexts.length > 0 && canon.length >= 3 && canon !== 'дубляж' && canon !== 'оригинал') {
+      for (const text of reviewTexts) {
+        const matched =
+          (studioAliasEntry ? studioAliasEntry[1].test(text) : false) ||
+          text.includes(canon) ||
+          (name.length >= 4 && text.includes(name.toLowerCase()));
+        if (matched) {
+          if (NEGATIVE_REVIEW_RE.test(text) && !POSITIVE_REVIEW_RE.test(text)) {
+            score -= 55;
+          } else {
+            mentionCount += 1;
+            score += POSITIVE_REVIEW_RE.test(text) ? 75 : 40;
+          }
+        }
+      }
+    } else if (reviewTexts.length > 0 && canon === 'дубляж') {
+      for (const text of reviewTexts) {
+        if (/(?:в\s+дубляж|дубляж\s+(?:топ|лучш|супер|отличн)|лучше\s+в\s+дубляж)/i.test(text)) {
+          if (NEGATIVE_REVIEW_RE.test(text) && !POSITIVE_REVIEW_RE.test(text)) {
+            score -= 40;
+          } else {
+            mentionCount += 1;
+            score += 55;
+          }
+        }
+      }
+    }
+
+    if (isCam) score -= 220;
+    if (isSubs) score -= 90;
+    if (tr.premium) score += 10;
+
+    let reasonKey: VoiceoverReasonKey = 'cleanDubChoice';
+    if (mentionCount > 0) {
+      reasonKey = 'reviewMentions';
+    } else if (isSubs) {
+      reasonKey = 'originalWithSubs';
+    } else if (studioBonus >= 120) {
+      reasonKey = 'topStudioChoice';
+    } else if (isSiteDefault) {
+      reasonKey = 'mostPopularOnSite';
+    }
+
+    return { tr, score: Math.max(10, score), mentionCount, reasonKey };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored.slice(0, Math.min(3, scored.length));
+  // Softmax-like share percentages so the top 3 add up cleanly to ~100%
+  const weights = top.map((item, idx) => Math.max(1, item.score * (idx === 0 ? 1.35 : idx === 1 ? 0.95 : 0.7)));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
+  const rawShares = weights.map((w) => Math.max(8, Math.round((w / totalWeight) * 100)));
+  const shareSum = rawShares.reduce((s, v) => s + v, 0);
+  if (rawShares.length > 0 && shareSum !== 100) {
+    rawShares[0] = Math.max(10, rawShares[0] + (100 - shareSum));
+  }
+
+  return top.map((item, idx) => ({
+    translator: item.tr,
+    sharePercent: rawShares[idx],
+    mentionCount: item.mentionCount,
+    reasonKey: item.reasonKey,
+  }));
+}
+
+/** Normalizes any YouTube or trailer URL into safe embedUrl + watchUrl pair. */
+export function normalizeTrailerUrl(rawUrl?: string | null): { embedUrl?: string; watchUrl?: string } | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  let cleaned = rawUrl.trim();
+  if (!cleaned) return null;
+  if (cleaned.startsWith('//')) cleaned = `https:${cleaned}`;
+  if (!/^https?:\/\//i.test(cleaned)) return null;
+
+  try {
+    const u = new URL(cleaned);
+    const host = u.hostname.toLowerCase();
+    let ytId = '';
+    if (host === 'youtu.be' || host === 'www.youtu.be') {
+      ytId = u.pathname.replace(/^\/+/, '').split('/')[0];
+    } else if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+      if (u.pathname.startsWith('/embed/')) {
+        ytId = u.pathname.slice('/embed/'.length).split('/')[0];
+      } else if (u.pathname.startsWith('/shorts/')) {
+        ytId = u.pathname.slice('/shorts/'.length).split('/')[0];
+      } else if (u.pathname === '/watch') {
+        ytId = u.searchParams.get('v') || '';
+      }
+    }
+    if (ytId && /^[a-zA-Z0-9_-]{11}$/.test(ytId)) {
+      return {
+        embedUrl: `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1`,
+        watchUrl: `https://www.youtube.com/watch?v=${ytId}`,
+      };
+    }
+    return { embedUrl: cleaned, watchUrl: cleaned };
+  } catch {
+    return null;
+  }
 }

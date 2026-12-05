@@ -13,13 +13,15 @@ import {
   AlertCircle,
   MessageSquare,
   Award,
+  Clapperboard,
 } from 'lucide-react';
-import { MediaDetails, Season } from '../../shared/types';
+import { MediaDetails, Season, TrailerResult } from '../../shared/types';
 import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { MediaSlider } from '../components/MediaSlider';
 import { SeriesNavigationPanel } from '../components/SeriesNavigationPanel';
+import { TrailerModal } from '../components/TrailerModal';
 import { useTranslation } from '../i18n';
 import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
 import {
@@ -30,6 +32,9 @@ import {
   selectPreferredTranslatorId,
   findMatchingWatchHistory,
   findSavedTranslatorId,
+  saveVoiceoverPreference,
+  resolveRememberedVoiceover,
+  normalizeTrailerUrl,
 } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
@@ -45,6 +50,7 @@ export const DetailsPage: React.FC = () => {
     openBrowser,
   } = useMediaStore();
   const { openPlayer } = usePlayerStore();
+  const isPlayerOpen = usePlayerStore((s) => s.isOpen);
   const { isFindingMirrors, isCheckingMirrors } = useSettingsStore();
   const activeMirror = useSettingsStore((s) => s.settings.app.activeMirror);
   const uiLanguage = useSettingsStore((s) => s.settings.language || 'ru');
@@ -55,14 +61,14 @@ export const DetailsPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(!selectedMediaDetails);
   const [isFetchingDetails, setIsFetchingDetails] = useState<boolean>(false);
   const [selectedTranslatorId, setSelectedTranslatorId] = useState<number>(() => {
-    const initialHistory = findMatchingWatchHistory(watchHistory, selectedMediaDetails);
+    const remembered = resolveRememberedVoiceover(selectedMediaDetails, watchHistory);
     return selectedMediaDetails?.translators?.length
       ? selectPreferredTranslatorId(selectedMediaDetails.translators, uiLanguage, {
           currentTranslatorId: selectedMediaDetails.currentTranslatorId,
           type: selectedMediaDetails.type,
           country: selectedMediaDetails.country,
-          savedTranslatorId: initialHistory?.translatorId,
-          savedTranslatorName: initialHistory?.translatorName,
+          savedTranslatorId: remembered?.translatorId,
+          savedTranslatorName: remembered?.translatorName,
         })
       : (selectedMediaDetails?.currentTranslatorId ?? 56);
   });
@@ -70,6 +76,9 @@ export const DetailsPage: React.FC = () => {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [loadingEpisodes, setLoadingEpisodes] = useState<boolean>(false);
   const [isCopied, setIsCopied] = useState<boolean>(false);
+  const [isTrailerOpen, setIsTrailerOpen] = useState<boolean>(false);
+  const [trailerLoading, setTrailerLoading] = useState<boolean>(false);
+  const [trailerResult, setTrailerResult] = useState<TrailerResult | null>(null);
   const [reviewFilter, setReviewFilter] = useState<'all' | 'kinopoisk' | 'critic' | 'user'>('all');
   const [posterSrc, setPosterSrc] = useState<string>(selectedMediaDetails?.poster || '');
   const [posterFailed, setPosterFailed] = useState<boolean>(false);
@@ -80,9 +89,12 @@ export const DetailsPage: React.FC = () => {
   const syncedSavedTranslatorKeyRef = useRef<string | null>(null);
   const openedAtRef = useRef<number>(Date.now());
   const userPickedTranslatorRef = useRef<boolean>(false);
+  const userPickedTranslatorNameRef = useRef<string | undefined>(undefined);
   const detailsReqSeqRef = useRef<number>(0);
   const episodesReqSeqRef = useRef<number>(0);
+  const trailerReqSeqRef = useRef<number>(0);
   const prevMirrorRef = useRef<string | undefined>(activeMirror);
+  const prevPlayerOpenRef = useRef<boolean>(isPlayerOpen);
   const displayTitle = useLocalizedTitle(details?.title, details?.origTitle);
   const resolvedAgeRating = details ? inferAgeRating(details) : '';
 
@@ -97,6 +109,7 @@ export const DetailsPage: React.FC = () => {
   }, [details?.id, details?.poster, details?.backdrop, selectedMediaDetails?.poster]);
 
   const lastWatch = findMatchingWatchHistory(watchHistory, details);
+  const rememberedVoice = resolveRememberedVoiceover(details, watchHistory);
   const resumableTime = getResumableTime(lastWatch?.currentTime, lastWatch?.duration);
 
   useEffect(() => {
@@ -108,26 +121,26 @@ export const DetailsPage: React.FC = () => {
     }
   }, [details?.id, seasons, lastWatch?.season]);
 
-  // Sync remembered voiceover from watch history (including async load and updates after closing VideoPlayer)
+  // Sync remembered voiceover from saved preferences & watch history (including after closing VideoPlayer)
   useEffect(() => {
-    if (!details?.translators?.length || !lastWatch) return;
-    if (typeof lastWatch.translatorId !== 'number' && !lastWatch.translatorName) return;
-    const savedKey = `${details.id}|${lastWatch.lastWatchedAt || 0}|${lastWatch.translatorId ?? ''}|${lastWatch.translatorName || ''}`;
+    if (!details?.translators?.length || !rememberedVoice) return;
+    if (typeof rememberedVoice.translatorId !== 'number' && !rememberedVoice.translatorName) return;
+    const savedKey = `${details.id}|${rememberedVoice.updatedAt || 0}|${rememberedVoice.translatorId ?? ''}|${rememberedVoice.translatorName || ''}`;
     if (syncedSavedTranslatorKeyRef.current === savedKey) return;
-    const isFreshSession = (lastWatch.lastWatchedAt || 0) > openedAtRef.current;
+    const isFreshSession = (rememberedVoice.updatedAt || 0) > openedAtRef.current;
     syncedSavedTranslatorKeyRef.current = savedKey;
     if (userPickedTranslatorRef.current && !isFreshSession) return;
 
     const rememberedId = findSavedTranslatorId(
       details.translators,
-      lastWatch.translatorId,
-      lastWatch.translatorName
+      rememberedVoice.translatorId,
+      rememberedVoice.translatorName
     );
     if (rememberedId === null) return;
-    if (isFreshSession) {
-      userPickedTranslatorRef.current = false;
-    }
     if (rememberedId !== selectedTranslatorId) {
+      if (isFreshSession) {
+        userPickedTranslatorRef.current = false;
+      }
       setSelectedTranslatorId(rememberedId);
       if (
         window.api &&
@@ -147,12 +160,35 @@ export const DetailsPage: React.FC = () => {
           .catch(() => {});
       }
     }
-  }, [details?.id, details?.translators, lastWatch?.lastWatchedAt, lastWatch?.translatorId, lastWatch?.translatorName]);
+  }, [details?.id, details?.translators, rememberedVoice?.updatedAt, rememberedVoice?.translatorId, rememberedVoice?.translatorName]);
+
+  // Re-sync voiceover & watch history when VideoPlayer closes
+  useEffect(() => {
+    const wasOpen = prevPlayerOpenRef.current;
+    prevPlayerOpenRef.current = isPlayerOpen;
+    if (wasOpen && !isPlayerOpen && details) {
+      loadWatchHistory();
+      const freshVoice = resolveRememberedVoiceover(details, useMediaStore.getState().watchHistory);
+      if (freshVoice && details.translators?.length) {
+        const matchedId = findSavedTranslatorId(
+          details.translators,
+          freshVoice.translatorId,
+          freshVoice.translatorName
+        );
+        if (matchedId !== null && matchedId !== selectedTranslatorId) {
+          userPickedTranslatorRef.current = false;
+          setSelectedTranslatorId(matchedId);
+        }
+      }
+    }
+  }, [isPlayerOpen, details]);
 
   useEffect(() => {
     if (prevMirrorRef.current === activeMirror) return;
     prevMirrorRef.current = activeMirror;
     if (selectedMediaId) {
+      // Allow re-matching the saved voiceover by name on the new mirror instead of keeping a stale mirror ID
+      userPickedTranslatorRef.current = false;
       syncedResumeSeasonRef.current = null;
       syncedSavedTranslatorKeyRef.current = null;
       loadMediaDetails(selectedMediaId);
@@ -162,25 +198,29 @@ export const DetailsPage: React.FC = () => {
   useEffect(() => {
     if (selectedMediaId) {
       userPickedTranslatorRef.current = false;
+      userPickedTranslatorNameRef.current = undefined;
       syncedSavedTranslatorKeyRef.current = null;
       openedAtRef.current = Date.now();
+      setIsTrailerOpen(false);
+      setTrailerResult(null);
+      setTrailerLoading(false);
       loadWatchHistory();
       if (selectedMediaDetails) {
         setDetails(selectedMediaDetails);
         setSeasons(selectedMediaDetails.seasons || []);
         if (selectedMediaDetails.translators && selectedMediaDetails.translators.length > 0) {
           const lang = useSettingsStore.getState().settings.language || 'ru';
-          const preloadedHistory = findMatchingWatchHistory(
-            useMediaStore.getState().watchHistory,
-            selectedMediaDetails
+          const preloadedVoice = resolveRememberedVoiceover(
+            selectedMediaDetails,
+            useMediaStore.getState().watchHistory
           );
           setSelectedTranslatorId(
             selectPreferredTranslatorId(selectedMediaDetails.translators, lang, {
               currentTranslatorId: selectedMediaDetails.currentTranslatorId,
               type: selectedMediaDetails.type,
               country: selectedMediaDetails.country,
-              savedTranslatorId: preloadedHistory?.translatorId,
-              savedTranslatorName: preloadedHistory?.translatorName,
+              savedTranslatorId: preloadedVoice?.translatorId,
+              savedTranslatorName: preloadedVoice?.translatorName,
             })
           );
         }
@@ -196,8 +236,8 @@ export const DetailsPage: React.FC = () => {
       currentTranslatorId: details.currentTranslatorId,
       type: details.type,
       country: details.country,
-      savedTranslatorId: lastWatch?.translatorId,
-      savedTranslatorName: lastWatch?.translatorName,
+      savedTranslatorId: rememberedVoice?.translatorId,
+      savedTranslatorName: rememberedVoice?.translatorName,
     });
     if (preferredId !== selectedTranslatorId) {
       setSelectedTranslatorId(preferredId);
@@ -245,22 +285,29 @@ export const DetailsPage: React.FC = () => {
         useSettingsStore.getState().recordTasteSignal(data, 'view');
       }
       const latestHistory = findMatchingWatchHistory(useMediaStore.getState().watchHistory, data);
+      const latestVoice = resolveRememberedVoiceover(data, useMediaStore.getState().watchHistory);
       let autoSelectedTrId: number | undefined;
       if (data.translators && data.translators.length > 0) {
-        const keepManualPick =
-          userPickedTranslatorRef.current && data.translators.some((tr: any) => tr.id === selectedTranslatorId);
-        if (!keepManualPick) {
+        const matchedManualId = userPickedTranslatorRef.current
+          ? findSavedTranslatorId(data.translators, selectedTranslatorId, userPickedTranslatorNameRef.current)
+          : null;
+        if (matchedManualId !== null) {
+          if (matchedManualId !== selectedTranslatorId) {
+            setSelectedTranslatorId(matchedManualId);
+          }
+          autoSelectedTrId = matchedManualId;
+        } else {
           const lang = useSettingsStore.getState().settings.language || 'ru';
           autoSelectedTrId = selectPreferredTranslatorId(data.translators, lang, {
             currentTranslatorId: data.currentTranslatorId,
             type: data.type,
             country: data.country,
-            savedTranslatorId: latestHistory?.translatorId,
-            savedTranslatorName: latestHistory?.translatorName,
+            savedTranslatorId: latestVoice?.translatorId,
+            savedTranslatorName: latestVoice?.translatorName,
           });
           setSelectedTranslatorId(autoSelectedTrId);
-          if (latestHistory && (typeof latestHistory.translatorId === 'number' || latestHistory.translatorName)) {
-            syncedSavedTranslatorKeyRef.current = `${data.id}|${latestHistory.lastWatchedAt || 0}|${latestHistory.translatorId ?? ''}|${latestHistory.translatorName || ''}`;
+          if (latestVoice && (typeof latestVoice.translatorId === 'number' || latestVoice.translatorName)) {
+            syncedSavedTranslatorKeyRef.current = `${data.id}|${latestVoice.updatedAt || 0}|${latestVoice.translatorId ?? ''}|${latestVoice.translatorName || ''}`;
           }
         }
       }
@@ -308,8 +355,13 @@ export const DetailsPage: React.FC = () => {
   };
 
   const handleTranslatorChange = async (trId: number) => {
+    const pickedTr = details?.translators?.find((tr) => tr.id === trId);
     userPickedTranslatorRef.current = true;
+    userPickedTranslatorNameRef.current = pickedTr?.name;
     setSelectedTranslatorId(trId);
+    if (details) {
+      saveVoiceoverPreference(details, trId, pickedTr?.name);
+    }
     if ((details?.type === 'series' || details?.type === 'animation' || details?.type === 'cartoons') && window.api) {
       const epSeq = ++episodesReqSeqRef.current;
       setLoadingEpisodes(true);
@@ -344,9 +396,14 @@ export const DetailsPage: React.FC = () => {
           currentTranslatorId: details.currentTranslatorId,
           type: details.type,
           country: details.country,
-          savedTranslatorId: lastWatch?.translatorId,
-          savedTranslatorName: lastWatch?.translatorName,
+          savedTranslatorId: rememberedVoice?.translatorId,
+          savedTranslatorName: rememberedVoice?.translatorName,
         });
+    const effectiveTr = details.translators?.find((tr) => tr.id === effectiveTranslatorId);
+    saveVoiceoverPreference(details, effectiveTranslatorId, effectiveTr?.name, {
+      preserveExistingIfMissing: true,
+      availableTranslators: details.translators,
+    });
 
     const isExplicitEpisode = seasonId !== undefined || episodeId !== undefined;
     const fallbackSeason = seasons.find((s) => s.id === selectedSeasonId) || seasons[0];
@@ -371,6 +428,53 @@ export const DetailsPage: React.FC = () => {
       episodeId: targetEpisode,
       startTime: matchingHistoryStart,
     });
+  };
+
+  const handleOpenTrailer = async () => {
+    if (!details) return;
+    setIsTrailerOpen(true);
+    if (trailerResult?.embedUrl || trailerResult?.watchUrl) return;
+    const direct = normalizeTrailerUrl(details.trailerUrl);
+    if (direct?.embedUrl) {
+      setTrailerResult({ ...direct, title: displayTitle || details.title });
+      return;
+    }
+    const reqSeq = ++trailerReqSeqRef.current;
+    setTrailerLoading(true);
+    try {
+      const res = window.api?.getTrailer
+        ? await window.api.getTrailer({
+            mediaId: details.id,
+            title: details.title,
+            origTitle: details.origTitle,
+            year: details.year,
+            url: details.url,
+            lang: uiLanguage,
+            trailerUrl: details.trailerUrl,
+          })
+        : null;
+      if (reqSeq !== trailerReqSeqRef.current) return;
+      if (res) {
+        setTrailerResult(res);
+      } else {
+        const q = `${details.title}${details.year ? ` ${details.year}` : ''} trailer`;
+        setTrailerResult({
+          watchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+          title: displayTitle || details.title,
+        });
+      }
+    } catch {
+      if (reqSeq !== trailerReqSeqRef.current) return;
+      const q = `${details.title}${details.year ? ` ${details.year}` : ''} trailer`;
+      setTrailerResult({
+        watchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+        title: displayTitle || details.title,
+      });
+    } finally {
+      if (reqSeq === trailerReqSeqRef.current) {
+        setTrailerLoading(false);
+      }
+    }
   };
 
   const handleCopyLink = () => {
@@ -610,6 +714,16 @@ export const DetailsPage: React.FC = () => {
 
               <button
                 type="button"
+                onClick={handleOpenTrailer}
+                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] hover:border-brand-orange/45 text-zinc-200 hover:text-white text-xs font-bold active:scale-95 cursor-pointer"
+                title={t.details.trailer}
+              >
+                <Clapperboard className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+                <span>{t.details.trailer}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() =>
                   toggleFavorite({
                     id: details.id,
@@ -723,6 +837,21 @@ export const DetailsPage: React.FC = () => {
         lastWatchedSeason={lastWatch?.season}
         lastWatchedEpisode={lastWatch?.episode}
         isSeriesLike={isSeriesLike}
+        mediaTitle={displayTitle || details.title}
+        mediaType={details.type}
+        mediaCountry={details.country}
+        mediaGenres={details.genres}
+        mediaReviews={details.reviews}
+        currentTranslatorId={details.currentTranslatorId}
+        uiLanguage={uiLanguage}
+      />
+
+      <TrailerModal
+        isOpen={isTrailerOpen}
+        title={displayTitle || details.title}
+        loading={trailerLoading}
+        trailer={trailerResult}
+        onClose={() => setIsTrailerOpen(false)}
       />
 
       {/* Description & Cast */}

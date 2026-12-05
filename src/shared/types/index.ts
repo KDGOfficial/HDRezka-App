@@ -96,6 +96,12 @@ export interface MediaReview {
   sentiment?: 'positive' | 'neutral' | 'negative';
 }
 
+export interface TrailerResult {
+  embedUrl?: string;
+  watchUrl?: string;
+  title?: string;
+}
+
 export interface MediaDetails {
   id: string;
   title: string;
@@ -120,6 +126,7 @@ export interface MediaDetails {
   similar: MediaItem[];
   reviews?: MediaReview[];
   url?: string;
+  trailerUrl?: string;
   antiBot?: boolean; // site page was behind the bot check; translators are unknown until the user passes it
 }
 

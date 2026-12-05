@@ -15,7 +15,9 @@ import {
   VideoQualityStream,
   SubtitleTrack,
   MediaReview,
+  TrailerResult,
 } from '../../../shared/types';
+import { normalizeTrailerUrl } from '../../../shared/utils';
 import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, BROWSER_USER_AGENT } from '../../../shared/constants';
 import { extractItemGenreIds, normalizeGenreToId } from '../../../shared/recommendations';
 import { parseStreamData } from './decoder';
@@ -916,7 +918,7 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.14.0';
+  public version = '0.15.0';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -7633,6 +7635,104 @@ export class RezkaProvider implements IProvider {
       items,
       page: 1,
       hasMore: false,
+    };
+  }
+
+  /**
+   * Resolves a playable YouTube/embed trailer for a specific movie/series/anime.
+   * Priority: explicit trailerUrl -> HDRezka official gettrailervideo AJAX -> YouTube search extraction.
+   */
+  public async getTrailer(params: {
+    mediaId?: string;
+    title: string;
+    origTitle?: string;
+    year?: number;
+    url?: string;
+    lang?: string;
+    trailerUrl?: string;
+  }): Promise<TrailerResult | null> {
+    // 1. Direct trailer URL already known on details
+    if (params.trailerUrl) {
+      const norm = normalizeTrailerUrl(params.trailerUrl);
+      if (norm?.embedUrl || norm?.watchUrl) {
+        return { ...norm, title: params.title };
+      }
+    }
+
+    // 2. Try HDRezka official AJAX trailer endpoint if this is a numeric HDRezka ID
+    const idCandidate = params.url || params.mediaId || '';
+    const numMatch = idCandidate.match(/\/(\d{2,10})-[^/]+\.html/i) || (/^\d{2,10}$/.test(idCandidate) ? [idCandidate, idCandidate] : null);
+    if (numMatch && numMatch[1]) {
+      try {
+        let origin = this.activeMirror;
+        if (idCandidate.startsWith('http://') || idCandidate.startsWith('https://')) {
+          origin = new URL(idCandidate).origin;
+        }
+        if (/rezka/i.test(origin) && !/rezka\.(?:ac|ai)/i.test(origin)) {
+          const res = await appFetch(`${origin}/engine/ajax/gettrailervideo.php`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+              'User-Agent': BROWSER_USER_AGENT,
+              'X-Requested-With': 'XMLHttpRequest',
+              Referer: idCandidate.startsWith('http') ? idCandidate : `${origin}/`,
+            },
+            body: `id=${encodeURIComponent(numMatch[1])}`,
+            signal: createTimeoutSignal(4000),
+          });
+          if (res.ok) {
+            const json: any = await res.json().catch(() => null);
+            const code = typeof json?.code === 'string' ? json.code : '';
+            const srcMatch = code.match(/src=["']([^"']+)["']/i);
+            if (srcMatch && srcMatch[1]) {
+              const norm = normalizeTrailerUrl(srcMatch[1]);
+              if (norm?.embedUrl || norm?.watchUrl) {
+                return { ...norm, title: params.title };
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+
+    // 3. Universal YouTube search fallback (no API key needed, works for every mirror & title)
+    const cleanTitle = (params.lang === 'en' ? params.origTitle || params.title : params.title || params.origTitle || '').trim();
+    if (!cleanTitle) return null;
+    const yearStr = params.year && params.year > 1900 ? ` ${params.year}` : '';
+    const suffix =
+      params.lang === 'uk'
+        ? 'офіційний трейлер'
+        : params.lang === 'en'
+          ? 'official trailer'
+          : 'официальный трейлер';
+    const query = `${cleanTitle}${yearStr} ${suffix}`.trim();
+
+    try {
+      const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+      const res = await appFetch(searchUrl, {
+        headers: {
+          'User-Agent': BROWSER_USER_AGENT,
+          'Accept-Language': params.lang === 'uk' ? 'uk-UA,uk;q=0.9,ru;q=0.7' : params.lang === 'en' ? 'en-US,en;q=0.9' : 'ru-RU,ru;q=0.9,en;q=0.6',
+          // Bypass YouTube consent gate so videoRenderer results are always present in HTML
+          Cookie: 'CONSENT=PENDING+987; SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg',
+        },
+        signal: createTimeoutSignal(6500),
+      });
+      if (res.ok) {
+        const html = await res.text();
+        const videoMatch = html.match(/"videoRenderer"\s*:\s*\{\s*"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/);
+        const fallbackMatch = videoMatch || html.match(/"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/);
+        if (fallbackMatch && fallbackMatch[1]) {
+          const norm = normalizeTrailerUrl(`https://www.youtube.com/watch?v=${fallbackMatch[1]}`);
+          if (norm) return { ...norm, title: params.title };
+        }
+      }
+    } catch {}
+
+    // 4. Last-resort direct YouTube search link so the user can always open it externally
+    return {
+      watchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
+      title: params.title,
     };
   }
 }

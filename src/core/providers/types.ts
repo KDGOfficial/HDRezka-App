@@ -6,6 +6,7 @@ import {
   StreamData,
   Season,
   MirrorStatus,
+  TrailerResult,
 } from '../../shared/types';
 
 export interface IProvider {
@@ -58,6 +59,16 @@ export interface IProvider {
     translatorName?: string;
     subtitlesOnly?: boolean;
   }): Promise<StreamData>;
+
+  getTrailer?(params: {
+    mediaId?: string;
+    title: string;
+    origTitle?: string;
+    year?: number;
+    url?: string;
+    lang?: string;
+    trailerUrl?: string;
+  }): Promise<TrailerResult | null>;
 
   // Search
   searchFast(query: string): Promise<Array<{ title: string; url: string; rating?: number }>>;

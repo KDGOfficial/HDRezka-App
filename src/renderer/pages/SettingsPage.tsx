@@ -43,6 +43,7 @@ import { SEEK_STEP_OPTIONS, normalizeSeekStepSec } from '../../shared/playerGest
 import { buildShortcutFromEvent, formatShortcutLabel } from '../../shared/utils';
 import { useTranslation } from '../i18n';
 import { SyncSettingsCard } from '../components/SyncSettingsCard';
+import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 import appLogo from '../assets/logo.png';
 import authorPhoto from '../assets/author.jpg';
 
@@ -75,6 +76,7 @@ export const SettingsPage: React.FC = () => {
   const { t, language, setLanguage, translateGenre } = useTranslation();
 
   const [customMirror, setCustomMirror] = useState('');
+  const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [cacheCleared, setCacheCleared] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [findMirrorsStatus, setFindMirrorsStatus] = useState<string | null>(null);
@@ -308,6 +310,14 @@ export const SettingsPage: React.FC = () => {
             {t.settings.subtitle} <span className="font-mono text-zinc-300">v{APP_VERSION}</span>
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setIsPrivacyOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] hover:border-brand-orange/45 text-xs font-bold text-zinc-200 hover:text-white active:scale-95 cursor-pointer self-start sm:self-auto"
+        >
+          <ShieldCheck className="w-4 h-4 text-brand-orange flex-shrink-0" aria-hidden="true" />
+          <span>{t.privacy.buttonLabel}</span>
+        </button>
       </div>
 
       <div className="space-y-7">
@@ -1233,6 +1243,15 @@ export const SettingsPage: React.FC = () => {
             <div className="flex items-center gap-2.5 flex-wrap flex-shrink-0">
               <button
                 type="button"
+                onClick={() => setIsPrivacyOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-zinc-200 hover:text-white active:scale-95 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-brand-orange" aria-hidden="true" />
+                <span>{t.privacy.buttonLabel}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => openExternal(TELEGRAM_CHANNEL_URL)}
                 className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-400 hover:text-white active:scale-95 cursor-pointer"
                 title="Telegram @HDRezkaPC"
@@ -1342,6 +1361,8 @@ export const SettingsPage: React.FC = () => {
           </details>
         </section>
       </div>
+
+      <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
     </div>
   );
 };

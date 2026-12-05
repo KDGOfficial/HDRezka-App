@@ -57,6 +57,7 @@ import {
   getVisibleSubtitleText,
   getNextEpisodeTarget,
   findMatchingWatchHistory,
+  saveVoiceoverPreference,
 } from '../../shared/utils';
 import { DEFAULT_HOTKEYS, BROWSER_USER_AGENT, DEFAULT_SUBTITLE_STYLE } from '../../shared/constants';
 import {
@@ -1611,6 +1612,14 @@ export const VideoPlayer: React.FC = () => {
         ? overrideTranslatorId
         : translatorId;
     const effectiveTr = mediaDetails.translators?.find((tr) => tr.id === effectiveTrId);
+    saveVoiceoverPreference(
+      mediaDetails,
+      effectiveTrId,
+      effectiveTr?.name,
+      typeof overrideTranslatorId === 'number'
+        ? undefined
+        : { preserveExistingIfMissing: true, availableTranslators: mediaDetails.translators }
+    );
 
     const video = videoRef.current;
     const time = video?.currentTime ?? 0;
@@ -1904,6 +1913,10 @@ export const VideoPlayer: React.FC = () => {
   };
 
   const handleSwitchTranslator = (targetTranslatorId: number) => {
+    if (mediaDetails) {
+      const targetTr = mediaDetails.translators?.find((tr) => tr.id === targetTranslatorId);
+      saveVoiceoverPreference(mediaDetails, targetTranslatorId, targetTr?.name);
+    }
     persistProgress(targetTranslatorId);
     const liveTime = videoRef.current?.currentTime || 0;
     const resumePos = liveTime > 0 ? liveTime : currentTime > 0 ? currentTime : undefined;

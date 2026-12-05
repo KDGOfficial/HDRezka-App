@@ -59,6 +59,16 @@ export const api = {
     year?: number;
     translatorName?: string;
   }) => ipcRenderer.invoke(IPC_CHANNELS.GET_STREAM, params),
+  getTrailer: (params: {
+    mediaId?: string;
+    title: string;
+    origTitle?: string;
+    year?: number;
+    url?: string;
+    lang?: string;
+    trailerUrl?: string;
+  }): Promise<import('../shared/types').TrailerResult | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_TRAILER, params),
   searchFast: (query: string) => ipcRenderer.invoke(IPC_CHANNELS.SEARCH_FAST, query),
   searchAdvanced: (query: string, page = 1) =>
     ipcRenderer.invoke(IPC_CHANNELS.SEARCH_ADVANCED, query, page),

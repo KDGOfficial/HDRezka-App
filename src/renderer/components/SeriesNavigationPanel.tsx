@@ -11,8 +11,11 @@ import {
   Hash,
   ChevronLeft,
   ChevronRight,
+  HelpCircle,
+  Sparkles,
 } from 'lucide-react';
-import { Season, Translator } from '../../shared/types';
+import { MediaReview, Season, Translator } from '../../shared/types';
+import { recommendVoiceoversForTitle, VoiceoverReasonKey } from '../../shared/utils';
 import { useTranslation } from '../i18n';
 
 const EPISODE_CHUNK_SIZE = 50;
@@ -29,6 +32,13 @@ interface SeriesNavigationPanelProps {
   lastWatchedSeason?: number;
   lastWatchedEpisode?: number;
   isSeriesLike: boolean;
+  mediaTitle?: string;
+  mediaType?: string;
+  mediaCountry?: string;
+  mediaGenres?: string[];
+  mediaReviews?: MediaReview[];
+  currentTranslatorId?: number;
+  uiLanguage?: 'ru' | 'uk' | 'en';
 }
 
 export function buildEpisodeChunks(episodes: Season['episodes'], chunkSize = EPISODE_CHUNK_SIZE) {
@@ -248,9 +258,17 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
   lastWatchedSeason,
   lastWatchedEpisode,
   isSeriesLike,
+  mediaTitle,
+  mediaType,
+  mediaCountry,
+  mediaGenres,
+  mediaReviews,
+  currentTranslatorId,
+  uiLanguage = 'ru',
 }) => {
   const { t } = useTranslation();
   const [translatorQuery, setTranslatorQuery] = useState('');
+  const [showVoiceoverHint, setShowVoiceoverHint] = useState(false);
   const [episodeQuery, setEpisodeQuery] = useState('');
   const [reverseOrder, setReverseOrder] = useState(false);
   const [selectedChunkIdx, setSelectedChunkIdx] = useState(0);
@@ -299,6 +317,40 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
     () => translators.find((tr) => tr.id === selectedTranslatorId) || translators[0],
     [translators, selectedTranslatorId]
   );
+
+  useEffect(() => {
+    setShowVoiceoverHint(false);
+  }, [mediaTitle]);
+
+  const voiceoverRecommendations = useMemo(
+    () =>
+      translators.length > 1
+        ? recommendVoiceoversForTitle(translators, {
+            currentTranslatorId,
+            type: mediaType,
+            country: mediaCountry,
+            genres: mediaGenres,
+            reviews: mediaReviews,
+            uiLanguage,
+          })
+        : [],
+    [translators, currentTranslatorId, mediaType, mediaCountry, mediaGenres, mediaReviews, uiLanguage]
+  );
+
+  const getVoiceoverReasonLabel = (reasonKey: VoiceoverReasonKey, mentionCount: number): string => {
+    switch (reasonKey) {
+      case 'reviewMentions':
+        return t.details.voiceoverReasonReviews.replace('{count}', String(mentionCount));
+      case 'mostPopularOnSite':
+        return t.details.voiceoverReasonPopular;
+      case 'topStudioChoice':
+        return t.details.voiceoverReasonStudio;
+      case 'originalWithSubs':
+        return t.details.voiceoverReasonSubs;
+      default:
+        return t.details.voiceoverReasonClean;
+    }
+  };
 
   const visibleEpisodes = useMemo(() => {
     const q = episodeQuery.trim().toLowerCase();
@@ -383,6 +435,21 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
                   {activeTranslator.name}
                 </span>
               )}
+              {translators.length > 1 && voiceoverRecommendations.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowVoiceoverHint((v) => !v)}
+                  aria-expanded={showVoiceoverHint}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border cursor-pointer transition-colors ${
+                    showVoiceoverHint
+                      ? 'bg-brand-orange/20 border-brand-orange/55 text-brand-orange'
+                      : 'bg-white/[0.05] hover:bg-white/[0.11] border-white/[0.1] text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <HelpCircle className="w-3.5 h-3.5 text-brand-orange flex-shrink-0" aria-hidden="true" />
+                  <span>{t.details.unsureVoiceover}</span>
+                </button>
+              )}
             </div>
 
             {translators.length > 6 && (
@@ -409,6 +476,86 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
               </div>
             )}
           </div>
+
+          {showVoiceoverHint && voiceoverRecommendations.length > 0 && (
+            <div className="mb-4 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-br from-brand-crimson/[0.1] via-[#1D141A]/90 to-brand-orange/[0.08] border border-brand-ember/35 space-y-3 animate-fadeIn">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-display font-black text-white">
+                    <Sparkles className="w-3.5 h-3.5 text-brand-orange flex-shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {t.details.voiceoverRecTitle.replace('{title}', mediaTitle || '')}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">{t.details.voiceoverRecSubtitle}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowVoiceoverHint(false)}
+                  aria-label={t.details.voiceoverRecClose}
+                  title={t.details.voiceoverRecClose}
+                  className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer flex-shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {voiceoverRecommendations.map((rec, idx) => {
+                  const isSelected = selectedTranslatorId === rec.translator.id;
+                  return (
+                    <div
+                      key={rec.translator.id}
+                      className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${
+                        idx === 0
+                          ? 'bg-brand-orange/[0.09] border-brand-orange/45'
+                          : 'bg-black/30 border-white/[0.08]'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-white truncate">
+                            {idx === 0 ? '★ ' : `${idx + 1}. `}
+                            {rec.translator.name}
+                          </span>
+                          <span className="text-[11px] font-mono font-black text-brand-orange tabular-nums flex-shrink-0">
+                            {rec.sharePercent}%
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                          <div
+                            className="h-full rounded-full"
+                            style={{
+                              width: `${Math.min(100, Math.max(8, rec.sharePercent))}%`,
+                              background: 'linear-gradient(90deg, #FF124F 0%, #FF7A00 100%)',
+                            }}
+                          />
+                        </div>
+                        <div className="text-[10px] text-zinc-400 leading-snug">
+                          {getVoiceoverReasonLabel(rec.reasonKey, rec.mentionCount)}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onTranslatorChange(rec.translator.id)}
+                        className={`w-full py-1.5 px-3 rounded-full text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1 ${
+                          isSelected
+                            ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
+                            : idx === 0
+                              ? 'btn-ember text-white'
+                              : 'bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.1] text-zinc-200 hover:text-white'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3 h-3" aria-hidden="true" />}
+                        <span>{isSelected ? t.details.voiceoverRecSelected : t.details.voiceoverRecApply}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto overscroll-contain pr-1">
             {filteredTranslators.map((tr) => {
