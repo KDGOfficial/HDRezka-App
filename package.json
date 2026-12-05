@@ -1,6 +1,6 @@
 {
   "name": "hdrezka-app",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "HDREZKA — Unofficial Windows & Android Client",
   "main": "dist/main/main.js",
   "author": "HDRezka App Team",
@@ -86,12 +86,26 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "shortcutName": "HDREZKA",
+      "uninstallDisplayName": "HDREZKA",
+      "installerIcon": "resources/icon.ico",
+      "uninstallerIcon": "resources/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh",
+      "installerLanguages": [
+        "en_US",
+        "ru_RU",
+        "uk_UA"
+      ],
+      "multiLanguageInstaller": true,
       "artifactName": "HDREZKA-Setup-${version}.${ext}"
     },
     "portable": {

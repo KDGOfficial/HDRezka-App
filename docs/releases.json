@@ -1,7 +1,27 @@
 {
-  "generatedAt": "2026-12-05T14:30:50.915Z",
-  "totalCount": 115,
+  "generatedAt": "2026-12-05T17:30:00.000Z",
+  "totalCount": 116,
   "releases": [
+    {
+      "tag": "v0.13.0",
+      "version": "0.13.0",
+      "platform": "desktop",
+      "name": "v0.13.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.13.0",
+      "notes": [
+        "Новый установщик Windows «Neon Ember Cinema» (v0.13.0) — Установщик и деинсталлятор полностью переведены в фирменный тёмный обсидиановый стиль с поддержкой тёмной рамки окна Windows 10/11.",
+        "Фирменное оформление и неоновый прогресс-бар — Добавлены высокочёткие боковые баннеры, заголовок с логотипом HDREZKA и плавный прогресс-бар в фирменном градиенте Ember.",
+        "Единый экран выбора папки и ярлыков — Выбирайте папку установки с отображением свободного места на диске, а также создание ярлыков на рабочем столе и в меню «Пуск».",
+        "Полная локализация мастера (RU / UK / EN) — Все шаги установки и удаления переведены на русский, украинский и английский языки с сохранением тихого автообновления.",
+        "Синхронное обновление ПК и Android v0.13.0 — Обновлённый фирменный установщик Windows и APK HDREZKA-Android-0.13.0.apk.",
+        "Branded \"Neon Ember Cinema\" Windows Installer (v0.13.0) — Both setup and uninstaller now feature a dark obsidian-velvet UI with native Windows 10/11 dark titlebar and frame support.",
+        "Custom High-DPI Artwork & Ember Progress Bar — Includes crisp 2x HDREZKA sidebar banners, branded header logo artwork, and a crimson-ember installation progress bar.",
+        "Unified Folder & Shortcut Options Screen — Pick your install folder with live drive space readout and toggle Desktop and Start Menu shortcuts from a single clean step.",
+        "Full RU / UK / EN Wizard Localization — Every setup and uninstall page is localized in Russian, Ukrainian, and English while preserving silent one-click auto-updates."
+      ]
+    },
     {
       "tag": "v0.10.7",
       "version": "0.10.7",
