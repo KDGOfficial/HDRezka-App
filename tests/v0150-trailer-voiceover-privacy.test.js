@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.15.1',
+          getVersion: () => '0.15.2',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -62,19 +62,19 @@ const { RezkaProvider } = loadTs('src/core/providers/rezka/provider.ts');
 
 test('normalizeTrailerUrl handles watch, youtu.be, embed, shorts, protocol-relative, and invalid URLs', () => {
   assert.deepEqual(normalizeTrailerUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5s'), {
-    embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1',
+    embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1',
     watchUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
   });
   assert.deepEqual(normalizeTrailerUrl('https://youtu.be/dQw4w9WgXcQ?si=abc'), {
-    embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1',
+    embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1',
     watchUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
   });
   assert.deepEqual(normalizeTrailerUrl('//www.youtube-nocookie.com/embed/dQw4w9WgXcQ'), {
-    embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1',
+    embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1',
     watchUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
   });
   assert.deepEqual(normalizeTrailerUrl('https://www.youtube.com/shorts/dQw4w9WgXcQ'), {
-    embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1',
+    embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1',
     watchUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
   });
   assert.equal(normalizeTrailerUrl(''), null);
@@ -385,7 +385,9 @@ test('UI wiring for TrailerModal, voiceover hint, voiceover persistence, and Pri
   assert.match(detailsSrc, /TrailerModal/);
   assert.match(detailsSrc, /handleOpenTrailer/);
   assert.match(detailsSrc, /window\.api\?\.getTrailer/);
-  assert.match(trailerModalSrc, /youtube|embedUrl/);
+  assert.match(trailerModalSrc, /embedUrl/);
+  assert.match(trailerModalSrc, /createPortal/);
+  assert.doesNotMatch(trailerModalSrc, /openTrailerOnYoutube/);
   assert.match(windowSrc, /youtube\.com\/embed\//);
   assert.match(windowSrc, /https:\/\/hdrezka\.app\//);
   assert.ok(
@@ -404,6 +406,7 @@ test('UI wiring for TrailerModal, voiceover hint, voiceover persistence, and Pri
   // Task 4: Privacy Policy matching docs/privacy.html
   assert.match(settingsSrc, /PrivacyPolicyModal/);
   assert.match(settingsSrc, /t\.privacy\.buttonLabel/);
+  assert.match(privacyModalSrc, /createPortal/);
   assert.match(privacyModalSrc, /https:\/\/www\.googleapis\.com\/auth\/drive\.file/);
   assert.match(privacyModalSrc, /https:\/\/www\.googleapis\.com\/auth\/userinfo\.email/);
   assert.match(privacyModalSrc, /delovoykdg@gmail\.com/);

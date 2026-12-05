@@ -1430,7 +1430,7 @@ export function normalizeTrailerUrl(rawUrl?: string | null): { embedUrl?: string
     }
     if (ytId && /^[a-zA-Z0-9_-]{11}$/.test(ytId)) {
       return {
-        embedUrl: `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1`,
+        embedUrl: `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
         watchUrl: `https://www.youtube.com/watch?v=${ytId}`,
       };
     }
