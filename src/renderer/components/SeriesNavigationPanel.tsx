@@ -487,7 +487,9 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
                       {t.details.voiceoverRecTitle.replace('{title}', mediaTitle || '')}
                     </span>
                   </div>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">{t.details.voiceoverRecSubtitle}</p>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    {t.details.voiceoverRecSubtitle.replace('{count}', String(voiceoverRecommendations.length))}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -501,7 +503,7 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {voiceoverRecommendations.map((rec, idx) => {
+                {voiceoverRecommendations.slice(0, 3).map((rec, idx) => {
                   const isSelected = selectedTranslatorId === rec.translator.id;
                   return (
                     <div
@@ -526,7 +528,7 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
                           <div
                             className="h-full rounded-full"
                             style={{
-                              width: `${Math.min(100, Math.max(8, rec.sharePercent))}%`,
+                              width: `${Math.min(100, Math.max(4, rec.sharePercent))}%`,
                               background: 'linear-gradient(90deg, #FF124F 0%, #FF7A00 100%)',
                             }}
                           />
@@ -554,6 +556,66 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
                   );
                 })}
               </div>
+
+              {voiceoverRecommendations.length > 3 && (
+                <div className="pt-2 border-t border-white/[0.08] space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    {t.details.voiceoverRecOtherTitle.replace(
+                      '{count}',
+                      String(voiceoverRecommendations.length - 3)
+                    )}
+                  </div>
+                  <div className="max-h-56 overflow-y-auto overscroll-contain pr-1 space-y-1.5">
+                    {voiceoverRecommendations.slice(3).map((rec, offsetIdx) => {
+                      const rank = offsetIdx + 4;
+                      const isSelected = selectedTranslatorId === rec.translator.id;
+                      return (
+                        <button
+                          key={rec.translator.id}
+                          type="button"
+                          onClick={() => onTranslatorChange(rec.translator.id)}
+                          className={`w-full px-3 py-2 rounded-xl border text-left flex items-center gap-3 cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-emerald-500/15 border-emerald-400/40'
+                              : 'bg-black/25 hover:bg-white/[0.06] border-white/[0.06]'
+                          }`}
+                        >
+                          <span className="text-[11px] font-mono font-bold text-zinc-500 w-6 text-right tabular-nums flex-shrink-0">
+                            {rank}.
+                          </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-zinc-100 truncate">
+                                {rec.translator.name}
+                              </span>
+                              <span className="text-[11px] font-mono font-bold text-brand-orange tabular-nums flex-shrink-0">
+                                {rec.sharePercent}%
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-1 rounded-full bg-white/[0.08] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${Math.min(100, Math.max(3, rec.sharePercent))}%`,
+                                    background: 'linear-gradient(90deg, #FF124F 0%, #FF7A00 100%)',
+                                  }}
+                                />
+                              </div>
+                              <span className="text-[10px] text-zinc-400 truncate max-w-[55%]">
+                                {getVoiceoverReasonLabel(rec.reasonKey, rec.mentionCount)}
+                              </span>
+                            </div>
+                          </div>
+                          {isSelected && (
+                            <Check className="w-3.5 h-3.5 text-emerald-300 flex-shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

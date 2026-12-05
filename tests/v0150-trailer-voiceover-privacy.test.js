@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.15.0',
+          getVersion: () => '0.15.1',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -309,7 +309,7 @@ test('recommendVoiceoversForTitle ranks per-title review mentions, studio qualit
     }
   );
 
-  assert.equal(seriesRecs.length, 3);
+  assert.equal(seriesRecs.length, 4);
   assert.equal(seriesRecs[0].translator.id, 2);
   assert.equal(seriesRecs[0].reasonKey, 'reviewMentions');
   assert.equal(seriesRecs[0].mentionCount, 2);
@@ -318,9 +318,24 @@ test('recommendVoiceoversForTitle ranks per-title review mentions, studio qualit
     100
   );
   assert.ok(
-    seriesRecs.every((r) => !r.translator.camrip),
+    seriesRecs.slice(0, 3).every((r) => !r.translator.camrip),
     'CamRip must not appear in top 3 when 3 clean voiceovers exist'
   );
+  assert.equal(seriesRecs[seriesRecs.length - 1].translator.id, 3, 'CamRip must be ranked last');
+
+  // 1b. Large list (e.g. 12 voiceovers) analyzes and returns ALL 12 with shares summing to 100%
+  const manyTranslators = Array.from({ length: 12 }, (_, i) => ({
+    id: 100 + i,
+    name: i === 0 ? 'Кубик в кубе' : i === 1 ? 'LostFilm' : `Студия ${i + 1}`,
+    premium: false,
+  }));
+  const manyRecs = recommendVoiceoversForTitle(manyTranslators, { type: 'series', uiLanguage: 'ru' });
+  assert.equal(manyRecs.length, 12);
+  assert.equal(
+    manyRecs.reduce((sum, r) => sum + r.sharePercent, 0),
+    100
+  );
+  assert.ok(manyRecs.every((r) => r.sharePercent >= 1));
 
   // 2. Anime prefers AniLibria / Студийная Банда over generic tracks
   const animeRecs = recommendVoiceoversForTitle(
@@ -372,6 +387,11 @@ test('UI wiring for TrailerModal, voiceover hint, voiceover persistence, and Pri
   assert.match(detailsSrc, /window\.api\?\.getTrailer/);
   assert.match(trailerModalSrc, /youtube|embedUrl/);
   assert.match(windowSrc, /youtube\.com\/embed\//);
+  assert.match(windowSrc, /https:\/\/hdrezka\.app\//);
+  assert.ok(
+    windowSrc.indexOf("youtube.com/embed/") < windowSrc.indexOf("details.resourceType === 'mainFrame'"),
+    'YouTube embed Referer injection must run BEFORE subFrame early return to avoid Error 153'
+  );
 
   // Task 2: Voiceover persistence across mirrors
   assert.match(detailsSrc, /saveVoiceoverPreference/);

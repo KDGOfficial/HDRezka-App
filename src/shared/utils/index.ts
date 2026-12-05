@@ -1379,19 +1379,27 @@ export function recommendVoiceoversForTitle(
   });
 
   scored.sort((a, b) => b.score - a.score);
-  const top = scored.slice(0, Math.min(3, scored.length));
-  // Softmax-like share percentages so the top 3 add up cleanly to ~100%
-  const weights = top.map((item, idx) => Math.max(1, item.score * (idx === 0 ? 1.35 : idx === 1 ? 0.95 : 0.7)));
+  // Distribute 100% across ALL available voiceovers (Hamilton largest-remainder with power weighting)
+  const maxScore = Math.max(1, scored[0]?.score || 1);
+  const weights = scored.map((item) => Math.pow(Math.max(10, item.score) / maxScore, 3));
   const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
-  const rawShares = weights.map((w) => Math.max(8, Math.round((w / totalWeight) * 100)));
-  const shareSum = rawShares.reduce((s, v) => s + v, 0);
-  if (rawShares.length > 0 && shareSum !== 100) {
-    rawShares[0] = Math.max(10, rawShares[0] + (100 - shareSum));
+  const minFloor = scored.length <= 50 ? 1 : 0;
+  const distributable = Math.max(0, 100 - minFloor * scored.length);
+  const exactExtras = weights.map((w) => (w / totalWeight) * distributable);
+  const shares = exactExtras.map((val) => minFloor + Math.floor(val));
+  let remainder = 100 - shares.reduce((s, v) => s + v, 0);
+  if (remainder > 0) {
+    const order = exactExtras
+      .map((val, idx) => ({ idx, frac: val - Math.floor(val) }))
+      .sort((a, b) => b.frac - a.frac || a.idx - b.idx);
+    for (let i = 0; i < remainder && i < order.length; i++) {
+      shares[order[i].idx] += 1;
+    }
   }
 
-  return top.map((item, idx) => ({
+  return scored.map((item, idx) => ({
     translator: item.tr,
-    sharePercent: rawShares[idx],
+    sharePercent: shares[idx],
     mentionCount: item.mentionCount,
     reasonKey: item.reasonKey,
   }));
