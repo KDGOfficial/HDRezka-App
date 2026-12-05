@@ -14,7 +14,7 @@
     <div class="container topbar-inner">
       <a class="brand" href="./">
         <span class="brand-logo-wrap">
-          <img class="brand-logo" src="./logo.png" alt="HDREZKA" width="40" height="40" />
+          <img class="brand-logo" src="./logo.png" alt="HDREZKA" width="38" height="38" />
         </span>
         <span>HDREZKA</span>
       </a>
@@ -22,8 +22,10 @@
       <div class="nav-group">
         <nav class="nav-links" aria-label="Main navigation">
           <a class="nav-link" href="./" aria-current="page" data-i18n="navHome">Home</a>
+          <a class="nav-link" href="#screenshots" data-i18n="navShots">Screenshots</a>
+          <a class="nav-link" href="#changelog" data-i18n="navChangelog">Changelog</a>
+          <a class="nav-link" href="#author" data-i18n="navAuthor">Author</a>
           <a class="nav-link" href="./privacy.html" data-i18n="navPrivacy">Privacy Policy</a>
-          <a class="nav-link" href="https://github.com/KDGOfficial/HDRezka-App" target="_blank" rel="noopener noreferrer" data-i18n="navGithub">GitHub</a>
           <a class="nav-link" href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="navTelegram">Telegram</a>
         </nav>
 
@@ -53,9 +55,9 @@
           </p>
           <div class="actions">
             <a class="btn btn-ember" href="https://github.com/KDGOfficial/HDRezka-App/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="btnDownload">Download Latest Release</a>
+            <a class="btn btn-telegram" href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="btnTelegram">Telegram Group @HDRezkaPC</a>
             <a class="btn btn-glass" href="./privacy.html" data-i18n="btnPrivacy">Privacy Policy</a>
             <a class="btn btn-glass" href="https://github.com/KDGOfficial/HDRezka-App" target="_blank" rel="noopener noreferrer" data-i18n="btnGithub">GitHub Repository</a>
-            <a class="btn btn-glass" href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="btnTelegram">Telegram Channel</a>
           </div>
         </div>
 
@@ -115,6 +117,48 @@
       </div>
     </section>
 
+    <section class="section" id="screenshots" aria-labelledby="shots-heading">
+      <div class="section-header">
+        <h2 id="shots-heading" data-i18n="shotsTitle">App Screenshots (Windows &amp; Android)</h2>
+        <p data-i18n="shotsSubtitle">Real interface captures from the desktop and mobile versions. Click any screenshot to enlarge.</p>
+      </div>
+
+      <div class="shots-grid">
+        <article class="shot-card shot-desktop">
+          <button type="button" class="shot-trigger" data-shot-src="./screenshots/desktop-home.png" data-shot-title-key="shot1Title">
+            <img src="./screenshots/desktop-home.png" alt="HDREZKA Windows Desktop Home" loading="lazy" />
+            <span class="shot-zoom-badge" data-i18n="shotZoom">Zoom</span>
+          </button>
+          <div class="shot-caption">
+            <strong data-i18n="shot1Title">Windows PC — Home Showcase</strong>
+            <span data-i18n="shot1Desc">Neon Ember Cinema layout, hero premieres carousel, Spotlight search, and popular releases.</span>
+          </div>
+        </article>
+
+        <article class="shot-card shot-desktop">
+          <button type="button" class="shot-trigger" data-shot-src="./screenshots/desktop-settings.png" data-shot-title-key="shot2Title">
+            <img src="./screenshots/desktop-settings.png" alt="HDREZKA Windows Desktop Settings and Sync" loading="lazy" />
+            <span class="shot-zoom-badge" data-i18n="shotZoom">Zoom</span>
+          </button>
+          <div class="shot-caption">
+            <strong data-i18n="shot2Title">Windows PC — Settings &amp; Cross-Device Sync</strong>
+            <span data-i18n="shot2Desc">PC ↔ Android auto-sync settings, personal Google Drive connection, and mirror diagnostics.</span>
+          </div>
+        </article>
+
+        <article class="shot-card shot-mobile">
+          <button type="button" class="shot-trigger" data-shot-src="./screenshots/android-home.png" data-shot-title-key="shot3Title">
+            <img src="./screenshots/android-home.png" alt="HDREZKA Android Mobile Home" loading="lazy" />
+            <span class="shot-zoom-badge" data-i18n="shotZoom">Zoom</span>
+          </button>
+          <div class="shot-caption">
+            <strong data-i18n="shot3Title">Android — Mobile Interface</strong>
+            <span data-i18n="shot3Desc">Touch-adapted home feed, poster cards, and bottom navigation bar for smartphones.</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <section class="section" aria-labelledby="sync-heading">
       <div class="section-header">
         <h2 id="sync-heading" data-i18n="syncTitle">Personal Google Drive Sync (Optional)</h2>
@@ -169,12 +213,112 @@
         </article>
       </div>
     </section>
+
+    <section class="section" id="changelog" aria-labelledby="changelog-heading">
+      <div class="section-header">
+        <h2 id="changelog-heading" data-i18n="changelogTitle">Version History &amp; Full Changelog</h2>
+        <p data-i18n="changelogSubtitle">Every desktop and Android release in chronological order with detailed change notes.</p>
+      </div>
+
+      <div class="changelog-toolbar">
+        <div class="filter-pills" role="group" aria-label="Platform filter">
+          <button type="button" class="filter-pill" data-filter-btn="all" aria-pressed="true" data-i18n="filterAll">All Releases</button>
+          <button type="button" class="filter-pill" data-filter-btn="desktop" aria-pressed="false" data-i18n="filterDesktop">Windows PC</button>
+          <button type="button" class="filter-pill" data-filter-btn="android" aria-pressed="false" data-i18n="filterAndroid">Android APK</button>
+        </div>
+
+        <div class="search-wrap">
+          <input
+            type="search"
+            id="changelog-search"
+            class="changelog-search"
+            placeholder="Search version or feature..."
+            data-i18n-placeholder="searchPlaceholder"
+            aria-label="Search releases"
+          />
+          <span id="changelog-count" class="changelog-count"></span>
+        </div>
+      </div>
+
+      <div id="changelog-list" class="changelog-list" aria-live="polite"></div>
+
+      <div class="changelog-actions">
+        <button type="button" id="changelog-toggle" class="btn btn-glass" hidden></button>
+      </div>
+    </section>
+
+    <section class="section" id="author" aria-labelledby="author-heading">
+      <div class="section-header">
+        <h2 id="author-heading" data-i18n="authorTitle">Author &amp; Community</h2>
+        <p data-i18n="authorSubtitle">Direct contact with the developer and official Telegram group for news, updates, and feedback.</p>
+      </div>
+
+      <div class="author-grid">
+        <article class="card card-highlight">
+          <div class="author-header">
+            <div class="author-avatar-ring">
+              <img src="./author.jpg" alt="KDG (KDGOfficial)" width="82" height="82" loading="lazy" />
+            </div>
+            <div class="author-identity">
+              <h3>
+                <span>KDG</span>
+                <span class="author-handle">@KDGOfficial</span>
+                <span class="platform-badge gold" data-i18n="authorBadge">First App · Creator</span>
+              </h3>
+              <p class="author-role" data-i18n="authorRole">Systems &amp; Desktop Software Engineer · AI &amp; Telegram Bots</p>
+            </div>
+          </div>
+
+          <div class="author-email-row">
+            <span data-i18n="authorEmailLabel">Developer Email:</span>
+            <a href="mailto:viktorchikivchuk@gmail.com">viktorchikivchuk@gmail.com</a>
+          </div>
+
+          <p data-i18n="authorFirstApp">
+            HDRezkaPC is my very first application! Built to watch movies and series comfortably on Windows PC and Android without ads.
+          </p>
+          <p data-i18n="authorGithubInfo">
+            GitHub (@KDGOfficial): 40+ repositories — C++, Python, TypeScript, Electron, Win32 &amp; AI projects.
+          </p>
+
+          <div class="actions">
+            <a class="btn btn-glass" href="https://www.youtube.com/@KanalDobrogoGamera" target="_blank" rel="noopener noreferrer" data-i18n="authorYoutube">YouTube · KanalDobrogoGamera</a>
+            <a class="btn btn-glass" href="https://t.me/kdg_yt" target="_blank" rel="noopener noreferrer" data-i18n="authorTelegram">Author Telegram · @kdg_yt</a>
+            <a class="btn btn-glass" href="https://github.com/KDGOfficial" target="_blank" rel="noopener noreferrer" data-i18n="authorGithub">GitHub · KDGOfficial</a>
+          </div>
+        </article>
+
+        <article class="card telegram-card">
+          <div>
+            <span class="tg-handle">Telegram · @HDRezkaPC</span>
+            <h3 data-i18n="tgTitle">Official Telegram Group</h3>
+            <p data-i18n="tgDesc">
+              Announcements of new Windows &amp; Android versions, mirror status updates, bug reports, and live community support.
+            </p>
+            <div><code>https://t.me/HDRezkaPC</code></div>
+          </div>
+
+          <div class="actions">
+            <a class="btn btn-telegram" href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="tgJoinBtn">Join @HDRezkaPC</a>
+          </div>
+        </article>
+      </div>
+    </section>
   </main>
+
+  <dialog id="screenshot-lightbox" class="lightbox" aria-labelledby="lightbox-title">
+    <div class="lightbox-bar">
+      <span id="lightbox-title" class="lightbox-title"></span>
+      <button type="button" id="lightbox-close" class="lightbox-close" data-i18n="shotClose">Close</button>
+    </div>
+    <img id="lightbox-img" class="lightbox-img" src="" alt="" />
+  </dialog>
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span data-i18n="footerCopy">HDREZKA Open-Source Client · Windows &amp; Android</span>
+      <span data-i18n="footerCopy">HDREZKA Open-Source Client · Windows &amp; Android · by KDG</span>
       <div class="footer-links">
+        <a href="mailto:viktorchikivchuk@gmail.com">viktorchikivchuk@gmail.com</a>
         <a href="./privacy.html" data-i18n="navPrivacy">Privacy Policy</a>
         <a href="https://github.com/KDGOfficial/HDRezka-App/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="btnDownload">Download Latest Release</a>
         <a href="https://github.com/KDGOfficial/HDRezka-App" target="_blank" rel="noopener noreferrer" data-i18n="navGithub">GitHub</a>

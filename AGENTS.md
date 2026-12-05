@@ -109,3 +109,11 @@
 - **Современные веб-стандарты и доступность**:
   - Все модальные окна (`UpdateModal`, `WhatsNewModal`, `CollectionModal`, `InterestsModal`) строятся на нативном HTML `<dialog>` с `showModal()`, `::backdrop` с `backdrop-filter: blur(12px)`, `overscroll-behavior: contain`, закрытием по `Esc` и **гарантированным закрытием по клику снаружи** (через `onMouseDown`/`onClick` по `e.target === dialogRef.current`, не полагаясь только на `closedBy` в Chromium).
   - Обязательны `color-scheme: dark`, стандартные `scrollbar-color` / `scrollbar-width` (с fallback `@supports not (scrollbar-color: auto)`), контрастный `:focus-visible` (`outline: 2px solid var(--brand-orange)`), поддержка `@media (prefers-reduced-motion: reduce)` и `@media (forced-colors: active)`.
+
+## Официальный сайт проекта (`docs/`) и полная история версий (СТРОГО ОБЯЗАТЕЛЬНО)
+- **Обязательное отображение полной истории версий и изменений на сайте**:
+  - На официальном сайте проекта (`https://kdgofficial.github.io/HDRezka-App/`, папка `docs/`) **СТРОГО ОБЯЗАТЕЛЬНО** всегда показывать полную историю всех версий и изменений для **Windows (ПК)** и **Android** (`docs/releases.json`, секция `#changelog` в `docs/index.html`).
+  - При **КАЖДОМ** новом релизе / повышении версии перед пушем в `main` агент **обязан** обновлять `docs/releases.json` (через `node scripts/generate-site-changelog.cjs` после публикации релиза либо добавлением записи новой версии в начало массива `releases` в `docs/releases.json`), чтобы на сайте всегда присутствовал полный и актуальный список изменений.
+- **Сохранение обязательных элементов сайта и конфиденциальности (`docs/`)**:
+  - Сохранять поддержку трёх языков (**RU / УКР / EN**, `docs/i18n.js`), секцию **об авторе** (`docs/author.jpg`, KDG / `@KDGOfficial`, почта `viktorchikivchuk@gmail.com`), скриншоты ПК- и Android-версий (`docs/screenshots/`), ссылку на официальную Telegram-группу `https://t.me/HDRezkaPC` и единую ссылку скачивания `https://github.com/KDGOfficial/HDRezka-App/releases/latest`.
+  - **Категорически запрещено** удалять тег `<meta name="google-site-verification" content="HVYgeby-hb9LIbde0Kd65iYbV0xsCeSA0jjTe2_IiOE" />` из `docs/index.html` и актуальную политику конфиденциальности `docs/privacy.html`.
