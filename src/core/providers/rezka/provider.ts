@@ -915,10 +915,14 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
   };
 }
 
+// Matches Collaps embed iframes across rotating hosts (api.embf.net, api.datavex.ws, apiplayers.insertunit.ws, api.delivembed.cc, etc.)
+const COLLAPS_EMBED_URL_RE =
+  /(?:https?:)?\/\/(?:api\.[a-z0-9-]+\.[a-z]{2,}|apiplayers\.insertunit\.ws)\/embed\/(?:movie|serial|kp)\/\d+[^"'\s<>]*/i;
+
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.15.3';
+  public version = '0.15.4';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -1526,10 +1530,16 @@ export class RezkaProvider implements IProvider {
 
     const catEl = el.find('.cat');
     let type: ContentType = 'films';
-    if (catEl.hasClass('series') || url.includes('/series/')) type = 'series';
-    else if (catEl.hasClass('cartoons') || url.includes('/cartoons/')) type = 'cartoons';
-    else if (catEl.hasClass('animation') || url.includes('/animation/')) type = 'animation';
-    else if (catEl.hasClass('show') || url.includes('/show/')) type = 'shows';
+    // Prefer URL category path over .cat CSS class (rezka.ac/ai templates reuse "cat series" on film cards)
+    if (url.includes('/series/')) type = 'series';
+    else if (url.includes('/cartoons/')) type = 'cartoons';
+    else if (url.includes('/animation/')) type = 'animation';
+    else if (url.includes('/show/')) type = 'shows';
+    else if (url.includes('/films/')) type = 'films';
+    else if (catEl.hasClass('series')) type = 'series';
+    else if (catEl.hasClass('cartoons')) type = 'cartoons';
+    else if (catEl.hasClass('animation')) type = 'animation';
+    else if (catEl.hasClass('show')) type = 'shows';
 
     const infoText = el.find('.misc').text().trim() || el.find('.b-content__inline_item-link div').text().trim();
     const badgeText = el.find('.info').text().trim();
@@ -4213,7 +4223,10 @@ export class RezkaProvider implements IProvider {
         const res = await appFetch(embedUrl, {
           headers: {
             'User-Agent': BROWSER_USER_AGENT,
-            'Referer': embedUrl.includes('embf.net') ? 'https://rezka.ac/' : 'http://hdstudio.org/',
+            'Referer':
+              embedUrl.includes('insertunit.') || embedUrl.includes('delivembed.')
+                ? 'http://hdstudio.org/'
+                : 'https://rezka.ac/',
             'Accept-Language': 'ru-RU,ru;q=0.9',
           },
           signal: createTimeoutSignal(4500),
@@ -4256,9 +4269,15 @@ export class RezkaProvider implements IProvider {
         return null;
       }
 
+      let hlsReferer = 'https://apiplayers.insertunit.ws/';
+      if (/^https?:\/\//i.test(kpIdOrEmbedUrl)) {
+        try {
+          hlsReferer = `${new URL(kpIdOrEmbedUrl).origin}/`;
+        } catch {}
+      }
       const streams = await this.fetchHlsMasterStreams(epData.hls, {
         'User-Agent': BROWSER_USER_AGENT,
-        'Referer': kpIdOrEmbedUrl.includes('embf.net') ? 'https://api.embf.net/' : 'https://apiplayers.insertunit.ws/',
+        'Referer': hlsReferer,
       });
       if (streams.length === 0) return null;
 
@@ -4851,22 +4870,34 @@ export class RezkaProvider implements IProvider {
 
       const basePath = genrePath || (routeMap[filter.type] || '/films/');
       const pagePath = filter.page > 1 ? `${basePath}page/${filter.page}/` : basePath;
-      const html = await this.fetchKinogoPage(`${base}${pagePath}`);
+      let html = await this.fetchKinogoPage(`${base}${pagePath}`);
+      if (!html && isErotica) {
+        const xfPath =
+          filter.page > 1
+            ? `/xfsearch/%D1%8D%D1%80%D0%BE%D1%82%D0%B8%D0%BA%D0%B0/page/${filter.page}/`
+            : '/xfsearch/%D1%8D%D1%80%D0%BE%D1%82%D0%B8%D0%BA%D0%B0/';
+        html = await this.fetchKinogoPage(`${base}${xfPath}`);
+      }
       if (!html) return null;
 
       let items = this.parseKinogoItems(html, genrePath ? 'films' : filter.type, base);
       if (normalizedGenre && genrePath) {
         items = RezkaProvider.stampGenre(items, normalizedGenre);
         // Kinogo genre pages mix films, series, cartoons, and anime — strictly enforce requested content type
-        if (filter.type === 'films' || filter.type === 'series' || filter.type === 'cartoons' || filter.type === 'animation') {
+        if (
+          filter.type === 'films' ||
+          filter.type === 'series' ||
+          filter.type === 'cartoons' ||
+          filter.type === 'animation' ||
+          filter.type === 'shows'
+        ) {
           items = items.filter((it) => it.type === filter.type);
         }
       }
       if (isErotica) {
-        items = items.map((it) => ({
+        items = RezkaProvider.stampGenre(items, 'erotica').map((it) => ({
           ...it,
           ageRating: '18+',
-          genres: it.genres && it.genres.length > 0 ? it.genres : ['Эротика 18+'],
         }));
       }
       if (items.length === 0) return null;
@@ -5404,39 +5435,161 @@ export class RezkaProvider implements IProvider {
     }
   }
 
+  private isRezkaOpenMirror(url?: string): boolean {
+    return /(?:^|\/\/)(?:www\.)?rezka\.(?:ac|ai)(?:\/|$)/i.test(url || this.activeMirror || '');
+  }
+
+  private getRezkaOpenMirrorOrigin(): string | null {
+    if (this.isRezkaOpenMirror(this.activeMirror)) {
+      return this.activeMirror.replace(/\/+$/, '');
+    }
+    const found = this.mirrors.find((m) => this.isRezkaOpenMirror(m));
+    return found ? found.replace(/\/+$/, '') : null;
+  }
+
+  private async getRezkaOpenEroticaCatalog(
+    filter: CatalogFilter,
+    origin: string
+  ): Promise<SearchResult | null> {
+    try {
+      const base = origin.replace(/\/+$/, '');
+      const normalizedGenre = filter.genre ? normalizeGenreToId(filter.genre) || filter.genre : undefined;
+      const subGenre = normalizedGenre && normalizedGenre !== 'erotica' ? normalizedGenre : undefined;
+      const restrictType =
+        filter.type === 'films' ||
+        filter.type === 'series' ||
+        filter.type === 'cartoons' ||
+        filter.type === 'animation' ||
+        filter.type === 'shows'
+          ? filter.type
+          : undefined;
+      const sortQuery =
+        filter.sort === 'popular'
+          ? '?filter=popular'
+          : filter.sort === 'watching'
+            ? '?filter=watching'
+            : '';
+
+      const fetchAndParse = async (
+        path: string,
+        pageNum: number
+      ): Promise<{ items: MediaItem[]; hasNext: boolean; ok: boolean }> => {
+        try {
+          const html = await this.fetchHtml(`${base}${path}${sortQuery}`, 1, Math.min(this.timeoutMs, 9000));
+          if (!html || this.isAntiBot(html)) return { items: [], hasNext: false, ok: false };
+          const $ = cheerio.load(html);
+          const parsed: MediaItem[] = [];
+          $('.b-content__inline_item').each((_, el) => {
+            const item = this.parseItem($(el), $);
+            if (item && !item.url.includes('/announce/')) {
+              parsed.push(item);
+            }
+          });
+          const hasNext =
+            $('a .b-navigation__next, a.b-navigation__next, a:contains("Вперед"), a:contains("Вперёд")').length > 0 ||
+            $(`.b-navigation a[href*="/page/${pageNum + 1}/"]`).length > 0;
+          return { items: parsed, hasNext, ok: parsed.length > 0 };
+        } catch {
+          return { items: [], hasNext: false, ok: false };
+        }
+      };
+
+      const needsPair = Boolean(restrictType || subGenre);
+      const startPage = needsPair ? (filter.page - 1) * 2 + 1 : filter.page;
+      const xfPath1 = startPage > 1 ? `/xfsearch/18%2B/page/${startPage}/` : '/xfsearch/18%2B/';
+      const xfPath2 = `/xfsearch/18%2B/page/${startPage + 1}/`;
+
+      const [r1, r2] = await Promise.all([
+        fetchAndParse(xfPath1, startPage),
+        needsPair
+          ? fetchAndParse(xfPath2, startPage + 1)
+          : Promise.resolve({ items: [] as MediaItem[], hasNext: false, ok: false }),
+      ]);
+
+      // Source unreachable or anti-bot: return null so caller can try fallback mirrors.
+      if (!r1.ok && !r2.ok) return null;
+
+      let combined = this.dedupeMediaItems(this.filterNonCamRipItems([...r1.items, ...r2.items]));
+      if (restrictType) {
+        combined = combined.filter((it) => it.type === restrictType);
+      }
+      if (subGenre) {
+        combined = combined.filter((it) => extractItemGenreIds(it).includes(subGenre));
+      }
+
+      if (combined.length === 0) {
+        // Valid 0-match filter result on live mirror: return empty rather than falling through to broken /films/erotic/.
+        return {
+          items: [],
+          page: filter.page,
+          hasMore: false,
+        };
+      }
+
+      combined = RezkaProvider.stampGenre(combined, 'erotica').map((it) => ({
+        ...it,
+        ageRating: '18+',
+      }));
+
+      return {
+        items: combined,
+        page: filter.page,
+        hasMore: needsPair ? r2.hasNext : r1.hasNext,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   public async getCatalog(filter: CatalogFilter) {
+    const normalizedGenreEarly = filter.genre ? normalizeGenreToId(filter.genre) || filter.genre : undefined;
+    const isEroticaEarly = filter.type === 'erotica' || normalizedGenreEarly === 'erotica';
+
     if (filter.type === 'animation') {
       const animeCat = await this.getAnimeMirrorCatalog(filter);
       if (animeCat && animeCat.items.length > 0) return animeCat;
     }
     if (this.isHdStudio()) {
+      const openRezka = isEroticaEarly ? this.getRezkaOpenMirrorOrigin() : null;
       const hCat =
+        (openRezka ? await this.getRezkaOpenEroticaCatalog(filter, openRezka) : null) ||
         (filter.type === 'series' && !filter.genre ? await this.getHdStudioCatalog(filter) : null) ||
         (await this.getKinobaseCatalog(filter)) ||
         (await this.getKinogoCatalog(filter)) ||
-        (!filter.genre ? await this.getHdStudioCatalog(filter) : null);
+        (!filter.genre && !isEroticaEarly ? await this.getHdStudioCatalog(filter) : null);
       if (hCat) return hCat;
-      if (filter.genre) return { items: [], page: filter.page, hasMore: false };
+      if (filter.genre || isEroticaEarly) return { items: [], page: filter.page, hasMore: false };
     }
     if (this.isKinobase()) {
+      const openRezka = isEroticaEarly ? this.getRezkaOpenMirrorOrigin() : null;
       const kCat =
+        (openRezka ? await this.getRezkaOpenEroticaCatalog(filter, openRezka) : null) ||
         (await this.getKinobaseCatalog(filter)) ||
         (await this.getKinogoCatalog(filter)) ||
         (filter.type === 'series' && !filter.genre ? await this.getHdStudioCatalog(filter) : null);
       if (kCat) return kCat;
-      if (filter.genre) return { items: [], page: filter.page, hasMore: false };
+      if (filter.genre || isEroticaEarly) return { items: [], page: filter.page, hasMore: false };
     }
     if (this.isKinogo()) {
+      const openRezka = isEroticaEarly ? this.getRezkaOpenMirrorOrigin() : null;
       const gCat =
+        (openRezka ? await this.getRezkaOpenEroticaCatalog(filter, openRezka) : null) ||
         (await this.getKinogoCatalog(filter)) ||
         (await this.getKinobaseCatalog(filter)) ||
         (filter.type === 'series' && !filter.genre ? await this.getHdStudioCatalog(filter) : null);
       if (gCat) return gCat;
-      if (filter.genre) return { items: [], page: filter.page, hasMore: false };
+      if (filter.genre || isEroticaEarly) return { items: [], page: filter.page, hasMore: false };
     }
     try {
-      const normalizedGenre = filter.genre ? normalizeGenreToId(filter.genre) || filter.genre : undefined;
-      const isErotica = filter.type === 'erotica' || normalizedGenre === 'erotica';
+      const normalizedGenre = normalizedGenreEarly;
+      const isErotica = isEroticaEarly;
+      const isOpenRezka = this.isRezkaOpenMirror(this.activeMirror);
+
+      if (isErotica && isOpenRezka) {
+        const eroticaCat = await this.getRezkaOpenEroticaCatalog(filter, this.activeMirror);
+        if (eroticaCat) return eroticaCat;
+      }
+
       const catSlug =
         filter.type === 'shows'
           ? 'show'
@@ -5449,13 +5602,20 @@ export class RezkaProvider implements IProvider {
       } else if (filter.genre) {
         path += `${filter.genre}/`;
       }
-      if (filter.sort === 'popular') {
-        path += 'best/';
-      } else if (filter.sort === 'watching') {
-        path += 'watching/';
+      // Open rezka.ac / rezka.ai mirrors return 404 on /best/ and /watching/ path segments; use query filter instead.
+      let sortQuery = '';
+      if (isOpenRezka) {
+        if (filter.sort === 'popular') sortQuery = '?filter=popular';
+        else if (filter.sort === 'watching') sortQuery = '?filter=watching';
+      } else {
+        if (filter.sort === 'popular') {
+          path += 'best/';
+        } else if (filter.sort === 'watching') {
+          path += 'watching/';
+        }
       }
 
-      if (filter.year) {
+      if (filter.year && !isOpenRezka) {
         path += `${filter.year}/`;
       }
 
@@ -5463,7 +5623,7 @@ export class RezkaProvider implements IProvider {
         path += `page/${filter.page}/`;
       }
 
-      const targetUrl = `${this.activeMirror}${path}`;
+      const targetUrl = `${this.activeMirror}${path}${sortQuery}`;
       const html = await this.fetchHtml(targetUrl, 1, Math.min(this.timeoutMs, 9000));
       if (this.isAntiBot(html)) {
         throw new Error('Anti-bot challenge active');
@@ -5490,7 +5650,9 @@ export class RezkaProvider implements IProvider {
         throw new Error('No items parsed');
       }
 
-      const hasMore = $('.b-navigation__next, a:contains("Вперед"), a:contains("Вперёд")').length > 0;
+      const hasMore =
+        $('a .b-navigation__next, a.b-navigation__next, a:contains("Вперед"), a:contains("Вперёд")').length > 0 ||
+        $(`.b-navigation a[href*="/page/${filter.page + 1}/"]`).length > 0;
 
       return {
         items: cleanItems,
@@ -5498,8 +5660,21 @@ export class RezkaProvider implements IProvider {
         hasMore,
       };
     } catch (err) {
-      const kCat = (await this.getKinobaseCatalog(filter)) || (await this.getKinogoCatalog(filter));
+      const openRezkaFallback =
+        isEroticaEarly && !this.isRezkaOpenMirror(this.activeMirror) ? this.getRezkaOpenMirrorOrigin() : null;
+      const kCat =
+        (openRezkaFallback ? await this.getRezkaOpenEroticaCatalog(filter, openRezkaFallback) : null) ||
+        (await this.getKinobaseCatalog(filter)) ||
+        (await this.getKinogoCatalog(filter));
       if (kCat) return kCat;
+
+      if (isEroticaEarly) {
+        return {
+          items: [],
+          page: filter.page,
+          hasMore: false,
+        };
+      }
 
       if (filter.genre) {
         const targetGid = normalizeGenreToId(filter.genre) || filter.genre.toLowerCase();
@@ -5949,9 +6124,7 @@ export class RezkaProvider implements IProvider {
     const backdrop = this.resolveMediaUrl($('.b-sidecover a').first().attr('href'), pageOrigin) || poster;
     const description = $('.b-post__description_text').first().text().trim();
 
-    const embfMatch = html.match(
-      /(?:https?:)?\/\/(?:api\.embf\.net|apiplayers\.insertunit\.ws|api\.delivembed\.cc)\/embed\/(?:movie|serial|kp)\/\d+[^"'\s<>]*/i
-    );
+    const embfMatch = html.match(COLLAPS_EMBED_URL_RE);
     const rezkaEmbedUrl = embfMatch
       ? embfMatch[0].startsWith('//')
         ? `https:${embfMatch[0]}`
@@ -7153,9 +7326,7 @@ export class RezkaProvider implements IProvider {
     if (!cachedCollapsEmbed && cachedUrlForEmbed && /rezka\.(?:ac|ai)/i.test(cachedUrlForEmbed)) {
       try {
         const pageHtml = await this.fetchHtml(cachedUrlForEmbed, 1);
-        const em = pageHtml.match(
-          /(?:https?:)?\/\/(?:api\.embf\.net|apiplayers\.insertunit\.ws|api\.delivembed\.cc)\/embed\/(?:movie|serial|kp)\/\d+[^"'\s<>]*/i
-        );
+        const em = pageHtml.match(COLLAPS_EMBED_URL_RE);
         if (em?.[0]) {
           cachedCollapsEmbed = em[0].startsWith('//') ? `https:${em[0]}` : em[0];
           this.collapsEmbedUrlCache.set(params.mediaId, cachedCollapsEmbed);

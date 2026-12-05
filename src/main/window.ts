@@ -237,11 +237,13 @@ export function createMainWindow(): BrowserWindow {
       url.includes('insertunit.ws') ||
       url.includes('delivembed.cc') ||
       url.includes('embf.net') ||
+      url.includes('datavex.ws') ||
       url.includes('showvid.ws') ||
       url.includes('interkh.com')
     ) {
-      const collapsOrigin =
-        url.includes('embf.net') || url.includes('showvid.ws')
+      const collapsOrigin = url.includes('datavex.ws')
+        ? 'https://api.datavex.ws'
+        : url.includes('embf.net') || url.includes('showvid.ws')
           ? 'https://api.embf.net'
           : 'https://apiplayers.insertunit.ws';
       details.requestHeaders['Referer'] = `${collapsOrigin}/`;
