@@ -723,7 +723,6 @@ video::cue {
 
 @container player (max-width: 720px) {
   .player-vol-track,
-  .player-speed-btn,
   .player-scale-btn {
     display: none;
   }
@@ -835,6 +834,8 @@ video::cue {
   .player-popup {
     bottom: 3.75rem;
     max-height: calc(100cqb - 4.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .player-resume-pill {
@@ -1930,6 +1931,7 @@ html[data-platform="android"] .cinema-player-stage .player-bottom-dock {
 
 @container player (max-width: 520px) {
   .cinema-player-stage:not([data-pinned="true"]) .player-quality-btn,
+  .cinema-player-stage:not([data-pinned="true"]) .player-speed-btn,
   .cinema-player-stage:not([data-pinned="true"]) .player-subtitles-btn,
   .cinema-player-stage:not([data-pinned="true"]) .player-translator-btn,
   .cinema-player-stage:not([data-pinned="true"]) .player-episodes-btn {

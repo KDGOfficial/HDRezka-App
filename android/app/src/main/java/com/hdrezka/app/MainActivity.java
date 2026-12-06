@@ -28,6 +28,9 @@ public class MainActivity extends BridgeActivity {
                 stopService(new Intent(this, AudioKeepAliveService.class));
             } catch (Exception ignored) {}
             try {
+                OAuthKeepAliveService.stop(this);
+            } catch (Exception ignored) {}
+            try {
                 StreamProxyServer.getInstance().stop();
             } catch (Exception ignored) {}
         }

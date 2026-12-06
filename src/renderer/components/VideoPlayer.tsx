@@ -1249,6 +1249,14 @@ export const VideoPlayer: React.FC = () => {
     return () => clearTimeout(stallTimer);
   }, [isLoading, t.player.errorTimeout]);
 
+  // Sync playbackSpeed changes immediately to active <video> unless hold-to-2x gesture is active
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!isOpen || !video || isHoldSpeedActive) return;
+    video.defaultPlaybackRate = playbackSpeed;
+    video.playbackRate = playbackSpeed;
+  }, [isOpen, playbackSpeed, isHoldSpeedActive]);
+
   // HLS & Video Stream initialization
   useEffect(() => {
     if (!isOpen || !videoRef.current) return;
@@ -1268,6 +1276,7 @@ export const VideoPlayer: React.FC = () => {
     setCurrentTime(startSec);
     video.volume = volume;
     video.defaultPlaybackRate = playbackSpeed;
+    video.playbackRate = playbackSpeed;
 
     const streamAnnounceKey = streamData
       ? `${mediaDetails?.id || ''}|${seasonId || 0}|${episodeId || 0}|${translatorId}|${streamData.sourceName || ''}|${streamData.upgradedMirror ? 'up' : 'base'}`
@@ -1459,7 +1468,13 @@ export const VideoPlayer: React.FC = () => {
           }
         };
 
-        onHlsLoadedMetadata = () => enforceResumePos(false);
+        onHlsLoadedMetadata = () => {
+          enforceResumePos(false);
+          if (activeTouchGestureRef.current?.mode !== 'speed2x') {
+            video.defaultPlaybackRate = playbackSpeedRef.current;
+            video.playbackRate = playbackSpeedRef.current;
+          }
+        };
         onHlsLoadedData = () => {
           checkIntroGuard(false);
           enforceResumePos(false);
@@ -1467,6 +1482,10 @@ export const VideoPlayer: React.FC = () => {
         onHlsPlaying = () => {
           checkIntroGuard(true);
           enforceResumePos(true);
+          if (activeTouchGestureRef.current?.mode !== 'speed2x') {
+            video.defaultPlaybackRate = playbackSpeedRef.current;
+            video.playbackRate = playbackSpeedRef.current;
+          }
         };
         video.addEventListener('loadedmetadata', onHlsLoadedMetadata, { once: true });
         video.addEventListener('loadeddata', onHlsLoadedData, { once: true });
@@ -1530,6 +1549,10 @@ export const VideoPlayer: React.FC = () => {
                   const dur = targetVideo.duration;
                   const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(resumePos, Math.max(0, dur - 1)) : resumePos;
                   targetVideo.currentTime = clamped;
+                  if (activeTouchGestureRef.current?.mode !== 'speed2x') {
+                    targetVideo.defaultPlaybackRate = playbackSpeedRef.current;
+                    targetVideo.playbackRate = playbackSpeedRef.current;
+                  }
                   targetVideo.play().catch(() => setIsPlaying(false));
                 };
                 targetVideo.addEventListener('loadedmetadata', onNativeLoadedMetadata, { once: true });
@@ -1575,6 +1598,10 @@ export const VideoPlayer: React.FC = () => {
           const dur = video.duration;
           const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(startSec, Math.max(0, dur - 1)) : startSec;
           video.currentTime = clamped;
+          if (activeTouchGestureRef.current?.mode !== 'speed2x') {
+            video.defaultPlaybackRate = playbackSpeedRef.current;
+            video.playbackRate = playbackSpeedRef.current;
+          }
           video.play().catch(() => setIsPlaying(false));
         };
         video.addEventListener('loadedmetadata', onNativeLoadedMetadata, { once: true });
@@ -2889,7 +2916,13 @@ export const VideoPlayer: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveMenu(activeMenu === 'speed' ? 'none' : 'speed')}
-                className="player-speed-btn px-2.5 py-1.5 rounded-full hover:bg-white/[0.12] text-xs font-mono font-bold text-zinc-200 hover:text-white cursor-pointer"
+                aria-label={t.player.speed}
+                title={t.player.speed}
+                className={`player-speed-btn player-pill-btn inline-flex items-center justify-center px-2.5 py-1.5 rounded-full text-xs font-mono font-bold whitespace-nowrap cursor-pointer ${
+                  activeMenu === 'speed' || playbackSpeed !== 1.0
+                    ? 'btn-ember text-white'
+                    : 'hover:bg-white/[0.12] text-zinc-200 hover:text-white'
+                }`}
               >
                 {playbackSpeed}x
               </button>
@@ -2942,7 +2975,7 @@ export const VideoPlayer: React.FC = () => {
 
         {/* Speed Menu Popup */}
         {activeMenu === 'speed' && (
-          <div className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[140px] space-y-1">
+          <div className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[140px] max-h-[calc(100%-6rem)] overflow-y-auto overscroll-contain space-y-1">
             <div className="text-[10px] uppercase font-extrabold tracking-wider text-zinc-400 px-2.5 py-1">
               {t.player.speed}
             </div>
@@ -2954,6 +2987,7 @@ export const VideoPlayer: React.FC = () => {
                   setPlaybackSpeed(spd);
                   if (videoRef.current) videoRef.current.playbackRate = videoRef.current.defaultPlaybackRate = spd;
                   setActiveMenu('none');
+                  showToast(`${t.player.speed}: ${spd}x`);
                 }}
                 className={`w-full text-left px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
                   playbackSpeed === spd
