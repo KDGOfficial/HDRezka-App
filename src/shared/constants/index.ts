@@ -1,7 +1,7 @@
 import { UserSettings, HotkeysConfig, SubtitleStyle, UpdateTier } from '../types';
 
 export const APP_NAME = 'HDREZKA';
-export const APP_VERSION = '0.15.7';
+export const APP_VERSION = '0.15.8';
 export const GITHUB_REPO = 'KDGOfficial/HDRezka-App';
 export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-App/releases/latest';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/HDRezkaPC';
@@ -65,7 +65,7 @@ export const ANIME_MIRROR_SEEDS = [
 ];
 
 const AD_HOST_RE =
-  /(?:^|\.)(?:doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.|imasdk\.googleapis\.com|securepubads\.g\.doubleclick\.net|adtrafficquality\.google|adnxs\.com|adfox\.ru|an\.yandex\.ru|bs\.yandex\.ru|awaps\.yandex\.ru|mc\.yandex\.ru|metrika\.yandex\.|direct\.yandex\.|mgid\.com|mgid\.ru|marketgid\.com|lentainform\.com|exoclick\.com|exosrv\.com|exdynsrv\.com|realsrv\.com|tsyndicate\.com|propellerads\.com|popads\.net|popcash\.net|clickadu\.com|clickadilla\.com|adsterra\.com|hilltopads\.net|juicyads\.com|trafficjunky\.net|trafficfactory\.biz|trafmag\.com|traffichunt\.com|traforet\.com|traffcore\.com|uniontraff\.com|adriver\.ru|adskeeper\.co\.uk|adskeeper\.com|admixer\.net|adrtx\.net|adhigh\.net|adtelligent\.com|adsrvr\.org|aniview\.com|bidswitch\.net|bidgear\.com|lkqd\.net|vidoomy\.com|a-ads\.com|outbrain\.com|taboola\.com|criteo\.com|rtbhouse\.com|betweendigital\.com|videoroll\.net|vidroll\.ru|viqeo\.tv|mixmarket\.biz|market-place\.su|directadvert\.ru|recreativ\.ru|smi2\.ru|teasernet\.com|tizerlady\.net|pay-click\.ru|mclick\.ru|bodyclick\.net|gnezdo\.ru|advmaker\.net|octoclick\.net|kadam\.net|adspyglass\.com|admaven\.com|ad-maven\.com|monetag\.com|richads\.com|evadav\.com|pushhouse\.net|pushame\.com|pushprofit\.ru|rollerads\.com|galaksion\.com|acint\.net|nativeroll\.tv|videonow\.ru|buzzoola\.com|pladform\.ru|rutarget\.ru|target\.my\.com|ad\.mail\.ru|r\.mail\.ru|top\.mail\.ru|top-fwz1\.mail\.ru|yadro\.ru|tns-counter\.ru|relap\.io|teads\.tv|pubmatic\.com|rubiconproject\.com|openx\.net|casalemedia\.com|smartadserver\.com|connatix\.com|springserve\.com|spotxchange\.com|onclkds\.com|popunder\.net|clickunder\.ru|zeroredirect\.com|bidvertiser\.com|revcontent\.com|mellowads\.com|luxup\.ru|scorecardresearch\.com|quantserve\.com|clarity\.ms|hotjar\.com|acscdn\.com|dtscout\.com|amung\.us|histats\.com|clkmon\.com|reimageplus\.com|webpushs\.com|gravitec\.net|notix\.io|1xbet|1x-bet|1win|1xslots|mostbet|most-bet|pinup|pin-up|vulcan|vulkan|azino|melbet|mel-bet|fonbet|fon-bet|vavada|joycasino|parimatch|betwinner|betboom|olimpbet|leonbets|pokerdom|ggbet|winline|betcity|ligastavok|liga-stavok|marathonbet|zenitbet|tennisi|catcasino|freshcasino|solcasino|jetcasino|dripcasino|starda|r7casino|dragonmoney|linebet|megapari|betandyou|888starz|spinbetter|bc\.game|stake\.com)/i;
+  /(?:^|\.)(?:doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.|imasdk\.googleapis\.com|securepubads\.g\.doubleclick\.net|adtrafficquality\.google|adnxs\.com|adfox\.ru|an\.yandex\.ru|bs\.yandex\.ru|awaps\.yandex\.ru|mc\.yandex\.ru|metrika\.yandex\.|direct\.yandex\.|mgid\.com|mgid\.ru|marketgid\.com|lentainform\.com|exoclick\.com|exosrv\.com|exdynsrv\.com|realsrv\.com|tsyndicate\.com|propellerads\.com|popads\.net|popcash\.net|clickadu\.com|clickadilla\.com|adsterra\.com|hilltopads\.net|juicyads\.com|trafficjunky\.net|trafficfactory\.biz|trafmag\.com|traffichunt\.com|traforet\.com|traffcore\.com|uniontraff\.com|adriver\.ru|adskeeper\.co\.uk|adskeeper\.com|admixer\.net|adrtx\.net|adhigh\.net|adtelligent\.com|adsrvr\.org|aniview\.com|bidswitch\.net|bidgear\.com|lkqd\.net|vidoomy\.com|a-ads\.com|outbrain\.com|taboola\.com|criteo\.com|rtbhouse\.com|betweendigital\.com|videoroll\.net|vidroll\.ru|viqeo\.tv|mixmarket\.biz|market-place\.su|directadvert\.ru|recreativ\.ru|smi2\.ru|teasernet\.com|tizerlady\.net|pay-click\.ru|mclick\.ru|bodyclick\.net|gnezdo\.ru|advmaker\.net|octoclick\.net|kadam\.net|adspyglass\.com|admaven\.com|ad-maven\.com|monetag\.com|richads\.com|evadav\.com|pushhouse\.net|pushame\.com|pushprofit\.ru|rollerads\.com|galaksion\.com|acint\.net|nativeroll\.tv|videonow\.ru|buzzoola\.com|pladform\.ru|rutarget\.ru|target\.my\.com|ad\.mail\.ru|r\.mail\.ru|top\.mail\.ru|top-fwz1\.mail\.ru|yadro\.ru|tns-counter\.ru|relap\.io|teads\.tv|pubmatic\.com|rubiconproject\.com|openx\.net|casalemedia\.com|smartadserver\.com|connatix\.com|springserve\.com|spotxchange\.com|onclkds\.com|popunder\.net|clickunder\.ru|zeroredirect\.com|bidvertiser\.com|revcontent\.com|mellowads\.com|luxup\.ru|scorecardresearch\.com|quantserve\.com|clarity\.ms|hotjar\.com|acscdn\.com|dtscout\.com|amung\.us|histats\.com|clkmon\.com|reimageplus\.com|webpushs\.com|gravitec\.net|notix\.io|distribrey\.com|agl007\.site|liftapp\.ink|lift3\.ws|1xbet|1x-bet|1win|1xslots|mostbet|most-bet|pinup|pin-up|vulcan|vulkan|azino|melbet|mel-bet|fonbet|fon-bet|vavada|joycasino|parimatch|betwinner|betboom|olimpbet|leonbets|pokerdom|ggbet|winline|betcity|ligastavok|liga-stavok|marathonbet|zenitbet|tennisi|catcasino|freshcasino|solcasino|jetcasino|dripcasino|starda|r7casino|dragonmoney|linebet|megapari|betandyou|888starz|spinbetter|bc\.game|stake\.com)/i;
 
 const AD_VIDEO_PATH_RE =
   /(?:\/(?:vast|vpaid|vmap|preroll|midroll|reklama|ad_video|adv_video|ad-video|advideo|video_ad|commercials?|outstream|instream|ads|adv)\/(?:[^?#]*)|[?&](?:vast|vpaid|vmap|ad_tag|ad_url|preroll|midroll|adv)=)/i;
@@ -139,6 +139,74 @@ export function isCrossOriginPopupAd(popupUrl: string, sourceUrl?: string): bool
     return baseDomain(target.hostname) !== baseDomain(source.hostname);
   } catch {
     return true;
+  }
+}
+
+const COLLAPS_PLAIN_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const COLLAPS_CIPHER_ALPHA = 'DlChEXitLONYRkFjAsnBbymWzSHMqKPgQZpvwerofJTVdIuUcxaG';
+const COLLAPS_MEDIA_PATH_RE = /\.(?:m3u8|ts|m4s|webm|mpd)$/i;
+
+/** Checks if a URL points to Collaps CDN (`*.interkh.com`). */
+export function isCollapsCdnUrl(url: string): boolean {
+  if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === 'interkh.com' || host.endsWith('.interkh.com');
+  } catch {
+    return false;
+  }
+}
+
+/** Encodes a Collaps `.m3u8`/`.ts` URL via `/x-en-x/` to match Collaps player CDN authentication. */
+export function encodeCollapsCdnUrl(url: string, nowMs?: number): string {
+  if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) return url;
+  try {
+    const parsed = new URL(url);
+    if (parsed.pathname.includes('/x-en-x/') || !COLLAPS_MEDIA_PATH_RE.test(parsed.pathname)) {
+      return url;
+    }
+    const tParam = parseInt(parsed.searchParams.get('t') || '', 10);
+    // Collaps `t` is serverUnixTime + 10 days; compensate when device clock skew exceeds 1h.
+    let effectiveNowMs = nowMs;
+    if (effectiveNowMs === undefined) {
+      const localNowMs = Date.now();
+      if (Number.isFinite(tParam) && tParam > 1_000_000_000) {
+        const serverNowMs = (tParam - 864000) * 1000;
+        effectiveNowMs = Math.abs(localNowMs - serverNowMs) > 3_600_000 ? serverNowMs : localNowMs;
+      } else {
+        effectiveNowMs = localNowMs;
+      }
+    }
+    const hourBucket = Math.round(effectiveNowMs / 3_600_000);
+    const payload = `${hourBucket}/${parsed.pathname}${parsed.search}`;
+    const b64 =
+      typeof btoa === 'function'
+        ? btoa(payload)
+        : Buffer.from(payload, 'latin1').toString('base64');
+    let encoded = '';
+    for (let i = 0; i < b64.length; i++) {
+      const ch = b64[i];
+      const idx = COLLAPS_PLAIN_ALPHA.indexOf(ch);
+      encoded += idx >= 0 ? COLLAPS_CIPHER_ALPHA[idx] : ch;
+    }
+    return `${parsed.origin}/x-en-x/${encoded}`;
+  } catch {
+    return url;
+  }
+}
+
+/** Restores the logical un-encoded Collaps URL while preserving any CDN redirect hostname. */
+export function restoreCollapsLogicalUrl(originalUrl: string, responseUrl?: string): string {
+  if (!responseUrl) return originalUrl;
+  if (!responseUrl.includes('/x-en-x/')) return responseUrl;
+  try {
+    const orig = new URL(originalUrl);
+    const resp = new URL(responseUrl);
+    orig.protocol = resp.protocol;
+    orig.host = resp.host;
+    return orig.href;
+  } catch {
+    return originalUrl;
   }
 }
 

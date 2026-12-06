@@ -1,5 +1,7 @@
 package com.hdrezka.app;
 
+import android.util.Base64;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -25,6 +27,10 @@ import java.util.regex.Pattern;
 public class StreamProxyServer {
     private static final String BROWSER_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36";
+    private static final String COLLAPS_PLAIN_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    private static final String COLLAPS_CIPHER_ALPHA = "DlChEXitLONYRkFjAsnBbymWzSHMqKPgQZpvwerofJTVdIuUcxaG";
+    private static final Pattern COLLAPS_MEDIA_PATH_PATTERN =
+        Pattern.compile(".*\\.(?:m3u8|ts|m4s|webm|mpd)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern HLS_URI_PATTERN = Pattern.compile("URI=\"([^\"]+)\"");
     private static final int MAX_REDIRECTS = 5;
     private static final int BUFFER_SIZE = 32 * 1024;
@@ -149,6 +155,7 @@ public class StreamProxyServer {
 
             String targetUrl = null;
             String mirror = null;
+            String collapsParam = null;
             String rawQuery = reqUri.getRawQuery();
             if (rawQuery != null) {
                 for (String pair : rawQuery.split("&")) {
@@ -160,6 +167,8 @@ public class StreamProxyServer {
                         targetUrl = v;
                     } else if ("mirror".equals(k)) {
                         mirror = v;
+                    } else if ("collaps".equals(k)) {
+                        collapsParam = v;
                     }
                 }
             }
@@ -169,7 +178,8 @@ public class StreamProxyServer {
                 return;
             }
 
-            proxyUpstream(method, targetUrl, mirror, rangeHeader, out);
+            boolean isCollaps = "1".equals(collapsParam) || isCollapsCdnUrl(targetUrl);
+            proxyUpstream(method, targetUrl, mirror, isCollaps, rangeHeader, out);
         } catch (Exception ignored) {
         } finally {
             try {
@@ -182,15 +192,23 @@ public class StreamProxyServer {
         String method,
         String initialUrl,
         String mirror,
+        boolean isCollaps,
         String rangeHeader,
         OutputStream out
     ) throws IOException {
         String currentUrl = initialUrl;
+        boolean plainFallback = false;
         HttpURLConnection conn = null;
 
         try {
             for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-                URL url = new URL(currentUrl);
+                boolean useCollapsEnc =
+                    !plainFallback &&
+                    (isCollaps || isCollapsCdnUrl(currentUrl)) &&
+                    isCollapsEncodablePath(currentUrl);
+                String requestUrl = useCollapsEnc ? encodeCollapsCdnUrl(currentUrl) : currentUrl;
+
+                URL url = new URL(requestUrl);
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setInstanceFollowRedirects(false);
                 conn.setConnectTimeout(15000);
@@ -204,6 +222,13 @@ public class StreamProxyServer {
                 }
 
                 int status = conn.getResponseCode();
+                if (status >= 400 && useCollapsEnc) {
+                    conn.disconnect();
+                    conn = null;
+                    plainFallback = true;
+                    redirect--;
+                    continue;
+                }
                 if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
                     String location = conn.getHeaderField("Location");
                     conn.disconnect();
@@ -212,7 +237,8 @@ public class StreamProxyServer {
                         writeSimpleResponse(out, 502, "Bad Gateway", "Too many redirects");
                         return;
                     }
-                    currentUrl = new URL(new URL(currentUrl), location).toString();
+                    String resolvedLocation = new URL(new URL(currentUrl), location).toString();
+                    currentUrl = restoreCollapsLogicalUrl(currentUrl, resolvedLocation);
                     continue;
                 }
 
@@ -230,7 +256,7 @@ public class StreamProxyServer {
                 if ("GET".equals(method) && status >= 200 && status < 300 && isHlsPlaylist && upstreamStream != null) {
                     byte[] rawBytes = readAllBytes(upstreamStream);
                     String bodyText = new String(rawBytes, StandardCharsets.UTF_8);
-                    String rewritten = rewriteHlsPlaylist(bodyText, currentUrl, mirror);
+                    String rewritten = rewriteHlsPlaylist(bodyText, currentUrl, mirror, isCollaps);
                     byte[] outBytes = rewritten.getBytes(StandardCharsets.UTF_8);
 
                     StringBuilder headers = new StringBuilder();
@@ -289,7 +315,7 @@ public class StreamProxyServer {
         }
     }
 
-    private String rewriteHlsPlaylist(String playlist, String baseUrl, String mirror) {
+    private String rewriteHlsPlaylist(String playlist, String baseUrl, String mirror, boolean isCollaps) {
         URL parsedBase;
         try {
             parsedBase = new URL(baseUrl);
@@ -309,7 +335,7 @@ public class StreamProxyServer {
                     StringBuffer replaced = new StringBuffer();
                     while (m.find()) {
                         String rawUri = m.group(1);
-                        String proxied = toProxyUrl(resolveUrl(parsedBase, rawUri), mirror);
+                        String proxied = toProxyUrl(resolveUrl(parsedBase, rawUri), mirror, isCollaps);
                         m.appendReplacement(replaced, Matcher.quoteReplacement("URI=\"" + proxied + "\""));
                     }
                     m.appendTail(replaced);
@@ -318,7 +344,7 @@ public class StreamProxyServer {
                     sb.append(line);
                 }
             } else {
-                sb.append(toProxyUrl(resolveUrl(parsedBase, trimmed), mirror));
+                sb.append(toProxyUrl(resolveUrl(parsedBase, trimmed), mirror, isCollaps));
             }
             if (i < lines.length - 1) {
                 sb.append("\n");
@@ -339,7 +365,7 @@ public class StreamProxyServer {
         }
     }
 
-    private String toProxyUrl(String targetUrl, String mirror) {
+    private String toProxyUrl(String targetUrl, String mirror, boolean isCollaps) {
         if (targetUrl == null || (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://"))) {
             return targetUrl;
         }
@@ -353,9 +379,92 @@ public class StreamProxyServer {
             if (mirror != null && !mirror.isEmpty()) {
                 sb.append("&mirror=").append(URLEncoder.encode(mirror, "UTF-8"));
             }
+            if (isCollaps || isCollapsCdnUrl(targetUrl)) {
+                sb.append("&collaps=1");
+            }
             return sb.toString();
         } catch (Exception e) {
             return targetUrl;
+        }
+    }
+
+    private static boolean isCollapsCdnUrl(String url) {
+        if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            return false;
+        }
+        try {
+            String host = URI.create(url).getHost();
+            if (host == null) return false;
+            String lower = host.toLowerCase(Locale.ROOT);
+            return "interkh.com".equals(lower) || lower.endsWith(".interkh.com");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isCollapsEncodablePath(String url) {
+        try {
+            URI u = URI.create(url);
+            String path = u.getPath();
+            return path != null && !path.contains("/x-en-x/") && COLLAPS_MEDIA_PATH_PATTERN.matcher(path).matches();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String encodeCollapsCdnUrl(String url) {
+        if (!isCollapsEncodablePath(url)) return url;
+        try {
+            URI u = URI.create(url);
+            String path = u.getRawPath();
+            String rawQuery = u.getRawQuery();
+            long effectiveNowMs = System.currentTimeMillis();
+            if (rawQuery != null) {
+                for (String pair : rawQuery.split("&")) {
+                    int eq = pair.indexOf('=');
+                    if (eq > 0 && "t".equals(pair.substring(0, eq))) {
+                        try {
+                            long tSec = Long.parseLong(pair.substring(eq + 1));
+                            if (tSec > 1_000_000_000L) {
+                                long serverNowMs = (tSec - 864000L) * 1000L;
+                                if (Math.abs(effectiveNowMs - serverNowMs) > 3_600_000L) {
+                                    effectiveNowMs = serverNowMs;
+                                }
+                            }
+                        } catch (NumberFormatException ignored) {}
+                        break;
+                    }
+                }
+            }
+            long hourBucket = Math.round((double) effectiveNowMs / 3_600_000.0d);
+            String payload = hourBucket + "/" + path + (rawQuery != null && !rawQuery.isEmpty() ? "?" + rawQuery : "");
+            String b64 = Base64.encodeToString(payload.getBytes(StandardCharsets.ISO_8859_1), Base64.NO_WRAP);
+            StringBuilder encoded = new StringBuilder(b64.length());
+            for (int i = 0; i < b64.length(); i++) {
+                char ch = b64.charAt(i);
+                int idx = COLLAPS_PLAIN_ALPHA.indexOf(ch);
+                encoded.append(idx >= 0 ? COLLAPS_CIPHER_ALPHA.charAt(idx) : ch);
+            }
+            return u.getScheme() + "://" + u.getRawAuthority() + "/x-en-x/" + encoded;
+        } catch (Exception e) {
+            return url;
+        }
+    }
+
+    private static String restoreCollapsLogicalUrl(String logicalUrl, String resolvedLocation) {
+        if (resolvedLocation == null || resolvedLocation.isEmpty()) return logicalUrl;
+        if (!resolvedLocation.contains("/x-en-x/")) return resolvedLocation;
+        try {
+            URI orig = URI.create(logicalUrl);
+            URI resp = URI.create(resolvedLocation);
+            StringBuilder sb = new StringBuilder();
+            sb.append(resp.getScheme()).append("://").append(resp.getRawAuthority());
+            if (orig.getRawPath() != null) sb.append(orig.getRawPath());
+            if (orig.getRawQuery() != null) sb.append('?').append(orig.getRawQuery());
+            if (orig.getRawFragment() != null) sb.append('#').append(orig.getRawFragment());
+            return sb.toString();
+        } catch (Exception e) {
+            return logicalUrl;
         }
     }
 
@@ -388,9 +497,11 @@ public class StreamProxyServer {
             String collapsOrigin =
                 lower.contains("datavex.ws")
                     ? "https://api.datavex.ws"
-                    : (lower.contains("embf.net") || lower.contains("showvid.ws"))
-                        ? "https://api.embf.net"
-                        : "https://apiplayers.insertunit.ws";
+                    : lower.contains("delivembed.cc")
+                        ? "https://api.delivembed.cc"
+                        : (lower.contains("embf.net") || lower.contains("showvid.ws"))
+                            ? "https://api.embf.net"
+                            : "https://apiplayers.insertunit.ws";
             conn.setRequestProperty("Referer", collapsOrigin + "/");
             conn.setRequestProperty("Origin", collapsOrigin);
             return;

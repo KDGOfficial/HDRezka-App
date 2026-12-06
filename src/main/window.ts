@@ -243,9 +243,11 @@ export function createMainWindow(): BrowserWindow {
     ) {
       const collapsOrigin = url.includes('datavex.ws')
         ? 'https://api.datavex.ws'
-        : url.includes('embf.net') || url.includes('showvid.ws')
-          ? 'https://api.embf.net'
-          : 'https://apiplayers.insertunit.ws';
+        : url.includes('delivembed.cc')
+          ? 'https://api.delivembed.cc'
+          : url.includes('embf.net') || url.includes('showvid.ws')
+            ? 'https://api.embf.net'
+            : 'https://apiplayers.insertunit.ws';
       details.requestHeaders['Referer'] = `${collapsOrigin}/`;
       if (!isImage) details.requestHeaders['Origin'] = collapsOrigin;
       else delete details.requestHeaders['Origin'];

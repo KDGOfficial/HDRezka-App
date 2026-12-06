@@ -66,8 +66,8 @@ test('v0.12.0 playerGestures pure helpers validate seek intervals, tap zones, sw
   assert.equal(isNearSystemVerticalEdge(20, 0, 60), false);
 });
 
-test('v0.15.7 VideoPlayer, SettingsPage, CSS, i18n, and Android version are wired', () => {
-  assert.equal(APP_VERSION, '0.15.7');
+test('v0.15.8 VideoPlayer, SettingsPage, CSS, i18n, and Android version are wired', () => {
+  assert.equal(APP_VERSION, '0.15.8');
   assert.equal(DEFAULT_USER_SETTINGS.player.seekStepSec, 10);
 
   const rootDir = path.resolve(__dirname, '..');
@@ -76,8 +76,8 @@ test('v0.15.7 VideoPlayer, SettingsPage, CSS, i18n, and Android version are wire
   const cssSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/styles/globals.css'), 'utf8');
   const gradleSrc = fs.readFileSync(path.join(rootDir, 'android/app/build.gradle'), 'utf8');
 
-  assert.match(gradleSrc, /versionCode\s+1507/);
-  assert.match(gradleSrc, /versionName\s+"0.15.7"/);
+  assert.match(gradleSrc, /versionCode\s+1508/);
+  assert.match(gradleSrc, /versionName\s+"0.15.8"/);
 
   assert.match(videoPlayerSrc, /normalizeSeekStepSec/);
   assert.match(videoPlayerSrc, /getTapSeekZone/);
@@ -108,6 +108,6 @@ test('v0.15.7 VideoPlayer, SettingsPage, CSS, i18n, and Android version are wire
     assert.ok(translations[loc].player.speedHold2x);
     assert.ok(translations[loc].player.swipeFullscreenHint);
     assert.ok(translations[loc].player.swipeCollapseHint);
-    assert.match(translations[loc].whatsNew.f5_title, /0.15.7/);
+    assert.match(translations[loc].whatsNew.f5_title, /0.15.8/);
   }
 });

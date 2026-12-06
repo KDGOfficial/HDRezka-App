@@ -47,6 +47,7 @@ import {
   getAndroidStreamProxyBaseUrl,
   wrapStreamUrlForAndroidProxy,
   createNativeWebFetchHlsLoader,
+  createCollapsSafeHlsLoader,
 } from '../../mobile/streamProxy';
 import {
   formatDuration,
@@ -59,7 +60,7 @@ import {
   findMatchingWatchHistory,
   saveVoiceoverPreference,
 } from '../../shared/utils';
-import { DEFAULT_HOTKEYS, BROWSER_USER_AGENT, DEFAULT_SUBTITLE_STYLE } from '../../shared/constants';
+import { DEFAULT_HOTKEYS, BROWSER_USER_AGENT, DEFAULT_SUBTITLE_STYLE, isCollapsCdnUrl } from '../../shared/constants';
 import {
   normalizeSeekStepSec,
   getTapSeekZone,
@@ -1316,8 +1317,11 @@ export const VideoPlayer: React.FC = () => {
       const proxyBaseUrl = useAndroidProxy ? await getAndroidStreamProxyBaseUrl() : null;
       if (cleanedUp) return;
       const activeMirror = useSettingsStore.getState().settings.app.activeMirror || '';
+      const isCollapsStream = Boolean(
+        streamData?.sourceName?.toLowerCase().includes('collaps') || isCollapsCdnUrl(currentStreamUrl)
+      );
       const resolveUrl = (url: string) =>
-        useAndroidProxy ? wrapStreamUrlForAndroidProxy(url, proxyBaseUrl, activeMirror) : url;
+        useAndroidProxy ? wrapStreamUrlForAndroidProxy(url, proxyBaseUrl, activeMirror, isCollapsStream) : url;
       const resolvedMainUrl = resolveUrl(currentStreamUrl);
 
       if (isHls && Hls.isSupported()) {
@@ -1331,7 +1335,9 @@ export const VideoPlayer: React.FC = () => {
 
         const hls = new Hls({
           enableWorker: true,
-          ...(useAndroidProxy ? { loader: createNativeWebFetchHlsLoader() as any } : {}),
+          loader: useAndroidProxy
+            ? (createNativeWebFetchHlsLoader() as any)
+            : (createCollapsSafeHlsLoader(Hls.DefaultConfig.loader as any, isCollapsStream) as any),
           // Wait for MANIFEST_PARSED to lock exact 1080p level before fetching fragment 0 (no pixelated intro!)
           autoStartLoad: false,
           // Prefetch next VOD fragment to eliminate micro-stutters between segments

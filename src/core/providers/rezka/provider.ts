@@ -18,7 +18,7 @@ import {
   TrailerResult,
 } from '../../../shared/types';
 import { normalizeTrailerUrl } from '../../../shared/utils';
-import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, BROWSER_USER_AGENT } from '../../../shared/constants';
+import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, BROWSER_USER_AGENT, encodeCollapsCdnUrl, restoreCollapsLogicalUrl } from '../../../shared/constants';
 import { extractItemGenreIds, normalizeGenreToId } from '../../../shared/recommendations';
 import { parseStreamData } from './decoder';
 import {
@@ -711,6 +711,26 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
 
   const isPlaceholderAudioName = (name: string): boolean => !name || /^delete$/i.test(name);
 
+  // Collaps appends a dynamic anti-hotlink query token (`var lok = 1, <var> = "<token>"; ... else o[k]+='&'+<var>`).
+  // A decoy string `lol = ', <var>="<decoy>"'` sits right above it, so never match inside quotes.
+  let collapsToken = '';
+  const tokenVarMatch = html.match(/else\s+o\[k\]\s*\+=\s*['"]&['"]\s*\+\s*([a-zA-Z0-9_$]+)/);
+  if (tokenVarMatch?.[1]) {
+    const escVar = tokenVarMatch[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const tokenValMatch =
+      html.match(new RegExp(`\\bvar\\s+lok\\s*=\\s*1\\s*,\\s*${escVar}\\s*=\\s*["']([^"'\\s]+)["']`)) ||
+      html.match(new RegExp(`\\bvar\\s+[^;\\r\\n"']*\\b${escVar}\\s*=\\s*["']([^"'\\s]+)["']`));
+    if (tokenValMatch?.[1]) {
+      collapsToken = tokenValMatch[1].trim();
+    }
+  }
+  const appendCollapsToken = (hlsUrl: string): string => {
+    if (!hlsUrl || !collapsToken) return hlsUrl;
+    const escTok = collapsToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(?:[?&])${escTok}(?:=|&|$)`).test(hlsUrl)) return hlsUrl;
+    return `${hlsUrl}${hlsUrl.includes('?') ? '&' : '?'}${collapsToken}`;
+  };
+
   const parseSubtitles = (cc: any): SubtitleTrack[] => {
     if (!Array.isArray(cc)) return [];
     const tracks: SubtitleTrack[] = [];
@@ -771,7 +791,8 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
               const ep = rawEpisodes[idx];
               const epNum = parseInt(String(ep?.episode ?? idx + 1), 10);
               if (!Number.isFinite(epNum) || epNum <= 0) continue;
-              const hls = typeof ep?.hls === 'string' ? ep.hls.trim() : '';
+              const rawHls = typeof ep?.hls === 'string' ? ep.hls.trim() : '';
+              const hls = rawHls ? appendCollapsToken(rawHls) : '';
               // Keep raw array slots intact so audioTrackIndex matches HLS #EXT-X-MEDIA order 1:1
               const audioNames: string[] = Array.isArray(ep?.audio?.names)
                 ? ep.audio.names.map((n: any) => String(n ?? '').trim())
@@ -858,7 +879,7 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
   // 2. Movie payload: hls: "https://...m3u8..." + audio: { names: [...] } + cc: [...]
   const hlsMatch = html.match(/\bhls\s*:\s*["'](https?:\\?\/\\?\/[^"']+\.m3u8[^"']*)["']/i);
   if (!hlsMatch) return null;
-  const movieHls = hlsMatch[1].replace(/\\\//g, '/').trim();
+  const movieHls = appendCollapsToken(hlsMatch[1].replace(/\\\//g, '/').trim());
   if (!/^https?:\/\//i.test(movieHls)) return null;
 
   let audioNames: string[] = [];
@@ -922,7 +943,7 @@ const COLLAPS_EMBED_URL_RE =
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.15.7';
+  public version = '0.15.8';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -3857,20 +3878,29 @@ export class RezkaProvider implements IProvider {
   private async fetchHlsMasterStreams(
     masterUrl: string,
     headers: Record<string, string>,
-    fallbackHint?: string
+    fallbackHint?: string,
+    options?: { useCollapsEncoding?: boolean }
   ): Promise<VideoQualityStream[]> {
-    try {
-      const m3u8Res = await appFetch(masterUrl, {
-        headers,
-        signal: createTimeoutSignal(3000),
-      });
-      if (m3u8Res.ok) {
-        const playlistText = await m3u8Res.text();
-        const effectiveUrl = unwrapCapacitorProxyUrl(m3u8Res.url || masterUrl);
-        const parsed = parseHlsMasterVariants(playlistText, effectiveUrl);
-        if (parsed.length > 0) return parsed;
-      }
-    } catch {}
+    const candidates = options?.useCollapsEncoding
+      ? [encodeCollapsCdnUrl(masterUrl), masterUrl]
+      : [masterUrl];
+    for (const fetchUrl of candidates) {
+      try {
+        const m3u8Res = await appFetch(fetchUrl, {
+          headers,
+          signal: createTimeoutSignal(3000),
+        });
+        if (m3u8Res.ok) {
+          const playlistText = await m3u8Res.text();
+          const unwrapped = unwrapCapacitorProxyUrl(m3u8Res.url || fetchUrl);
+          const effectiveUrl = options?.useCollapsEncoding
+            ? restoreCollapsLogicalUrl(masterUrl, unwrapped)
+            : unwrapped;
+          const parsed = parseHlsMasterVariants(playlistText, effectiveUrl);
+          if (parsed.length > 0) return parsed;
+        }
+      } catch {}
+    }
 
     const hintUpper = String(fallbackHint || '').toUpperCase();
     const inferredLabel =
@@ -4275,10 +4305,15 @@ export class RezkaProvider implements IProvider {
           hlsReferer = `${new URL(kpIdOrEmbedUrl).origin}/`;
         } catch {}
       }
-      const streams = await this.fetchHlsMasterStreams(epData.hls, {
-        'User-Agent': BROWSER_USER_AGENT,
-        'Referer': hlsReferer,
-      });
+      const streams = await this.fetchHlsMasterStreams(
+        epData.hls,
+        {
+          'User-Agent': BROWSER_USER_AGENT,
+          'Referer': hlsReferer,
+        },
+        undefined,
+        { useCollapsEncoding: true }
+      );
       if (streams.length === 0) return null;
 
       return {

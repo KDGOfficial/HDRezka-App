@@ -7,6 +7,11 @@ import type {
   LoaderStats,
 } from 'hls.js';
 import { isCapacitorNative } from '../shared/platform';
+import {
+  encodeCollapsCdnUrl,
+  isCollapsCdnUrl,
+  restoreCollapsLogicalUrl,
+} from '../shared/constants';
 
 interface StreamProxyNativePlugin {
   getBaseUrl(): Promise<{ baseUrl?: string }>;
@@ -61,14 +66,105 @@ export function resetAndroidStreamProxyCacheForTesting(): void {
 export function wrapStreamUrlForAndroidProxy(
   url: string,
   proxyBaseUrl: string | null,
-  activeMirror?: string
+  activeMirror?: string,
+  isCollaps?: boolean
 ): string {
   if (!url || !proxyBaseUrl) return url;
   if (!/^https?:\/\//i.test(url)) return url;
   const cleanBase = proxyBaseUrl.replace(/\/+$/, '');
   if (url.startsWith(`${cleanBase}/proxy`)) return url;
   const mirrorParam = activeMirror ? `&mirror=${encodeURIComponent(activeMirror)}` : '';
-  return `${cleanBase}/proxy?url=${encodeURIComponent(url)}${mirrorParam}`;
+  const collapsParam = isCollaps || isCollapsCdnUrl(url) ? '&collaps=1' : '';
+  return `${cleanBase}/proxy?url=${encodeURIComponent(url)}${mirrorParam}${collapsParam}`;
+}
+
+/**
+ * Wraps hls.js default loader on Desktop to encode Collaps CDN requests via `/x-en-x/`
+ * and restore logical `responseURL`s so relative `.ts` segment resolution stays intact.
+ */
+export function createCollapsSafeHlsLoader(
+  BaseLoader: new (config: HlsConfig) => Loader<LoaderContext>,
+  isCollapsStream: boolean
+): new (config: HlsConfig) => Loader<LoaderContext> {
+  return class CollapsSafeHlsLoader implements Loader<LoaderContext> {
+    private inner: Loader<LoaderContext>;
+    public context: LoaderContext | null = null;
+
+    constructor(config: HlsConfig) {
+      this.inner = new BaseLoader(config);
+    }
+
+    public get stats(): LoaderStats {
+      return this.inner.stats;
+    }
+
+    public destroy(): void {
+      this.context = null;
+      this.inner.destroy();
+    }
+
+    public abort(): void {
+      this.inner.abort();
+    }
+
+    public getCacheAge(): number | null {
+      return this.inner.getCacheAge ? this.inner.getCacheAge() : null;
+    }
+
+    public getResponseHeader(name: string): string | null {
+      return this.inner.getResponseHeader ? this.inner.getResponseHeader(name) : null;
+    }
+
+    public load(
+      context: LoaderContext,
+      config: LoaderConfiguration,
+      callbacks: LoaderCallbacks<LoaderContext>
+    ): void {
+      this.context = context;
+      if (!(isCollapsStream || isCollapsCdnUrl(context.url))) {
+        this.inner.load(context, config, callbacks);
+        return;
+      }
+
+      const encodedUrl = encodeCollapsCdnUrl(context.url);
+      if (encodedUrl === context.url) {
+        this.inner.load(context, config, callbacks);
+        return;
+      }
+
+      let retriedPlain = false;
+      const encodedContext: LoaderContext = { ...context, url: encodedUrl };
+      const wrappedCallbacks: LoaderCallbacks<LoaderContext> = {
+        onSuccess: (response, stats, _ctx, networkDetails) => {
+          const restoredUrl = restoreCollapsLogicalUrl(context.url, response.url);
+          callbacks.onSuccess({ ...response, url: restoredUrl }, stats, context, networkDetails);
+        },
+        onError: (response, _ctx, networkDetails, stats) => {
+          if (!retriedPlain && response.code >= 400) {
+            retriedPlain = true;
+            this.inner.load(context, config, callbacks);
+            return;
+          }
+          callbacks.onError(response, context, networkDetails, stats);
+        },
+        onTimeout: (stats, _ctx, networkDetails) => {
+          callbacks.onTimeout(stats, context, networkDetails);
+        },
+        onAbort: callbacks.onAbort
+          ? (stats, _ctx, networkDetails) => {
+              callbacks.onAbort?.(stats, context, networkDetails);
+            }
+          : undefined,
+        onProgress: callbacks.onProgress
+          ? (stats, _ctx, data, networkDetails) => {
+              callbacks.onProgress?.(stats, context, data, networkDetails);
+            }
+          : undefined,
+      };
+
+      this.inner.load(encodedContext, config, wrappedCallbacks);
+    }
+  };
 }
 
 function createEmptyStats(): LoaderStats {
