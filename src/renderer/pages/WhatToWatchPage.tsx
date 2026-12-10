@@ -46,8 +46,13 @@ import {
 import { useMediaStore } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
-import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
+import { useLocalizedTitle, useLocalizedText } from '../hooks/useLocalizedTitle';
 import appLogo from '../assets/logo.png';
+
+const LocalizedTextLabel: React.FC<{ text?: string; origTitle?: string }> = ({ text, origTitle }) => {
+  const localized = useLocalizedTitle(text, origTitle);
+  return <>{localized || text}</>;
+};
 
 const DISMISSED_STORAGE_KEY = 'hdrezka_wtw_dismissed_v1';
 const MAX_PERSISTED_DISMISSED = 200;
@@ -636,13 +641,14 @@ export const WhatToWatchPage: React.FC = () => {
         return next;
       });
 
+      const toastTitle = pickedDisplayTitle || item.title;
       if (action === 'more_like_this') {
         recordTasteSignal(item, 'view');
-        showFeedbackToast(t.whatToWatch.feedbackMore.replace('{title}', item.title));
+        showFeedbackToast(t.whatToWatch.feedbackMore.replace('{title}', toastTitle));
       } else if (action === 'not_for_me') {
-        showFeedbackToast(t.whatToWatch.feedbackNotForMe.replace('{title}', item.title));
+        showFeedbackToast(t.whatToWatch.feedbackNotForMe.replace('{title}', toastTitle));
       } else if (action === 'already_seen') {
-        showFeedbackToast(t.whatToWatch.feedbackSeen.replace('{title}', item.title));
+        showFeedbackToast(t.whatToWatch.feedbackSeen.replace('{title}', toastTitle));
       }
     },
     [currentPick, recordTasteSignal, showFeedbackToast, t.whatToWatch]
@@ -721,6 +727,8 @@ export const WhatToWatchPage: React.FC = () => {
 
   const pickedItem = currentPick?.item;
   const pickedDisplayTitle = useLocalizedTitle(pickedItem?.title, pickedItem?.origTitle);
+  const pickedLocalizedInfo = useLocalizedText(pickedItem?.info);
+  const pickedLocalizedCountry = useLocalizedText(pickedItem?.country);
   const pickedGenreIds = useMemo(
     () => (pickedItem ? extractItemGenreIds(pickedItem) : []),
     [pickedItem]
@@ -891,7 +899,7 @@ export const WhatToWatchPage: React.FC = () => {
                     {anchor.poster && (
                       <img src={anchor.poster} alt="" className="w-3.5 h-3.5 rounded-full object-cover flex-shrink-0" />
                     )}
-                    <span className="max-w-[160px] truncate">{anchor.title}</span>
+                    <span className="max-w-[160px] truncate"><LocalizedTextLabel text={anchor.title} /></span>
                   </button>
                 ))}
               </div>
@@ -1193,9 +1201,9 @@ export const WhatToWatchPage: React.FC = () => {
                   {t.catalog.categories[pickedItem.type] || pickedItem.type}
                 </span>
 
-                {pickedItem.country && (
+                {pickedLocalizedCountry && (
                   <span className="logo-pill px-2.5 py-1 rounded-full text-zinc-300 text-xs font-semibold">
-                    {pickedItem.country}
+                    {pickedLocalizedCountry}
                   </span>
                 )}
 
@@ -1233,9 +1241,9 @@ export const WhatToWatchPage: React.FC = () => {
                 </span>
               </div>
 
-              {pickedItem.info && (
+              {pickedLocalizedInfo && (
                 <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed max-w-2xl">
-                  {pickedItem.info}
+                  {pickedLocalizedInfo}
                 </p>
               )}
 
@@ -1372,11 +1380,11 @@ export const WhatToWatchPage: React.FC = () => {
                     )}
                   </div>
                   <div className="text-xs font-extrabold text-white group-hover:text-brand-orange transition-colors line-clamp-2 leading-snug">
-                    {rec.item.title}
+                    <LocalizedTextLabel text={rec.item.title} origTitle={rec.item.origTitle} />
                   </div>
                   {rec.similarToTitle && (
                     <div className="text-[10px] text-zinc-400 truncate mt-0.5">
-                      ≈ {rec.similarToTitle}
+                      ≈ <LocalizedTextLabel text={rec.similarToTitle} />
                     </div>
                   )}
                 </button>

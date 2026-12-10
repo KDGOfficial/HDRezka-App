@@ -526,7 +526,11 @@ export function registerIpcHandlers(): void {
 
   // --- Window Controls ---
   ipcMain.handle(IPC_CHANNELS.WINDOW_MINIMIZE, () => {
-    getMainWindow()?.minimize();
+    const win = getMainWindow();
+    if (win) {
+      if (win.isFullScreen()) win.setFullScreen(false);
+      win.minimize();
+    }
   });
 
   ipcMain.handle(IPC_CHANNELS.WINDOW_MAXIMIZE, () => {
@@ -534,6 +538,10 @@ export function registerIpcHandlers(): void {
     if (win) {
       endWindowDrag(win);
       clearLockedMoveSize(win);
+      if (win.isFullScreen()) {
+        win.setFullScreen(false);
+        return;
+      }
       if (win.isMaximized()) {
         win.unmaximize();
         if (win.isAlwaysOnTop() && typeof win.setMaximizable === 'function') {
@@ -671,8 +679,8 @@ export function registerIpcHandlers(): void {
     return await provider.searchAdvanced(query, page);
   });
 
-  ipcMain.handle(IPC_CHANNELS.TRANSLATE_TITLES, async (_, titles: string[], targetLang: 'uk' | 'en') => {
-    if (!Array.isArray(titles) || (targetLang !== 'uk' && targetLang !== 'en')) return {};
+  ipcMain.handle(IPC_CHANNELS.TRANSLATE_TITLES, async (_, titles: string[], targetLang: 'ru' | 'uk' | 'en') => {
+    if (!Array.isArray(titles) || (targetLang !== 'ru' && targetLang !== 'uk' && targetLang !== 'en')) return {};
     return await translateTitlesBatch(titles, targetLang);
   });
 

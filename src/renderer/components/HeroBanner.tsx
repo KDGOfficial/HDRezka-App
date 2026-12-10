@@ -16,8 +16,9 @@ import { MediaItem } from '../../shared/types';
 import { DynamicHeroSlide } from '../../shared/recommendations';
 import { useMediaStore } from '../stores/useMediaStore';
 import { useTranslation } from '../i18n';
-import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
+import { useLocalizedTitle, useLocalizedText } from '../hooks/useLocalizedTitle';
 import { inferAgeRating, getAgeRatingBadgeClass } from '../../shared/utils';
+import appLogo from '../assets/logo.png';
 
 interface HeroBannerProps {
   item: MediaItem;
@@ -55,7 +56,15 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
   const { t, translateGenre } = useTranslation();
   const slideItem = slide.item;
   const displayTitle = useLocalizedTitle(slideItem.title, slideItem.origTitle);
+  const nextDisplayTitle = useLocalizedTitle(nextSlide?.item.title, nextSlide?.item.origTitle);
+  const localizedInfo = useLocalizedText(slideItem.info);
+  const localizedCountry = useLocalizedText(slideItem.country);
+  const [posterFailed, setPosterFailed] = useState(false);
   const ageRating = inferAgeRating(slideItem);
+
+  useEffect(() => {
+    setPosterFailed(false);
+  }, [slideItem.poster]);
 
   const badgeMeta = useMemo(() => {
     if (slide.kind === 'new') {
@@ -134,9 +143,9 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
             </span>
           )}
 
-          {slideItem.country && (
+          {localizedCountry && (
             <span className="hidden sm:inline-flex logo-pill px-2.5 py-1 rounded-full text-zinc-300 text-xs font-semibold truncate max-w-[180px]">
-              {slideItem.country}
+              {localizedCountry}
             </span>
           )}
 
@@ -161,7 +170,7 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
 
         {/* 3. Synopsis */}
         <p className="hero-stagger-3 text-xs sm:text-sm text-zinc-200/95 line-clamp-2 sm:line-clamp-3 mb-4 sm:mb-7 max-w-xl font-medium leading-relaxed drop-shadow">
-          {slideItem.info || t.home.defaultHeroDesc}
+          {localizedInfo || t.home.defaultHeroDesc}
         </p>
 
         {/* 4. Primary Cinema CTA Bar (blur-free translucent obsidian glass for 60 FPS) */}
@@ -234,7 +243,7 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
             tabIndex={!isActive ? -1 : undefined}
             onClick={onNextSlide}
             aria-label={t.home.nextSlide}
-            title={nextSlide.item.title}
+            title={nextDisplayTitle || nextSlide.item.title}
             className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-4 scale-[0.88] rotate-[3deg] opacity-40 hover:opacity-75 hover:translate-x-5 hover:scale-[0.9] transition-all duration-500 rounded-[20px] p-[1.5px] bg-gradient-to-br from-white/20 via-brand-orange/35 to-brand-crimson/35 shadow-elevated cursor-pointer"
           >
             <div className="rounded-[19px] overflow-hidden bg-dark-surface">
@@ -254,16 +263,28 @@ const HeroSlideLayer: React.FC<HeroSlideLayerProps> = ({
           tabIndex={!isActive ? -1 : undefined}
           className="relative z-10 cursor-pointer group/poster transition-transform duration-500 hover:scale-[1.03] hover:-translate-y-1 rounded-[22px] text-left"
           onClick={() => onOpenDetails(slideItem)}
-          aria-label={`${t.home.watch} ${slideItem.title}`}
+          aria-label={`${t.home.watch} ${displayTitle || slideItem.title}`}
         >
           <div className="p-[2px] rounded-[22px] bg-gradient-to-br from-white/35 via-brand-ember/60 to-brand-crimson/60 shadow-[0_26px_64px_rgba(0,0,0,0.92)]">
             <div className="relative rounded-[20px] overflow-hidden bg-dark-surface cinema-card-sheen">
-              <img
-                src={slideItem.poster}
-                alt={slideItem.title}
-                className="w-44 lg:w-64 h-[264px] lg:h-[380px] object-cover block"
-                loading="eager"
-              />
+              {slideItem.poster && !posterFailed ? (
+                <img
+                  src={slideItem.poster}
+                  alt={displayTitle || slideItem.title}
+                  onError={() => setPosterFailed(true)}
+                  className="w-44 lg:w-64 h-[264px] lg:h-[380px] object-cover block"
+                  loading="eager"
+                />
+              ) : (
+                <div className="w-44 lg:w-64 h-[264px] lg:h-[380px] flex flex-col items-center justify-center p-5 text-center bg-gradient-to-br from-[#1C1218] via-[#120B10] to-[#090608]">
+                  <div className="logo-ring rounded-full mb-3 opacity-85">
+                    <img src={appLogo} alt="" className="w-12 h-12 rounded-full object-cover block" />
+                  </div>
+                  <span className="font-display text-xs font-extrabold text-zinc-200 line-clamp-3 leading-snug">
+                    {displayTitle || slideItem.title || t.home.noPoster}
+                  </span>
+                </div>
+              )}
               {/* Hover Play Squircle (echoes 3D play button from logo) */}
               <div className="absolute inset-0 bg-gradient-to-t from-[#070507]/85 via-black/20 to-transparent opacity-0 group-hover/poster:opacity-100 transition-opacity duration-300 flex items-center justify-center">
                 <div className="w-16 h-16 rounded-[18px] play-squircle flex items-center justify-center transform scale-90 group-hover/poster:scale-100 transition-transform duration-300">

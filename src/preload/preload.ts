@@ -77,7 +77,7 @@ export const api = {
   verifyMirror: (targetUrl?: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.VERIFY_MIRROR, targetUrl),
   findOnlineMirrors: (): Promise<{ added: string[]; all: string[] }> =>
     ipcRenderer.invoke(IPC_CHANNELS.FIND_ONLINE_MIRRORS),
-  translateTitles: (titles: string[], targetLang: 'uk' | 'en'): Promise<Record<string, string>> =>
+  translateTitles: (titles: string[], targetLang: 'ru' | 'uk' | 'en'): Promise<Record<string, string>> =>
     ipcRenderer.invoke(IPC_CHANNELS.TRANSLATE_TITLES, titles, targetLang),
   getSubtitleTrack: (params: {
     title?: string;

@@ -4,10 +4,16 @@ import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
+import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
 import { debounce, getT9Correction, matchesShortcut, formatShortcutLabel, parseShortcut } from '../../shared/utils';
 import { DEFAULT_HOTKEYS } from '../../shared/constants';
 import { isAndroidPlatform } from '../../shared/platform';
 import appLogo from '../assets/logo.png';
+
+const SuggestionTitle: React.FC<{ title: string }> = ({ title }) => {
+  const displayTitle = useLocalizedTitle(title);
+  return <>{displayTitle || title}</>;
+};
 
 export const Header: React.FC = () => {
   const {
@@ -317,7 +323,7 @@ export const Header: React.FC = () => {
                           </span>
                         )}
                         <span className="truncate font-semibold group-hover:text-brand-orange transition-colors">
-                          {item.title}
+                          <SuggestionTitle title={item.title} />
                         </span>
                       </div>
                       {item.rating && (

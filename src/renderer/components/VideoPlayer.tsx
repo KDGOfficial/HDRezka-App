@@ -33,6 +33,9 @@ import {
   ChevronsLeft,
   ChevronsRight,
   FastForward,
+  Minus,
+  Square,
+  Copy,
 } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useMediaStore } from '../stores/useMediaStore';
@@ -204,6 +207,7 @@ export const VideoPlayer: React.FC = () => {
   const [buffered, setBuffered] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isWindowMax, setIsWindowMax] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [activeMenu, setActiveMenu] = useState<'none' | 'quality' | 'speed' | 'subtitles' | 'translator' | 'episodes'>('none');
   const [episodeMenuSeasonId, setEpisodeMenuSeasonId] = useState<number | undefined>(seasonId);
@@ -393,21 +397,30 @@ export const VideoPlayer: React.FC = () => {
     }
   };
 
-  // Sync window pin state on mount or open, and keep fullscreen state accurate on OS/Escape exits
+  // Sync window pin & maximized state on mount or open, and keep fullscreen state accurate on OS/Escape exits
   useEffect(() => {
     if (isOpen && window.api?.isAlwaysOnTop) {
       window.api.isAlwaysOnTop().then(setIsPinned);
     }
+    const syncWinMax = () => {
+      if (window.api?.isMaximized) {
+        window.api.isMaximized().then(setIsWindowMax).catch(() => {});
+      }
+    };
+    if (isOpen) syncWinMax();
     const onFsChange = () => {
       const fs = Boolean(document.fullscreenElement);
       setIsFullscreen(fs);
+      syncWinMax();
       if (!fs) {
         restoreAndroidImmersiveUi();
       }
     };
     document.addEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('resize', syncWinMax);
     return () => {
       document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('resize', syncWinMax);
       resizeCleanupRef.current?.();
     };
   }, [isOpen]);
@@ -1983,6 +1996,64 @@ export const VideoPlayer: React.FC = () => {
   };
 
   const useNativePipDrag = isPinned && !isFullscreen && !currentEmbedUrl && !error;
+  const isMaxOrFs = isFullscreen || isWindowMax;
+  const showDesktopWinControls = !isAndroidPlatform() && Boolean(window.api?.close);
+
+  const handleWindowMinimize = async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+    }
+    window.api?.minimize?.();
+  };
+
+  const handleWindowMaximize = async () => {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+    } else {
+      await window.api?.maximize?.();
+    }
+    window.api?.isMaximized?.().then(setIsWindowMax).catch(() => {});
+  };
+
+  const handleWindowClose = () => {
+    persistProgress();
+    window.api?.close?.();
+  };
+
+  const renderDesktopWindowControls = () => {
+    if (!showDesktopWinControls) return null;
+    return (
+      <div className="flex items-center gap-1 no-drag flex-shrink-0">
+        <button
+          type="button"
+          onClick={handleWindowMinimize}
+          aria-label={t.titleBar.minimize}
+          title={t.titleBar.minimize}
+          className="player-ctrl-btn w-8 h-8 flex items-center justify-center rounded-full bg-[#140E12]/85 hover:bg-white/[0.2] border border-white/10 text-zinc-300 hover:text-white cursor-pointer"
+        >
+          <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={handleWindowMaximize}
+          aria-label={isMaxOrFs ? t.titleBar.restore : t.titleBar.maximize}
+          title={isMaxOrFs ? t.titleBar.restore : t.titleBar.maximize}
+          className="player-ctrl-btn w-8 h-8 flex items-center justify-center rounded-full bg-[#140E12]/85 hover:bg-white/[0.2] border border-white/10 text-zinc-300 hover:text-white cursor-pointer"
+        >
+          {isMaxOrFs ? <Copy className="w-3 h-3 rotate-180" aria-hidden="true" /> : <Square className="w-3 h-3" aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          onClick={handleWindowClose}
+          aria-label={t.titleBar.close}
+          title={t.titleBar.close}
+          className="player-ctrl-btn w-8 h-8 flex items-center justify-center rounded-full bg-[#140E12]/85 hover:bg-brand-crimson hover:border-brand-crimson border border-white/10 text-zinc-200 hover:text-white cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div
@@ -1996,6 +2067,38 @@ export const VideoPlayer: React.FC = () => {
         isUiLocked ? 'cursor-none' : ''
       }`}
     >
+      {/* Floating Desktop Window Controls during Loading / Error overlays */}
+      {(isLoading || error) && showDesktopWinControls && (
+        <div className="absolute top-3.5 right-4 z-50 flex items-center gap-1.5 no-drag pointer-events-auto">
+          {isLoading && (
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label={t.player.back}
+              title={t.player.back}
+              className="p-2 rounded-full bg-[#140E12]/85 hover:bg-white/[0.2] border border-white/10 text-zinc-200 hover:text-white cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleTogglePin}
+            aria-label={isPinned ? t.player.unpinWindow : t.player.pinWindow}
+            aria-pressed={isPinned}
+            title={(isPinned ? t.player.unpinWindow : t.player.pinWindow).replace(/\s*\([^)]*\)\s*$/, '')}
+            className={`p-2 rounded-full border cursor-pointer ${
+              isPinned
+                ? 'btn-ember border-white/25 text-white'
+                : 'bg-[#140E12]/85 hover:bg-white/[0.2] border-white/10 text-zinc-200 hover:text-white'
+            }`}
+          >
+            <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-current rotate-45' : ''}`} aria-hidden="true" />
+          </button>
+          {renderDesktopWindowControls()}
+        </div>
+      )}
+
       {/* On-screen Toast Notification */}
       {toastMessage && (
         <div className="player-toast absolute top-10 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-[#140E12]/92 border border-white/20 text-white text-xs font-bold shadow-elevated flex items-center gap-2.5 max-w-[calc(100%-2rem)] text-center pointer-events-none animate-fade-in">
@@ -2131,6 +2234,28 @@ export const VideoPlayer: React.FC = () => {
               >
                 {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
               </button>
+              {!isAndroidPlatform() && (
+                <button
+                  type="button"
+                  onClick={handleTogglePin}
+                  aria-label={isPinned ? t.player.unpinWindow : t.player.pinWindow}
+                  aria-pressed={isPinned}
+                  className={`p-2 rounded-full border cursor-pointer ${
+                    isPinned
+                      ? 'btn-ember border-white/25 text-white'
+                      : 'bg-[#140E12] hover:bg-white/[0.16] border-white/10 text-zinc-200 hover:text-white'
+                  }`}
+                  title={(isPinned ? t.player.unpinWindow : t.player.pinWindow).replace(/\s*\([^)]*\)\s*$/, '')}
+                >
+                  <Pin className={`w-4 h-4 ${isPinned ? 'fill-current rotate-45' : ''}`} />
+                </button>
+              )}
+              {showDesktopWinControls && (
+                <>
+                  <span className="w-px h-5 bg-white/15 mx-0.5" aria-hidden="true" />
+                  {renderDesktopWindowControls()}
+                </>
+              )}
             </div>
           </div>
 
@@ -2625,6 +2750,13 @@ export const VideoPlayer: React.FC = () => {
               >
                 <Pin className={`w-4 h-4 ${isPinned ? 'fill-current rotate-45' : ''}`} />
               </button>
+            )}
+
+            {showDesktopWinControls && (
+              <>
+                <span className="w-px h-5 bg-white/15 mx-0.5" aria-hidden="true" />
+                {renderDesktopWindowControls()}
+              </>
             )}
           </div>
         </div>

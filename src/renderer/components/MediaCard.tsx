@@ -4,7 +4,7 @@ import { MediaItem } from '../../shared/types';
 import { getRatingColor, formatCompactNumber, inferAgeRating, getAgeRatingBadgeClass } from '../../shared/utils';
 import { useMediaStore } from '../stores/useMediaStore';
 import { useTranslation } from '../i18n';
-import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
+import { useLocalizedTitle, useLocalizedText } from '../hooks/useLocalizedTitle';
 import appLogo from '../assets/logo.png';
 
 interface MediaCardProps {
@@ -16,8 +16,10 @@ interface MediaCardProps {
 
 export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', showProgress = false, onRemove }) => {
   const { openDetails, favorites, toggleFavorite, openCollectionModal } = useMediaStore();
-  const { t } = useTranslation();
+  const { t, translateGenre } = useTranslation();
   const displayTitle = useLocalizedTitle(item.title, item.origTitle);
+  const localizedInfo = useLocalizedText(item.info);
+  const localizedCountry = useLocalizedText(item.country);
   const ageRating = inferAgeRating(item);
   const isFav = favorites.some((f) => f.mediaId === item.id);
   const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -212,14 +214,14 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', sho
 
           {/* Bottom Metadata Reveal */}
           <div className="text-left">
-            {item.info && (
+            {localizedInfo && (
               <div className="text-[11px] font-semibold text-zinc-200 line-clamp-1 mb-0.5 drop-shadow">
-                {item.info}
+                {localizedInfo}
               </div>
             )}
             {item.genres && item.genres.length > 0 && (
               <div className="text-[10px] font-medium text-zinc-400 line-clamp-1">
-                {item.genres.slice(0, 2).join(' · ')}
+                {item.genres.slice(0, 2).map((g) => translateGenre(g)).join(' · ')}
               </div>
             )}
           </div>
@@ -243,11 +245,11 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', sho
         </h3>
         <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 mt-0.5 font-medium">
           {item.year && <span className="tabular-nums">{item.year}</span>}
-          {item.year && item.country && <span className="text-zinc-600">·</span>}
-          {item.country && <span className="truncate">{item.country}</span>}
+          {item.year && localizedCountry && <span className="text-zinc-600">·</span>}
+          {localizedCountry && <span className="truncate">{localizedCountry}</span>}
           {item.views && item.views > 0 && (
             <>
-              {(item.year || item.country) && <span className="text-zinc-600">·</span>}
+              {(item.year || localizedCountry) && <span className="text-zinc-600">·</span>}
               <span className="inline-flex items-center gap-0.5 tabular-nums flex-shrink-0" title={t.common.viewsCount.replace('{count}', item.views.toLocaleString())}>
                 <Eye className="w-3 h-3 opacity-75" aria-hidden="true" />
                 {formatCompactNumber(item.views)}

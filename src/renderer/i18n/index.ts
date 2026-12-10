@@ -1,5 +1,6 @@
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { translations, Locale, GENRE_TRANSLATIONS } from './translations';
+import { normalizeGenreToId } from '../../shared/recommendations';
 
 export { translations, GENRE_TRANSLATIONS };
 export type { Locale };
@@ -19,7 +20,8 @@ export function useTranslation() {
   };
 
   const translateGenre = (genreId: string) => {
-    return GENRE_TRANSLATIONS[genreId]?.[language] || genreId;
+    const id = normalizeGenreToId(genreId) || genreId;
+    return GENRE_TRANSLATIONS[id]?.[language] || genreId;
   };
 
   return {

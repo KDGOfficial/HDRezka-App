@@ -643,7 +643,7 @@ export function createMobileApi() {
       }
       return { added: result.added, all: merged.length > 0 ? merged : result.all };
     },
-    translateTitles: (titles: string[], targetLang: 'uk' | 'en') =>
+    translateTitles: (titles: string[], targetLang: 'ru' | 'uk' | 'en') =>
       translateTitlesBatch(titles, targetLang, appFetch as unknown as typeof fetch),
     getSubtitleTrack: (params: any) =>
       fetchSubtitleTrack(params, appFetch as unknown as typeof fetch),

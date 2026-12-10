@@ -13,7 +13,13 @@ import {
   getSavedVoiceoverPreference,
 } from '../../shared/utils';
 import { useTranslation } from '../i18n';
+import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
 import appLogo from '../assets/logo.png';
+
+const HistoryRowTitle: React.FC<{ title: string; origTitle?: string }> = ({ title, origTitle }) => {
+  const displayTitle = useLocalizedTitle(title, origTitle);
+  return <>{displayTitle || title}</>;
+};
 
 export const HistoryPage: React.FC = () => {
   const { watchHistory, loadWatchHistory, openDetails } = useMediaStore();
@@ -165,7 +171,7 @@ export const HistoryPage: React.FC = () => {
 
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display text-sm md:text-base font-black text-white group-hover:text-brand-orange transition-colors truncate">
-                    {item.title}
+                    <HistoryRowTitle title={item.title} origTitle={item.origTitle} />
                   </h3>
                   <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-zinc-400 mt-1">
                     {item.season && item.episode ? (

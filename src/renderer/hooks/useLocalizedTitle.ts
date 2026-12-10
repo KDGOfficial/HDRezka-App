@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useSettingsStore } from '../stores/useSettingsStore';
-import { resolveImmediateLocalizedTitle } from '../../shared/utils';
+import {
+  cleanMirrorDisplayTitle,
+  resolveImmediateLocalizedText,
+  resolveImmediateLocalizedTitle,
+} from '../../shared/utils';
 
-type TargetLang = 'uk' | 'en';
+type TargetLang = 'ru' | 'uk' | 'en';
 
 const titleCache = new Map<string, string>();
 const listeners = new Map<string, Set<() => void>>();
-const pendingByLang: Record<TargetLang, Set<string>> = { uk: new Set(), en: new Set() };
-const timersByLang: Record<TargetLang, ReturnType<typeof setTimeout> | null> = { uk: null, en: null };
+const pendingByLang: Record<TargetLang, Set<string>> = { ru: new Set(), uk: new Set(), en: new Set() };
+const timersByLang: Record<TargetLang, ReturnType<typeof setTimeout> | null> = { ru: null, uk: null, en: null };
 
 function flushTranslations(lang: TargetLang) {
   timersByLang[lang] = null;
@@ -20,9 +24,10 @@ function flushTranslations(lang: TargetLang) {
     .then((translated) => {
       if (!translated || typeof translated !== 'object') return;
       for (const [orig, val] of Object.entries(translated)) {
-        if (!val) continue;
+        const cleanVal = (val || '').trim();
+        if (!cleanVal) continue;
         const key = `${lang}:${orig}`;
-        titleCache.set(key, val);
+        titleCache.set(key, cleanVal);
         const subs = listeners.get(key);
         if (subs) {
           subs.forEach((cb) => cb());
@@ -32,31 +37,21 @@ function flushTranslations(lang: TargetLang) {
     .catch(() => {});
 }
 
-function enqueueTranslation(lang: TargetLang, title: string) {
-  const key = `${lang}:${title}`;
+function enqueueTranslation(lang: TargetLang, text: string) {
+  const key = `${lang}:${text}`;
   if (titleCache.has(key)) return;
-  pendingByLang[lang].add(title);
+  pendingByLang[lang].add(text);
   if (!timersByLang[lang]) {
     timersByLang[lang] = setTimeout(() => flushTranslations(lang), 45);
   }
 }
 
-/**
- * Returns the localized movie/series title for the currently active app language (RU / UK / EN).
- * - RU: returns title immediately.
- * - EN: returns origTitle immediately if Latin, otherwise batch-translates via IPC.
- * - UK: returns cached/Ukrainian title or batch-translates via IPC.
- */
-export function useLocalizedTitle(title?: string, origTitle?: string): string {
-  const language = useSettingsStore((s) => s.settings.language || 'ru');
-  const cleanTitle = (title || '').trim();
-  const immediate = resolveImmediateLocalizedTitle(cleanTitle, origTitle, language);
-  const cacheKey = language !== 'ru' && cleanTitle ? `${language}:${cleanTitle}` : '';
-
+function useAsyncTranslation(rawText: string, immediate: string | null, language: TargetLang): string {
+  const cacheKey = rawText && immediate === null ? `${language}:${rawText}` : '';
   const [, setTick] = useState(0);
 
   useEffect(() => {
-    if (immediate !== null || !cacheKey || language === 'ru') return;
+    if (immediate !== null || !cacheKey) return;
     if (titleCache.has(cacheKey)) return;
 
     let set = listeners.get(cacheKey);
@@ -66,7 +61,7 @@ export function useLocalizedTitle(title?: string, origTitle?: string): string {
     }
     const notify = () => setTick((n) => n + 1);
     set.add(notify);
-    enqueueTranslation(language, cleanTitle);
+    enqueueTranslation(language, rawText);
 
     return () => {
       set?.delete(notify);
@@ -74,8 +69,28 @@ export function useLocalizedTitle(title?: string, origTitle?: string): string {
         listeners.delete(cacheKey);
       }
     };
-  }, [immediate, cacheKey, language, cleanTitle]);
+  }, [immediate, cacheKey, language, rawText]);
 
   if (immediate !== null) return immediate;
-  return (cacheKey && titleCache.get(cacheKey)) || cleanTitle;
+  return (cacheKey && titleCache.get(cacheKey)) || rawText;
+}
+
+/**
+ * Returns the localized movie/series title for the currently active app language (RU / UK / EN).
+ */
+export function useLocalizedTitle(title?: string, origTitle?: string): string {
+  const language = useSettingsStore((s) => s.settings.language || 'ru');
+  const cleanTitle = cleanMirrorDisplayTitle(title);
+  const immediate = resolveImmediateLocalizedTitle(cleanTitle, origTitle, language);
+  return useAsyncTranslation(cleanTitle, immediate, language);
+}
+
+/**
+ * Returns the localized description, synopsis, or metadata text for the active app language (RU / UK / EN).
+ */
+export function useLocalizedText(text?: string): string {
+  const language = useSettingsStore((s) => s.settings.language || 'ru');
+  const cleanText = (text || '').trim();
+  const immediate = resolveImmediateLocalizedText(cleanText, language);
+  return useAsyncTranslation(cleanText, immediate, language);
 }

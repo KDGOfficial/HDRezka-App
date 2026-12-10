@@ -17,7 +17,7 @@ import {
   MediaReview,
   TrailerResult,
 } from '../../../shared/types';
-import { normalizeTrailerUrl } from '../../../shared/utils';
+import { normalizeTrailerUrl, cleanMirrorDisplayTitle, detectTranslatorLanguage } from '../../../shared/utils';
 import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, BROWSER_USER_AGENT, encodeCollapsCdnUrl, restoreCollapsLogicalUrl } from '../../../shared/constants';
 import { extractItemGenreIds, normalizeGenreToId } from '../../../shared/recommendations';
 import { parseStreamData } from './decoder';
@@ -943,7 +943,7 @@ const COLLAPS_EMBED_URL_RE =
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.15.8';
+  public version = '0.16.0';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -1536,7 +1536,7 @@ export class RezkaProvider implements IProvider {
     const linkEl = el.find('.b-content__inline_item-link a');
     const rawUrl = linkEl.attr('href') || el.attr('data-url') || '';
     const url = this.resolveMediaUrl(rawUrl, baseOrigin) || rawUrl;
-    const title = linkEl.text().trim();
+    const title = cleanMirrorDisplayTitle(linkEl.text().trim());
     if (!title) return null;
 
     let itemOrigin = baseOrigin || this.activeMirror;
@@ -3192,7 +3192,7 @@ export class RezkaProvider implements IProvider {
       const html = await res.text();
       if (this.isAntiBot(html)) return null;
       const $ = cheerio.load(html);
-      const title = $('h1').first().text().trim() || meta?.title || '';
+      const title = cleanMirrorDisplayTitle($('h1').first().text().trim() || meta?.title || '');
       if (!title) return null;
 
       let poster =
@@ -4089,7 +4089,7 @@ export class RezkaProvider implements IProvider {
       const id = idMatch ? idMatch[1] : meta?.id || urlOrId;
       this.mediaUrlCache.set(id, filmUrl);
 
-      const title = $('#title h1').first().text().trim() || ld.name || meta?.title || '';
+      const title = cleanMirrorDisplayTitle($('#title h1').first().text().trim() || ld.name || meta?.title || '');
       if (!title) return null;
 
       let poster = $('#media .poster img').first().attr('data-src') || $('#media .poster img').first().attr('src') || ld.image || '';
@@ -4488,7 +4488,7 @@ export class RezkaProvider implements IProvider {
       const id = idMatch ? `hdstudio-${idMatch[1]}` : meta?.id || urlOrId;
       this.mediaUrlCache.set(id, filmUrl);
 
-      const title = $('h1').first().text().trim() || meta?.title || '';
+      const title = cleanMirrorDisplayTitle($('h1').first().text().trim() || meta?.title || '');
       if (!title) return null;
 
       let poster =
@@ -5093,7 +5093,7 @@ export class RezkaProvider implements IProvider {
       this.mediaUrlCache.set(id, filmUrl);
 
       const rawTitle = $('h1').first().text().trim() || meta?.title || '';
-      const title = rawTitle.replace(/\s*\(\d{4}\)\s*$/, '').trim();
+      const title = cleanMirrorDisplayTitle(rawTitle.replace(/\s*\(\d{4}\)\s*$/, '').trim());
       if (!title) return null;
 
       let poster =
@@ -6147,7 +6147,7 @@ export class RezkaProvider implements IProvider {
                  $('#user-favorites-holder').attr('data-post_id') ||
                  normId;
 
-      const title = $('.b-post__title h1, .b-post__title').first().text().trim();
+      const title = cleanMirrorDisplayTitle($('.b-post__title h1, .b-post__title').first().text().trim());
       if (!title) {
         return getFallbackDetails(urlOrId, cachedMeta);
       }
@@ -7017,21 +7017,23 @@ export class RezkaProvider implements IProvider {
 
     const forceKinogoByOffset = params.translatorId !== undefined && params.translatorId >= 1000 && params.translatorId < 2000;
     const forceKinobaseByOffset = params.translatorId !== undefined && params.translatorId >= 2000 && params.translatorId < 3000;
-    const forceCollapsByOffset = params.translatorId !== undefined && params.translatorId >= 3000;
-    const normalizedTrId = forceCollapsByOffset
-      ? params.translatorId! - 3000
-      : forceKinobaseByOffset
-        ? params.translatorId! - 2000
-        : forceKinogoByOffset
-          ? params.translatorId! - 1000
-          : params.translatorId;
+    const forceCollapsByOffset = params.translatorId !== undefined && params.translatorId >= 3000 && params.translatorId < 4000;
+    const forceYummyByOffset = params.translatorId !== undefined && params.translatorId >= 4000 && params.translatorId < 5000;
+    const normalizedTrId = forceYummyByOffset
+      ? params.translatorId! - 4000
+      : forceCollapsByOffset
+        ? params.translatorId! - 3000
+        : forceKinobaseByOffset
+          ? params.translatorId! - 2000
+          : forceKinogoByOffset
+            ? params.translatorId! - 1000
+            : params.translatorId;
 
     // A specific dubbing name must never be silently overridden by another mirror's generic default track during quality upgrade
     const genericTrRe = /^(?:дубляж|оригинал\s*\/\s*дубляж|дубляж\s*\/\s*оригинал|оригинал\s*\/\s*по\s+умолчанию|по\s+умолчанию)$/i;
     const hasSpecificTranslator = Boolean(params.translatorName && !genericTrRe.test(params.translatorName.trim()));
 
     const state: { best: StreamData | null } = { best: null };
-    const needStrictUpgrade = () => Boolean(state.best && hasSpecificTranslator);
     const considerStream = (candidate: StreamData | null) => {
       if (!candidate || !candidate.streams || candidate.streams.length === 0) return false;
       state.best = pickBetterQualityStream(state.best, [candidate]);
@@ -7040,6 +7042,7 @@ export class RezkaProvider implements IProvider {
 
     const cachedUrl = this.mediaUrlCache.get(params.mediaId) || cachedItem?.url || '';
     const isAnimeItem =
+      forceYummyByOffset ||
       this.isAnimeMirror(params.mediaId) ||
       this.isAnimeMirror(cachedUrl) ||
       /^(?:yani|aniliberty|animevost|anime365)-\d+$/i.test(params.mediaId) ||
@@ -7051,6 +7054,7 @@ export class RezkaProvider implements IProvider {
     // Open captcha-free anime mirrors (AniLiberty 1080p HLS, AnimeVost 720p MP4, YummyAnime & Anime365)
     let triedYummy = false;
     const isYummyDirect =
+      forceYummyByOffset ||
       this.isYummyAnime(params.mediaId) ||
       this.isYummyAnime(cachedUrl) ||
       /^yani-\d+$/i.test(params.mediaId) ||
@@ -7131,129 +7135,30 @@ export class RezkaProvider implements IProvider {
     }
 
     const isHdStudioItem =
-      forceCollapsByOffset ||
-      this.isHdStudio(params.mediaId) ||
-      this.isHdStudio(cachedUrl) ||
-      /^hdstudio-/i.test(params.mediaId);
+      !forceKinogoByOffset &&
+      !forceKinobaseByOffset &&
+      !forceYummyByOffset &&
+      (forceCollapsByOffset ||
+        this.isHdStudio(params.mediaId) ||
+        this.isHdStudio(cachedUrl) ||
+        /^hdstudio-/i.test(params.mediaId));
 
     let knownKpId =
       this.kpIdCache.get(params.mediaId) ||
       (cachedUrl ? this.kpIdCache.get(cachedUrl) : undefined);
 
-    let triedCollaps = false;
-    if (isHdStudioItem) {
-      triedCollaps = true;
-      if (!knownKpId) {
-        const hdUrl = await this.resolveHdStudioUrl(params.mediaId, metaForResolve);
-        if (hdUrl) {
-          const hdHtml = await this.fetchHdStudioPage(hdUrl, 4000);
-          const em = hdHtml?.match(/\/embed\/kp\/(\d+)/i);
-          if (em?.[1]) {
-            knownKpId = em[1];
-            this.kpIdCache.set(params.mediaId, knownKpId);
-          }
-        }
-      }
-      if (knownKpId) {
-        const cStream = await this.getCollapsStream(knownKpId, {
-          season: params.season,
-          episode: params.episode,
-          translatorName: params.translatorName,
-          translatorId: normalizedTrId,
-        });
-        if (considerStream(cStream)) return state.best;
-      }
-    }
+    let filmUrlCache: string | null | undefined;
+    let pdCache: Awaited<ReturnType<RezkaProvider['extractKinobasePlayerData']>> | undefined;
+    let kinogoUrlCache: string | null | undefined;
 
-    let triedKinogo = false;
-    if (!forceKinobaseByOffset && !forceCollapsByOffset && (forceKinogoByOffset || this.isKinogo() || this.isKinogo(params.mediaId) || this.isKinogo(cachedItem?.url))) {
-      triedKinogo = true;
-      const kinogoUrl = await this.resolveKinogoUrl(params.mediaId, metaForResolve);
-      if (kinogoUrl) {
-        const gStream = await this.getKinogoStream(kinogoUrl, {
-          ...params,
-          translatorId: normalizedTrId,
-          translatorName: params.translatorName,
-          strictTranslatorMatch: needStrictUpgrade(),
-        });
-        if (considerStream(gStream)) return state.best;
-      }
-    }
-
-    let filmUrl = await this.resolveKinobaseUrl(params.mediaId, metaForResolve);
-    if (!filmUrl && metaForResolve.title?.includes(':')) {
-      const shortTitle = metaForResolve.title.split(':')[0].trim();
-      if (shortTitle.length >= 3) {
-        filmUrl = await this.resolveKinobaseUrl(params.mediaId, { ...metaForResolve, title: shortTitle });
-      }
-    }
-    const pd = filmUrl ? await this.extractKinobasePlayerData(filmUrl) : null;
-    if (pd?.kpId && !knownKpId) {
-      knownKpId = pd.kpId;
-      this.kpIdCache.set(params.mediaId, pd.kpId);
-    }
-
-    if (pd?.file) {
-      const parsed = this.parseKinobaseSeriesAndTranslators(pd.file, pd.subtitle);
-      const streams = parsed.getEpisodeStreams(
-        forceKinobaseByOffset ? normalizedTrId : params.translatorId,
-        params.season,
-        params.episode,
-        params.translatorName,
-        needStrictUpgrade()
-      );
-      if (streams.length > 0) {
-        const kinobaseStream: StreamData = {
-          streams,
-          subtitles: parsed.getEpisodeSubtitles(params.season, params.episode),
-          isAlternative: true,
-          sourceName: filmUrl?.includes('kinovod.pro') ? 'Kinovod HLS' : 'Kinobase HLS',
-          trailerUrl: pd.trailerUrl,
-        };
-        if (considerStream(kinobaseStream)) return state.best;
-      }
-    }
-
-    // If current mirror only has <= 720p (or no stream), check balancer & sibling mirrors for 1080p+
-    if (pd?.balancerSrc) {
-      const bStream = await this.extractBalancerStream(
-        pd.balancerSrc,
-        params.episode,
-        params.season,
-        params.translatorName,
-        needStrictUpgrade()
-      );
-      if (bStream && considerStream({ ...bStream, trailerUrl: pd.trailerUrl })) {
-        return state.best;
-      }
-    }
-
-    if (!triedKinogo) {
-      let kinogoFallbackUrl = await this.resolveKinogoUrl(params.mediaId, metaForResolve);
-      if (!kinogoFallbackUrl && metaForResolve.title?.includes(':')) {
-        const shortTitle = metaForResolve.title.split(':')[0].trim();
-        if (shortTitle.length >= 3) {
-          kinogoFallbackUrl = await this.resolveKinogoUrl(params.mediaId, { ...metaForResolve, title: shortTitle });
-        }
-      }
-      if (kinogoFallbackUrl) {
-        const gStream = await this.getKinogoStream(kinogoFallbackUrl, {
-          ...params,
-          translatorId: normalizedTrId,
-          translatorName: params.translatorName,
-          strictTranslatorMatch: needStrictUpgrade(),
-        });
-        if (considerStream(gStream)) return state.best;
-      }
-    }
-
-    // Universal Collaps / HDStudio fallback (apiplayers.insertunit.ws + api.delivembed.cc) — serves missing seasons & titles by kpId
-    if (!triedCollaps && (!state.best || getMaxQualityScore(state.best.streams) < 1080)) {
-      if (!knownKpId && (metaForResolve.title || metaForResolve.origTitle)) {
-        if (params.season || metaForResolve.type === 'series') {
-          const hdUrl = await this.resolveHdStudioUrl('', metaForResolve);
+    const runMirrorSearch = async (strictMatch: boolean): Promise<StreamData | null> => {
+      let triedCollaps = false;
+      if (isHdStudioItem) {
+        triedCollaps = true;
+        if (!knownKpId) {
+          const hdUrl = await this.resolveHdStudioUrl(params.mediaId, metaForResolve);
           if (hdUrl) {
-            const hdHtml = await this.fetchHdStudioPage(hdUrl, 3500);
+            const hdHtml = await this.fetchHdStudioPage(hdUrl, 4000);
             const em = hdHtml?.match(/\/embed\/kp\/(\d+)/i);
             if (em?.[1]) {
               knownKpId = em[1];
@@ -7261,29 +7166,156 @@ export class RezkaProvider implements IProvider {
             }
           }
         }
-        if (!knownKpId) {
-          knownKpId =
-            (await this.resolveKinopoiskId(
-              cleanTitleForSearch(metaForResolve.title) || metaForResolve.title || '',
-              metaForResolve.year,
-              metaForResolve.origTitle
-            )) || undefined;
-          if (knownKpId) this.kpIdCache.set(params.mediaId, knownKpId);
+        if (knownKpId) {
+          const cStream = await this.getCollapsStream(knownKpId, {
+            season: params.season,
+            episode: params.episode,
+            translatorName: params.translatorName,
+            translatorId: normalizedTrId,
+            strictTranslatorMatch: strictMatch,
+          });
+          if (considerStream(cStream)) return state.best;
         }
       }
 
-      if (knownKpId) {
-        const cStream = await this.getCollapsStream(knownKpId, {
-          season: params.season,
-          episode: params.episode,
-          translatorName: params.translatorName,
-          translatorId: normalizedTrId,
-          strictTranslatorMatch: needStrictUpgrade(),
-        });
-        if (cStream) {
-          considerStream({ ...cStream, trailerUrl: pd?.trailerUrl });
+      let triedKinogo = false;
+      if (!forceKinobaseByOffset && !forceCollapsByOffset && (forceKinogoByOffset || this.isKinogo() || this.isKinogo(params.mediaId) || this.isKinogo(cachedItem?.url))) {
+        triedKinogo = true;
+        if (kinogoUrlCache === undefined) {
+          kinogoUrlCache = await this.resolveKinogoUrl(params.mediaId, metaForResolve);
+        }
+        if (kinogoUrlCache) {
+          const gStream = await this.getKinogoStream(kinogoUrlCache, {
+            ...params,
+            translatorId: normalizedTrId,
+            translatorName: params.translatorName,
+            strictTranslatorMatch: strictMatch,
+          });
+          if (considerStream(gStream)) return state.best;
         }
       }
+
+      if (filmUrlCache === undefined) {
+        filmUrlCache = await this.resolveKinobaseUrl(params.mediaId, metaForResolve);
+        if (!filmUrlCache && metaForResolve.title?.includes(':')) {
+          const shortTitle = metaForResolve.title.split(':')[0].trim();
+          if (shortTitle.length >= 3) {
+            filmUrlCache = await this.resolveKinobaseUrl(params.mediaId, { ...metaForResolve, title: shortTitle });
+          }
+        }
+      }
+      if (pdCache === undefined) {
+        pdCache = filmUrlCache ? await this.extractKinobasePlayerData(filmUrlCache) : null;
+      }
+      const pd = pdCache;
+      if (pd?.kpId && !knownKpId) {
+        knownKpId = pd.kpId;
+        this.kpIdCache.set(params.mediaId, pd.kpId);
+      }
+
+      if (pd?.file) {
+        const parsed = this.parseKinobaseSeriesAndTranslators(pd.file, pd.subtitle);
+        const streams = parsed.getEpisodeStreams(
+          forceKinobaseByOffset ? normalizedTrId : params.translatorId,
+          params.season,
+          params.episode,
+          params.translatorName,
+          strictMatch
+        );
+        if (streams.length > 0) {
+          const kinobaseStream: StreamData = {
+            streams,
+            subtitles: parsed.getEpisodeSubtitles(params.season, params.episode),
+            isAlternative: true,
+            sourceName: filmUrlCache?.includes('kinovod.pro') ? 'Kinovod HLS' : 'Kinobase HLS',
+            trailerUrl: pd.trailerUrl,
+          };
+          if (considerStream(kinobaseStream)) return state.best;
+        }
+      }
+
+      // If current mirror only has <= 720p (or no stream), check balancer & sibling mirrors for 1080p+
+      if (pd?.balancerSrc) {
+        const bStream = await this.extractBalancerStream(
+          pd.balancerSrc,
+          params.episode,
+          params.season,
+          params.translatorName,
+          strictMatch
+        );
+        if (bStream && considerStream({ ...bStream, trailerUrl: pd.trailerUrl })) {
+          return state.best;
+        }
+      }
+
+      if (!triedKinogo) {
+        if (kinogoUrlCache === undefined) {
+          kinogoUrlCache = await this.resolveKinogoUrl(params.mediaId, metaForResolve);
+          if (!kinogoUrlCache && metaForResolve.title?.includes(':')) {
+            const shortTitle = metaForResolve.title.split(':')[0].trim();
+            if (shortTitle.length >= 3) {
+              kinogoUrlCache = await this.resolveKinogoUrl(params.mediaId, { ...metaForResolve, title: shortTitle });
+            }
+          }
+        }
+        if (kinogoUrlCache) {
+          const gStream = await this.getKinogoStream(kinogoUrlCache, {
+            ...params,
+            translatorId: normalizedTrId,
+            translatorName: params.translatorName,
+            strictTranslatorMatch: strictMatch,
+          });
+          if (considerStream(gStream)) return state.best;
+        }
+      }
+
+      // Universal Collaps / HDStudio fallback (apiplayers.insertunit.ws + api.delivembed.cc) — serves missing seasons & titles by kpId
+      if (!triedCollaps && (!state.best || getMaxQualityScore(state.best.streams) < 1080)) {
+        if (!knownKpId && (metaForResolve.title || metaForResolve.origTitle)) {
+          if (params.season || metaForResolve.type === 'series') {
+            const hdUrl = await this.resolveHdStudioUrl('', metaForResolve);
+            if (hdUrl) {
+              const hdHtml = await this.fetchHdStudioPage(hdUrl, 3500);
+              const em = hdHtml?.match(/\/embed\/kp\/(\d+)/i);
+              if (em?.[1]) {
+                knownKpId = em[1];
+                this.kpIdCache.set(params.mediaId, knownKpId);
+              }
+            }
+          }
+          if (!knownKpId) {
+            knownKpId =
+              (await this.resolveKinopoiskId(
+                cleanTitleForSearch(metaForResolve.title) || metaForResolve.title || '',
+                metaForResolve.year,
+                metaForResolve.origTitle
+              )) || undefined;
+            if (knownKpId) this.kpIdCache.set(params.mediaId, knownKpId);
+          }
+        }
+
+        if (knownKpId) {
+          const cStream = await this.getCollapsStream(knownKpId, {
+            season: params.season,
+            episode: params.episode,
+            translatorName: params.translatorName,
+            translatorId: normalizedTrId,
+            strictTranslatorMatch: strictMatch,
+          });
+          if (cStream) {
+            considerStream({ ...cStream, trailerUrl: pd?.trailerUrl });
+          }
+        }
+      }
+
+      return null;
+    };
+
+    if (hasSpecificTranslator) {
+      await runMirrorSearch(true);
+    }
+    if (!state.best) {
+      await runMirrorSearch(false);
     }
 
     // Final safety net for any anime without direct HLS/MP4: resolve YummyAnime or Anime365 embed player
@@ -7355,13 +7387,26 @@ export class RezkaProvider implements IProvider {
       (!cachedItem?.type || cachedItem.type === 'films')
     );
 
+    const trIdNum = typeof params.translatorId === 'number' ? params.translatorId : 0;
+    const isKinogoOffset = trIdNum >= 1000 && trIdNum < 2000;
+    const isKinobaseOffset = trIdNum >= 2000 && trIdNum < 3000;
+    const isCollapsOffset = trIdNum >= 3000 && trIdNum < 4000;
+    const isYummyOffset = trIdNum >= 4000 && trIdNum < 5000;
+    const isCrossMirrorOffset = isKinogoOffset || isKinobaseOffset || isCollapsOffset || isYummyOffset;
+    const genericTrRe = /^(?:дубляж|оригинал\s*\/\s*дубляж|дубляж\s*\/\s*оригинал|оригинал\s*\/\s*по\s+умолчанию|по\s+умолчанию|озвучка\s*\/\s*субтитры|дубляж\s*\/\s*озвучка)$/i;
+    const hasSpecificTranslator = Boolean(params.translatorName && !genericTrRe.test(params.translatorName.trim()));
+    const requestedNonRuDub = Boolean(
+      params.translatorName &&
+      detectTranslatorLanguage({ id: trIdNum, name: params.translatorName }, { type: cachedItem?.type }) !== 'ru'
+    );
+
     // Direct Collaps embed fast-path for open mirrors (rezka.ac / rezka.ai via api.embf.net)
     const cachedUrlForEmbed = cachedItem?.url || this.mediaUrlCache.get(params.mediaId) || this.mediaUrlCache.get(normId);
     let cachedCollapsEmbed =
       this.collapsEmbedUrlCache.get(params.mediaId) ||
       this.collapsEmbedUrlCache.get(normId) ||
       (cachedUrlForEmbed ? this.collapsEmbedUrlCache.get(cachedUrlForEmbed) : undefined);
-    if (!cachedCollapsEmbed && cachedUrlForEmbed && /rezka\.(?:ac|ai)/i.test(cachedUrlForEmbed)) {
+    if (!cachedCollapsEmbed && !isKinogoOffset && !isKinobaseOffset && !isYummyOffset && cachedUrlForEmbed && /rezka\.(?:ac|ai)/i.test(cachedUrlForEmbed)) {
       try {
         const pageHtml = await this.fetchHtml(cachedUrlForEmbed, 1);
         const em = pageHtml.match(COLLAPS_EMBED_URL_RE);
@@ -7372,12 +7417,13 @@ export class RezkaProvider implements IProvider {
         }
       } catch {}
     }
-    if (cachedCollapsEmbed) {
+    if (cachedCollapsEmbed && !isKinogoOffset && !isKinobaseOffset && !isYummyOffset) {
       const embedStream = await this.getCollapsStream(cachedCollapsEmbed, {
         season: params.season,
         episode: params.episode,
         translatorName: params.translatorName,
         translatorId: params.translatorId,
+        strictTranslatorMatch: hasSpecificTranslator && !isCollapsOffset,
       });
       if (embedStream && embedStream.streams.length > 0) {
         return embedStream;
@@ -7385,6 +7431,7 @@ export class RezkaProvider implements IProvider {
     }
 
     if (
+      isCrossMirrorOffset ||
       this.isKinobase() ||
       this.isKinobase(params.mediaId) ||
       this.isKinobase(cachedItem?.url) ||
@@ -7416,11 +7463,13 @@ export class RezkaProvider implements IProvider {
       if (altStream && (altStream.streams.length > 0 || altStream.embedUrl)) {
         return altStream;
       }
-      throw new Error(
-        isUnreleasedMovie
-          ? `Фильм «${effectiveTitle || 'Фильм'}» (${effectiveYear || currentYear}) ещё не вышел в цифровой релиз.`
-          : 'Видеопоток временно недоступен. Попробуйте выбрать другую озвучку или зеркало в Настройках.'
-      );
+      if (!isCrossMirrorOffset || !cachedCollapsEmbed) {
+        throw new Error(
+          isUnreleasedMovie
+            ? `Фильм «${effectiveTitle || 'Фильм'}» (${effectiveYear || currentYear}) ещё не вышел в цифровой релиз.`
+            : 'Видеопоток временно недоступен. Попробуйте выбрать другую озвучку или зеркало в Настройках.'
+        );
+      }
     }
 
     // Fast path for unreleased future titles or subtitle-only voiceover probing: don't loop through extra mirrors/dubs
@@ -7435,7 +7484,7 @@ export class RezkaProvider implements IProvider {
       translatorsToTry.push(params.translatorId);
     }
 
-    if (!isUnreleasedMovie && !params.subtitlesOnly) {
+    if (!isUnreleasedMovie && !params.subtitlesOnly && !requestedNonRuDub) {
       // If primary translator fails, try known popular fallbacks
       const cachedTranslators = ((cachedItem as any)?.translators || (this.mediaCache.get(params.mediaId) as any)?.translators);
       if (cachedTranslators) {
@@ -7447,7 +7496,7 @@ export class RezkaProvider implements IProvider {
       for (const popId of [0, 56, 1]) {
         if (!translatorsToTry.includes(popId)) translatorsToTry.push(popId);
       }
-    } else if (!params.subtitlesOnly && !translatorsToTry.includes(0)) {
+    } else if (!params.subtitlesOnly && !requestedNonRuDub && !translatorsToTry.includes(0)) {
       translatorsToTry.push(0);
     }
 

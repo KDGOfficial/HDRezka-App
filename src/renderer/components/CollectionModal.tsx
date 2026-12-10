@@ -2,11 +2,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Plus, Folder, Check } from 'lucide-react';
 import { useMediaStore } from '../stores/useMediaStore';
 import { useTranslation } from '../i18n';
+import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
 import { Collection } from '../../shared/types';
 
 export const CollectionModal: React.FC = () => {
   const { collectionModalItem, openCollectionModal } = useMediaStore();
   const { t } = useTranslation();
+  const displayTitle = useLocalizedTitle(collectionModalItem?.title, collectionModalItem?.origTitle);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [newColName, setNewColName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -105,7 +107,7 @@ export const CollectionModal: React.FC = () => {
             <h2 id="collection-modal-title" className="font-display text-base font-black text-white">
               {t.collections.modalTitle}
             </h2>
-            <p className="text-xs text-zinc-400 truncate mt-0.5">{collectionModalItem.title}</p>
+            <p className="text-xs text-zinc-400 truncate mt-0.5">{displayTitle || collectionModalItem.title}</p>
           </div>
           <button
             type="button"

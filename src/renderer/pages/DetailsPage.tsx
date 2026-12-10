@@ -23,9 +23,10 @@ import { MediaSlider } from '../components/MediaSlider';
 import { SeriesNavigationPanel } from '../components/SeriesNavigationPanel';
 import { TrailerModal } from '../components/TrailerModal';
 import { useTranslation } from '../i18n';
-import { useLocalizedTitle } from '../hooks/useLocalizedTitle';
+import { useLocalizedTitle, useLocalizedText } from '../hooks/useLocalizedTitle';
 import {
   formatDuration,
+  localizeDuration,
   getResumableTime,
   inferAgeRating,
   getAgeRatingBadgeClass,
@@ -54,7 +55,7 @@ export const DetailsPage: React.FC = () => {
   const activeMirror = useSettingsStore((s) => s.settings.app.activeMirror);
   const uiLanguage = useSettingsStore((s) => s.settings.language || 'ru');
   const isSearchingMirrors = isFindingMirrors || isCheckingMirrors;
-  const { t } = useTranslation();
+  const { t, translateGenre } = useTranslation();
 
   const [details, setDetails] = useState<MediaDetails | null>(selectedMediaDetails);
   const [loading, setLoading] = useState<boolean>(!selectedMediaDetails);
@@ -94,7 +95,13 @@ export const DetailsPage: React.FC = () => {
   const trailerReqSeqRef = useRef<number>(0);
   const prevMirrorRef = useRef<string | undefined>(activeMirror);
   const prevPlayerOpenRef = useRef<boolean>(isPlayerOpen);
+  const prevUiLangRef = useRef(uiLanguage);
   const displayTitle = useLocalizedTitle(details?.title, details?.origTitle);
+  const localizedDescription = useLocalizedText(details?.description);
+  const localizedCountry = useLocalizedText(details?.country);
+  const localizedDuration = localizeDuration(details?.duration, uiLanguage);
+  const localizedDirectors = useLocalizedText(details?.directors?.join(', '));
+  const localizedActors = useLocalizedText(details?.actors?.slice(0, 10).join(', '));
   const resolvedAgeRating = details ? inferAgeRating(details) : '';
 
   useEffect(() => {
@@ -230,13 +237,23 @@ export const DetailsPage: React.FC = () => {
 
   // Re-sync default voiceover (and series episodes) when the user changes UI language
   useEffect(() => {
-    if (userPickedTranslatorRef.current || !details?.translators?.length) return;
+    const langChanged = prevUiLangRef.current !== uiLanguage;
+    prevUiLangRef.current = uiLanguage;
+    if (!details?.translators?.length) return;
+    if (!langChanged && userPickedTranslatorRef.current) return;
+    if (langChanged) {
+      userPickedTranslatorRef.current = false;
+    }
     const preferredId = selectPreferredTranslatorId(details.translators, uiLanguage, {
       currentTranslatorId: details.currentTranslatorId,
       type: details.type,
       country: details.country,
-      savedTranslatorId: rememberedVoice?.translatorId,
-      savedTranslatorName: rememberedVoice?.translatorName,
+      ...(langChanged
+        ? {}
+        : {
+            savedTranslatorId: rememberedVoice?.translatorId,
+            savedTranslatorName: rememberedVoice?.translatorName,
+          }),
     });
     if (preferredId !== selectedTranslatorId) {
       setSelectedTranslatorId(preferredId);
@@ -582,15 +599,11 @@ export const DetailsPage: React.FC = () => {
                 <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight leading-tight drop-shadow">
                   {displayTitle || details.title}
                 </h1>
-                {(details.origTitle && details.origTitle !== displayTitle) ? (
+                {details.origTitle && details.origTitle !== displayTitle && (
                   <p className="text-sm text-zinc-400 font-medium mt-0.5">
                     {details.origTitle}
                   </p>
-                ) : (details.title && details.title !== displayTitle) ? (
-                  <p className="text-sm text-zinc-400 font-medium mt-0.5">
-                    {details.title}
-                  </p>
-                ) : null}
+                )}
               </div>
 
               {/* Visually Distinct Metadata Groups: Score Tiles | Clean Typographic Facts | Age Stamp */}
@@ -621,16 +634,16 @@ export const DetailsPage: React.FC = () => {
                 )}
 
                 {/* Group 2: Editorial Facts Strip (plain typography + dots, no pill fatigue) */}
-                {(details.year || details.country || details.duration || resolvedAgeRating) && (
+                {(details.year || localizedCountry || localizedDuration || resolvedAgeRating) && (
                   <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-xs text-zinc-300 font-medium">
                     {details.year && <span className="font-bold text-white tabular-nums">{details.year}</span>}
-                    {details.year && details.country && <span className="text-zinc-600">•</span>}
-                    {details.country && <span>{details.country}</span>}
-                    {(details.year || details.country) && details.duration && <span className="text-zinc-600">•</span>}
-                    {details.duration && (
+                    {details.year && localizedCountry && <span className="text-zinc-600">•</span>}
+                    {localizedCountry && <span>{localizedCountry}</span>}
+                    {(details.year || localizedCountry) && localizedDuration && <span className="text-zinc-600">•</span>}
+                    {localizedDuration && (
                       <span className="inline-flex items-center gap-1 text-zinc-300">
                         <Clock className="w-3 h-3 text-brand-orange/90" aria-hidden="true" />
-                        <span>{details.duration}</span>
+                        <span>{localizedDuration}</span>
                       </span>
                     )}
                     {resolvedAgeRating && (
@@ -655,23 +668,23 @@ export const DetailsPage: React.FC = () => {
                       key={idx}
                       className="px-2.5 py-0.5 rounded-lg bg-white/[0.04] border border-white/[0.09] text-[11px] font-semibold text-zinc-300"
                     >
-                      {g}
+                      {translateGenre(g)}
                     </span>
                   ))}
                 </div>
               )}
 
               {/* Concise Synopsis Preview & Director (fills space cleanly between metadata and actions) */}
-              {details.description && (
+              {localizedDescription && (
                 <p className="text-xs sm:text-[13px] text-zinc-300/90 leading-relaxed line-clamp-3 max-w-3xl">
-                  {details.description}
+                  {localizedDescription}
                 </p>
               )}
-              {details.directors && details.directors.length > 0 && (
+              {localizedDirectors && (
                 <div className="flex items-center gap-1.5 text-xs text-zinc-400">
                   <User className="w-3.5 h-3.5 text-brand-orange/80 flex-shrink-0" aria-hidden="true" />
                   <span className="text-zinc-500 font-semibold">{t.details.director}:</span>
-                  <span className="text-zinc-200 font-medium truncate">{details.directors.join(', ')}</span>
+                  <span className="text-zinc-200 font-medium truncate">{localizedDirectors}</span>
                 </div>
               )}
             </div>
@@ -847,42 +860,28 @@ export const DetailsPage: React.FC = () => {
             <span>{t.details.aboutTitle}</span>
           </h2>
           <p className="text-xs md:text-sm text-zinc-300 leading-relaxed whitespace-pre-line">
-            {details.description || t.details.noDescription}
+            {localizedDescription || t.details.noDescription}
           </p>
         </section>
 
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-5">
-          {details.directors && details.directors.length > 0 && (
+          {localizedDirectors && (
             <div>
               <h3 className="text-[11px] font-extrabold text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                 <User className="w-3.5 h-3.5 text-brand-orange" aria-hidden="true" />
                 <span>{t.details.director}</span>
               </h3>
-              <div className="flex flex-wrap gap-1.5">
-                {details.directors.map((d, i) => (
-                  <span key={i} className="text-xs text-zinc-200 font-semibold">
-                    {d}
-                    {i < details.directors.length - 1 ? ', ' : ''}
-                  </span>
-                ))}
-              </div>
+              <p className="text-xs text-zinc-200 font-semibold leading-relaxed">{localizedDirectors}</p>
             </div>
           )}
 
-          {details.actors && details.actors.length > 0 && (
+          {localizedActors && (
             <div className="pt-3 border-t border-white/[0.06]">
               <h3 className="text-[11px] font-extrabold text-zinc-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                 <Film className="w-3.5 h-3.5 text-brand-orange" aria-hidden="true" />
                 <span>{t.details.cast}</span>
               </h3>
-              <div className="flex flex-wrap gap-1.5">
-                {details.actors.slice(0, 10).map((a, i) => (
-                  <span key={i} className="text-xs text-zinc-300">
-                    {a}
-                    {i < Math.min(details.actors.length, 10) - 1 ? ', ' : ''}
-                  </span>
-                ))}
-              </div>
+              <p className="text-xs text-zinc-300 leading-relaxed">{localizedActors}</p>
             </div>
           )}
         </section>

@@ -27,13 +27,28 @@ function cacheSubtitleResult(key: string, value: SubtitleFetchResult): void {
   subtitleVttCache.set(key, value);
 }
 
+type SourceLang = 'ru' | 'uk' | 'en' | 'auto';
+
+function inferSourceLang(text: string, targetLang: 'ru' | 'uk' | 'en'): SourceLang {
+  if (/[а-яёіїєґ]/i.test(text)) {
+    if (targetLang === 'uk') return 'ru';
+    if (targetLang === 'ru') return 'uk';
+    return /[іїєґ]/i.test(text) && !/[ыэъё]/i.test(text) ? 'uk' : 'ru';
+  }
+  if (/[a-z]{2,}/i.test(text)) {
+    return targetLang === 'en' ? 'auto' : 'en';
+  }
+  return 'auto';
+}
+
 async function fetchGtxOnce(
   text: string,
   targetLang: 'ru' | 'uk' | 'en',
-  fetchImpl: FetchLike
+  fetchImpl: FetchLike,
+  sourceLang: SourceLang = 'auto'
 ): Promise<string | null> {
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t`;
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${targetLang}&dt=t`;
     const body = new URLSearchParams({ q: text }).toString();
     const res = await fetchImpl(url, {
       method: 'POST',
@@ -62,22 +77,46 @@ async function fetchGtxOnce(
 async function fetchClients5Once(
   text: string,
   targetLang: 'ru' | 'uk' | 'en',
-  fetchImpl: FetchLike
+  fetchImpl: FetchLike,
+  sourceLang: SourceLang = 'auto'
 ): Promise<string | null> {
   const encoded = encodeURIComponent(text);
-  // Keep GET URL safely below proxy/CDN URI limits (~2000 chars); split multi-line payloads if needed
+  // Keep GET URL safely below proxy/CDN URI limits (~2000 chars); split multi-line or long single-line payloads if needed
   if (encoded.length > 1600) {
     const lines = text.split('\n');
-    if (lines.length <= 1) return null;
-    const mid = Math.ceil(lines.length / 2);
-    const [left, right] = await Promise.all([
-      fetchClients5Once(lines.slice(0, mid).join('\n'), targetLang, fetchImpl),
-      fetchClients5Once(lines.slice(mid).join('\n'), targetLang, fetchImpl),
-    ]);
-    return left !== null && right !== null ? `${left}\n${right}` : null;
+    if (lines.length > 1) {
+      const mid = Math.ceil(lines.length / 2);
+      const [left, right] = await Promise.all([
+        fetchClients5Once(lines.slice(0, mid).join('\n'), targetLang, fetchImpl, sourceLang),
+        fetchClients5Once(lines.slice(mid).join('\n'), targetLang, fetchImpl, sourceLang),
+      ]);
+      return left !== null && right !== null ? `${left}\n${right}` : null;
+    }
+    const midChar = Math.floor(text.length / 2);
+    let splitAt = -1;
+    for (const sep of ['. ', '! ', '? ', ' ']) {
+      const fwd = text.indexOf(sep, midChar);
+      const bwd = text.lastIndexOf(sep, midChar);
+      if (bwd > 0 && (fwd === -1 || midChar - bwd <= fwd - midChar)) {
+        splitAt = bwd + sep.length;
+        break;
+      }
+      if (fwd > 0) {
+        splitAt = fwd + sep.length;
+        break;
+      }
+    }
+    if (splitAt > 0 && splitAt < text.length) {
+      const [left, right] = await Promise.all([
+        fetchClients5Once(text.slice(0, splitAt).trim(), targetLang, fetchImpl, sourceLang),
+        fetchClients5Once(text.slice(splitAt).trim(), targetLang, fetchImpl, sourceLang),
+      ]);
+      return left !== null && right !== null ? `${left} ${right}` : null;
+    }
+    return null;
   }
   try {
-    const fallbackUrl = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${targetLang}&q=${encoded}`;
+    const fallbackUrl = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=${sourceLang}&tl=${targetLang}&q=${encoded}`;
     const res = await fetchImpl(fallbackUrl, {
       headers: { 'User-Agent': BROWSER_USER_AGENT },
       signal: AbortSignal.timeout(7000),
@@ -98,18 +137,19 @@ async function fetchClients5Once(
 async function translateTextGtx(
   text: string,
   targetLang: 'ru' | 'uk' | 'en',
-  fetchImpl: FetchLike = fetch
+  fetchImpl: FetchLike = fetch,
+  sourceLang: SourceLang = 'auto'
 ): Promise<string | null> {
   if (!text.trim()) return '';
-  const primary = await fetchGtxOnce(text, targetLang, fetchImpl);
-  if (primary !== null) return primary;
-  return await fetchClients5Once(text, targetLang, fetchImpl);
+  const primary = await fetchGtxOnce(text, targetLang, fetchImpl, sourceLang);
+  const raw = primary !== null ? primary : await fetchClients5Once(text, targetLang, fetchImpl, sourceLang);
+  return raw !== null ? raw.replace(/\u200B/g, '') : null;
 }
 
-/** Translates a batch of movie titles to UK or EN with in-memory caching and chunking. */
+/** Translates a batch of movie titles or descriptions to RU, UK, or EN with in-memory caching and chunking. */
 export async function translateTitlesBatch(
   titles: string[],
-  targetLang: 'uk' | 'en',
+  targetLang: 'ru' | 'uk' | 'en',
   fetchImpl: FetchLike = fetch
 ): Promise<Record<string, string>> {
   const result: Record<string, string> = {};
@@ -127,40 +167,78 @@ export async function translateTitlesBatch(
     }
   }
 
-  // Process in safe chunks of up to 18 titles / ~900 chars
-  let idx = 0;
-  while (idx < uncached.length) {
-    const chunk: string[] = [];
-    let charLen = 0;
-    while (idx < uncached.length && chunk.length < 18 && charLen + uncached[idx].length < 900) {
-      chunk.push(uncached[idx]);
-      charLen += uncached[idx].length + 2;
-      idx++;
-    }
-    if (chunk.length === 0) {
-      chunk.push(uncached[idx++]);
-    }
+  const longOrMultiline = uncached.filter((item) => item.includes('\n') || item.length >= 140);
+  const shortSingleLine = uncached.filter((item) => !item.includes('\n') && item.length < 140);
 
-    const joined = chunk.join('\n');
-    const translatedJoined = await translateTextGtx(joined, targetLang, fetchImpl);
-    const lines = translatedJoined ? translatedJoined.split('\n').map((l) => l.trim()) : [];
-
-    if (lines.length === chunk.length) {
-      for (let i = 0; i < chunk.length; i++) {
-        const translated = lines[i] || chunk[i];
-        titleTranslationCache.set(`${targetLang}:${chunk[i]}`, translated);
-        result[chunk[i]] = translated;
-      }
-    } else {
-      // Fallback: translate individually if line count drifted
-      await Promise.all(
-        chunk.map(async (item) => {
-          const single = await translateTextGtx(item, targetLang, fetchImpl);
-          const finalVal = (single || '').trim() || item;
+  // Translate long/multi-line descriptions individually (with bounded concurrency) so \n never splits a paragraph
+  const CONCURRENCY = 4;
+  for (let i = 0; i < longOrMultiline.length; i += CONCURRENCY) {
+    const group = longOrMultiline.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      group.map(async (item) => {
+        const sl = inferSourceLang(item, targetLang);
+        const translated = await translateTextGtx(item, targetLang, fetchImpl, sl);
+        const finalVal = (translated || '').trim();
+        if (finalVal) {
           titleTranslationCache.set(`${targetLang}:${item}`, finalVal);
           result[item] = finalVal;
-        })
-      );
+        }
+      })
+    );
+  }
+
+  // Group short single-line titles by inferred source language so e.g. EN and RU never mix under sl=auto
+  const bySource = new Map<SourceLang, string[]>();
+  for (const item of shortSingleLine) {
+    const sl = inferSourceLang(item, targetLang);
+    const list = bySource.get(sl) || [];
+    list.push(item);
+    bySource.set(sl, list);
+  }
+
+  for (const [sourceLang, items] of bySource.entries()) {
+    let idx = 0;
+    while (idx < items.length) {
+      const chunk: string[] = [];
+      let charLen = 0;
+      while (idx < items.length && chunk.length < 18 && charLen + items[idx].length < 900) {
+        chunk.push(items[idx]);
+        charLen += items[idx].length + 2;
+        idx++;
+      }
+      if (chunk.length === 0) {
+        chunk.push(items[idx++]);
+      }
+
+      const joined = chunk.join('\n');
+      const translatedJoined = await translateTextGtx(joined, targetLang, fetchImpl, sourceLang);
+      if (translatedJoined === null) {
+        // Network/API failure: do not poison cache with untranslated originals
+        continue;
+      }
+      const lines = translatedJoined.split('\n').map((l) => l.trim());
+
+      if (lines.length === chunk.length) {
+        for (let i = 0; i < chunk.length; i++) {
+          const translated = lines[i];
+          if (translated) {
+            titleTranslationCache.set(`${targetLang}:${chunk[i]}`, translated);
+            result[chunk[i]] = translated;
+          }
+        }
+      } else {
+        // Fallback: translate individually if line count drifted
+        await Promise.all(
+          chunk.map(async (item) => {
+            const single = await translateTextGtx(item, targetLang, fetchImpl, sourceLang);
+            const finalVal = (single || '').trim();
+            if (finalVal) {
+              titleTranslationCache.set(`${targetLang}:${item}`, finalVal);
+              result[item] = finalVal;
+            }
+          })
+        );
+      }
     }
   }
 

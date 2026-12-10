@@ -518,16 +518,27 @@ export function hasLatinLetters(text?: string): boolean {
   return Boolean(text && /[A-Za-z]{2,}/.test(text));
 }
 
+export function cleanMirrorDisplayTitle(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw
+    .replace(/\s*(?:\(\s*(?:19|20)\d{2}(?:\s*[-–]\s*(?:(?:19|20)\d{2}|\.{3}))?\s*\)\s*)?\bHD\s*Rezka\b(?!\.[a-z]{2,}).*$/i, '')
+    .replace(/\s+смотреть\s+онлайн.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** Returns an immediate localized title if no network translation is needed, or null if async translation is required. */
 export function resolveImmediateLocalizedTitle(
   title: string,
   origTitle: string | undefined,
   language: 'ru' | 'uk' | 'en'
 ): string | null {
-  const cleanTitle = (title || '').trim();
-  const cleanOrig = (origTitle || '').trim();
+  const cleanTitle = cleanMirrorDisplayTitle(title);
+  const cleanOrig = cleanMirrorDisplayTitle(origTitle);
   if (!cleanTitle) return cleanOrig || '';
-  if (language === 'ru') return cleanTitle;
+  if (language === 'ru') {
+    return /[іїєґ]/i.test(cleanTitle) ? null : cleanTitle;
+  }
   if (language === 'en') {
     if (cleanOrig && hasLatinLetters(cleanOrig) && !/[а-яёіїєґ]/i.test(cleanOrig)) {
       return cleanOrig;
@@ -537,9 +548,46 @@ export function resolveImmediateLocalizedTitle(
     }
     return null;
   }
-  // For Ukrainian: if title already contains Ukrainian-specific letters, keep it immediately
-  if (/[іїєґ]/i.test(cleanTitle)) return cleanTitle;
+  // For Ukrainian: keep immediately only when title has Ukrainian-specific letters and no Russian-only letters
+  if (/[іїєґ]/i.test(cleanTitle) && !/[ыэъё]/i.test(cleanTitle)) return cleanTitle;
   return null;
+}
+
+/** Returns an immediate localized description/metadata string if it already matches target language, or null if translation is needed. */
+export function resolveImmediateLocalizedText(
+  text: string | undefined,
+  language: 'ru' | 'uk' | 'en'
+): string | null {
+  const clean = (text || '').trim();
+  if (!clean || !/\p{L}{2,}/u.test(clean)) return clean;
+  const hasCyr = /[а-яёіїєґ]/i.test(clean);
+  const hasUkOnly = /[іїєґ]/i.test(clean);
+  const hasRuOnly = /[ыэъё]/i.test(clean);
+  const hasLat = /[a-z]{2,}/i.test(clean);
+  if (language === 'ru') {
+    return hasCyr && !hasUkOnly ? clean : null;
+  }
+  if (language === 'uk') {
+    return hasCyr && hasUkOnly && !hasRuOnly ? clean : null;
+  }
+  return !hasCyr && hasLat ? clean : null;
+}
+
+export function localizeDuration(raw: string | undefined, language: 'ru' | 'uk' | 'en'): string {
+  const clean = (raw || '').trim();
+  if (!clean || language === 'ru') return clean;
+  if (language === 'uk') {
+    return clean
+      .replace(/(?<![а-яёіїєґ])(?:часа|часов|час)(?![а-яёіїєґ])/gi, 'год')
+      .replace(/(?<![а-яёіїєґ])ч\.?(?=\s|\d|\)|$)/gi, 'год')
+      .replace(/(?<![а-яёіїєґ])(?:минут[аы]?|мин)\.?(?![а-яёіїєґ])/gi, 'хв')
+      .replace(/(?<![а-яёіїєґ])(?:секунд[аы]?|сек)\.?(?![а-яёіїєґ])/gi, 'сек');
+  }
+  return clean
+    .replace(/(?<![а-яёіїєґ])(?:часа|часов|час)(?![а-яёіїєґ])/gi, 'h')
+    .replace(/(?<![а-яёіїєґ])ч\.?(?=\s|\d|\)|$)/gi, 'h')
+    .replace(/(?<![а-яёіїєґ])(?:минут[аы]?|мин)\.?(?![а-яёіїєґ])/gi, 'min')
+    .replace(/(?<![а-яёіїєґ])(?:секунд[аы]?|сек)\.?(?![а-яёіїєґ])/gi, 's');
 }
 
 /** Converts SRT or raw subtitle text into valid WebVTT format. */

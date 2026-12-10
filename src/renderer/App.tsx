@@ -115,6 +115,10 @@ export const App: React.FC = () => {
     document.documentElement.dataset.platform = isAndroidPlatform() ? 'android' : 'desktop';
   }, [layoutMode]);
 
+  useEffect(() => {
+    document.documentElement.lang = settings.language || 'ru';
+  }, [settings.language]);
+
   // Android hardware back button handling
   useEffect(() => {
     if (!isCapacitorNative()) return;
