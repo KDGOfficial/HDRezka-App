@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.16.1',
+          getVersion: () => '0.16.2',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -60,8 +60,8 @@ const {
   createCollapsSafeHlsLoader,
 } = loadTs('src/mobile/streamProxy.ts');
 
-test('v0.16.1 encodeCollapsCdnUrl matches Collaps cdn.js cipher, is idempotent, and handles clock skew', () => {
-  assert.equal(APP_VERSION, '0.16.1');
+test('v0.16.2 encodeCollapsCdnUrl matches Collaps cdn.js cipher, is idempotent, and handles clock skew', () => {
+  assert.equal(APP_VERSION, '0.16.2');
 
   const rawUrl = 'https://hye1eaipby4w.interkh.com/06_04_26/06/04/10/OB4BQYUA/EPYI4XC3.mp4/master.m3u8?t=1797448095&4deb7c15';
   assert.equal(isCollapsCdnUrl(rawUrl), true);
@@ -95,7 +95,7 @@ test('v0.16.1 encodeCollapsCdnUrl matches Collaps cdn.js cipher, is idempotent, 
   assert.equal(skewed, encodeCollapsCdnUrl(farFutureUrl, (2000864000 - 864000) * 1000));
 });
 
-test('v0.16.1 restoreCollapsLogicalUrl restores un-encoded path while keeping redirected host', () => {
+test('v0.16.2 restoreCollapsLogicalUrl restores un-encoded path while keeping redirected host', () => {
   const orig = 'https://hye1eaipby4w.interkh.com/06_04_26/master.m3u8?t=1797448095&4deb7c15';
   const redirectedEncoded = 'https://fazhzcezbdi.interkh.com/x-en-x/khw5Rhbx';
   assert.equal(
@@ -108,7 +108,7 @@ test('v0.16.1 restoreCollapsLogicalUrl restores un-encoded path while keeping re
   );
 });
 
-test('v0.16.1 parseCollapsEmbedHtml extracts real var token and ignores lol decoy for series & movies', () => {
+test('v0.16.2 parseCollapsEmbedHtml extracts real var token and ignores lol decoy for series & movies', () => {
   const seriesHtml = `
     <script>
       var lol = ', f337de18cc64="f5c2d846"';
@@ -153,7 +153,7 @@ test('v0.16.1 parseCollapsEmbedHtml extracts real var token and ignores lol deco
   assert.ok(!mv.hls.includes('a7e72348'), 'Must ignore decoy token for movie');
 });
 
-test('v0.16.1 isAdUrl blocks Lift/Collaps ad domains and wrapStreamUrlForAndroidProxy marks collaps=1', () => {
+test('v0.16.2 isAdUrl blocks Lift/Collaps ad domains and wrapStreamUrlForAndroidProxy marks collaps=1', () => {
   assert.equal(isAdUrl('https://distribrey.com/load-xml/?id=41452'), true);
   assert.equal(isAdUrl('https://cvt-s2.agl007.site/v/123.xml'), true);
   assert.equal(isAdUrl('https://liftapp.ink/'), true);
@@ -168,7 +168,7 @@ test('v0.16.1 isAdUrl blocks Lift/Collaps ad domains and wrapStreamUrlForAndroid
   assert.match(wrapped, /&collaps=1$/);
 });
 
-test('v0.16.1 createCollapsSafeHlsLoader encodes Collaps URLs, restores responseURL, and falls back on HTTP 4xx/5xx', () => {
+test('v0.16.2 createCollapsSafeHlsLoader encodes Collaps URLs, restores responseURL, and falls back on HTTP 4xx/5xx', () => {
   const seenUrls = [];
   let failNext = true;
 
@@ -242,7 +242,7 @@ test('v0.16.1 createCollapsSafeHlsLoader encodes Collaps URLs, restores response
   );
 });
 
-test('v0.16.1 Desktop VideoPlayer and Android StreamProxyServer wire Collaps anti-ad protection', () => {
+test('v0.16.2 Desktop VideoPlayer and Android StreamProxyServer wire Collaps anti-ad protection', () => {
   const playerSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/components/VideoPlayer.tsx'), 'utf8');
   const proxyJava = fs.readFileSync(
     path.join(rootDir, 'android/app/src/main/java/com/hdrezka/app/StreamProxyServer.java'),

@@ -487,6 +487,7 @@ public class StreamProxyServer {
         }
 
         if (
+            lower.contains("kinogram.best") ||
             lower.contains("insertunit.ws") ||
             lower.contains("delivembed.cc") ||
             lower.contains("embf.net") ||
@@ -499,9 +500,11 @@ public class StreamProxyServer {
                     ? "https://api.datavex.ws"
                     : lower.contains("delivembed.cc")
                         ? "https://api.delivembed.cc"
-                        : (lower.contains("embf.net") || lower.contains("showvid.ws"))
+                        : lower.contains("embf.net")
                             ? "https://api.embf.net"
-                            : "https://apiplayers.insertunit.ws";
+                            : lower.contains("insertunit.ws")
+                                ? "https://apiplayers.insertunit.ws"
+                                : "https://api.kinogram.best";
             conn.setRequestProperty("Referer", collapsOrigin + "/");
             conn.setRequestProperty("Origin", collapsOrigin);
             return;

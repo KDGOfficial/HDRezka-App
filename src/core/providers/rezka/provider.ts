@@ -845,12 +845,14 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
 
           if (seasons.length > 0 && episodeMap.size > 0) {
             const cleanTranslators = translators.filter((t) => !t.camrip);
-            const finalTranslators =
+            const noCamTranslators =
               cleanTranslators.length > 0
                 ? cleanTranslators
                 : translators.length > 0
                   ? translators
                   : [{ id: 1, name: 'Дубляж / Оригинал', premium: false }];
+            const noAdTranslators = noCamTranslators.filter((t) => !isAdTranslatorName(t.name));
+            const finalTranslators = noAdTranslators.length > 0 ? noAdTranslators : noCamTranslators;
 
             return {
               isSeries: true,
@@ -918,7 +920,9 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
   const nonEmptyTranslators =
     rawTranslators.length > 0 ? rawTranslators : [{ id: 1, name: 'Дубляж / Оригинал', premium: false }];
   const cleanMovieTranslators = nonEmptyTranslators.filter((t) => !t.camrip);
-  const finalTranslators = cleanMovieTranslators.length > 0 ? cleanMovieTranslators : nonEmptyTranslators;
+  const noCamTranslators = cleanMovieTranslators.length > 0 ? cleanMovieTranslators : nonEmptyTranslators;
+  const noAdTranslators = noCamTranslators.filter((t) => !isAdTranslatorName(t.name));
+  const finalTranslators = noAdTranslators.length > 0 ? noAdTranslators : noCamTranslators;
 
   return {
     isSeries: false,
@@ -936,14 +940,28 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
   };
 }
 
-// Matches Collaps embed iframes across rotating hosts (api.embf.net, api.datavex.ws, apiplayers.insertunit.ws, api.delivembed.cc, etc.)
+// Matches Collaps embed iframes across rotating hosts (api.kinogram.best, api.embf.net, api.datavex.ws, apiplayers.insertunit.ws, api.delivembed.cc, etc.)
 const COLLAPS_EMBED_URL_RE =
   /(?:https?:)?\/\/(?:api\.[a-z0-9-]+\.[a-z]{2,}|apiplayers\.insertunit\.ws)\/embed\/(?:movie|serial|kp)\/\d+[^"'\s<>]*/i;
+
+const COLLAPS_FALLBACK_HOSTS = [
+  'https://api.kinogram.best',
+  'https://apiplayers.insertunit.ws',
+  'https://api.delivembed.cc',
+];
+
+const AD_TRANSLATOR_RE =
+  /\b(?:pinco|1xbet|1x\s*bet|mostbet|linebet|azino\d*|vavada|melbet|vulkan|vulcan|joycasino|dragon\s*money|betboom|1win|catcasino|parimatch|riobet|fonbet|ramenbet)\b/i;
+
+export function isAdTranslatorName(name?: string): boolean {
+  if (!name) return false;
+  return AD_TRANSLATOR_RE.test(name);
+}
 
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.16.1';
+  public version = '0.16.2';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -1062,6 +1080,8 @@ export class RezkaProvider implements IProvider {
   private collapsPlayerCache: Map<string, { ts: number; data: CollapsParsedData | null }> = new Map();
   private collapsEmbedUrlCache: Map<string, string> = new Map();
   private collapsHostBlockedUntil: Map<string, number> = new Map();
+  private collapsWorkingOriginCache: Map<string, string> = new Map();
+  private preferredCollapsHost: string | null = null;
   private kinobasePlayerCache: Map<
     string,
     {
@@ -1735,8 +1755,10 @@ export class RezkaProvider implements IProvider {
   }
 
   private filterCamRipTranslators(translators: Translator[]): Translator[] {
-    const clean = translators.filter((t) => !t.camrip && !isCamRipText(t.name));
-    return clean.length > 0 ? clean : translators;
+    const noCam = translators.filter((t) => !t.camrip && !isCamRipText(t.name));
+    const base = noCam.length > 0 ? noCam : translators;
+    const noAd = base.filter((t) => !isAdTranslatorName(t.name));
+    return noAd.length > 0 ? noAd : base;
   }
 
   private isHdStudio(...args: [urlOrMirror?: string]): boolean {
@@ -4264,22 +4286,31 @@ export class RezkaProvider implements IProvider {
 
     // Strip geoBlock query parameters so no seasons are geo-restricted
     const urlsToTry: string[] = [];
-    if (raw.startsWith('http')) {
-      urlsToTry.push(raw.split('?')[0]);
+    const embedPathMatch = raw.match(/(\/embed\/(?:movie|serial|kp)\/\d+)/i);
+    const embedPath = embedPathMatch?.[1] || (kpId ? `/embed/kp/${kpId}` : '');
+
+    // Prioritize the last known working Collaps host (e.g. api.kinogram.best) to avoid 422 latency
+    if (this.preferredCollapsHost && embedPath) {
+      urlsToTry.push(`${this.preferredCollapsHost}${embedPath}`);
     }
-    if (kpId) {
-      for (const ep of [
-        `https://apiplayers.insertunit.ws/embed/kp/${kpId}`,
-        `https://api.delivembed.cc/embed/kp/${kpId}`,
-      ]) {
-        if (!urlsToTry.includes(ep)) urlsToTry.push(ep);
+    if (raw.startsWith('http')) {
+      const cleanRaw = raw.split('?')[0];
+      if (!urlsToTry.includes(cleanRaw)) urlsToTry.push(cleanRaw);
+    }
+    if (embedPath) {
+      for (const host of COLLAPS_FALLBACK_HOSTS) {
+        const candidate = `${host}${embedPath}`;
+        if (!urlsToTry.includes(candidate)) urlsToTry.push(candidate);
       }
     }
 
     for (const embedUrl of urlsToTry) {
       let embedHost = '';
+      let embedOrigin = '';
       try {
-        embedHost = new URL(embedUrl).hostname.toLowerCase();
+        const parsedUrl = new URL(embedUrl);
+        embedHost = parsedUrl.hostname.toLowerCase();
+        embedOrigin = parsedUrl.origin;
       } catch {}
       const blockedUntil = embedHost ? this.collapsHostBlockedUntil.get(embedHost) || 0 : 0;
       if (blockedUntil > Date.now()) continue;
@@ -4297,7 +4328,7 @@ export class RezkaProvider implements IProvider {
           signal: createTimeoutSignal(4500),
         });
         if (!res.ok) {
-          // Short per-host cooldown on 422/403 so playback fails over to HDVB immediately and auto-recovers later
+          // Short per-host cooldown on 422/403 so playback rotates to a working Collaps host immediately
           if (embedHost && (res.status === 422 || res.status === 403)) {
             this.collapsHostBlockedUntil.set(embedHost, Date.now() + 3 * 60 * 1000);
           }
@@ -4308,6 +4339,10 @@ export class RezkaProvider implements IProvider {
         if (!html || this.isAntiBot(html)) continue;
         const parsed = parseCollapsEmbedHtml(html);
         if (parsed) {
+          if (embedOrigin) {
+            this.preferredCollapsHost = embedOrigin;
+            this.collapsWorkingOriginCache.set(cacheKey, embedOrigin);
+          }
           this.collapsPlayerCache.set(cacheKey, { ts: Date.now(), data: parsed });
           return parsed;
         }
@@ -4341,8 +4376,12 @@ export class RezkaProvider implements IProvider {
         return null;
       }
 
-      let hlsReferer = 'https://apiplayers.insertunit.ws/';
-      if (/^https?:\/\//i.test(kpIdOrEmbedUrl)) {
+      const raw = kpIdOrEmbedUrl.trim();
+      const kpMatch = raw.match(/\/embed\/kp\/(\d+)/i) || raw.match(/^(\d{3,10})$/);
+      const cacheKey = kpMatch?.[1] ? `kp:${kpMatch[1]}` : raw.split('?')[0];
+      const workingOrigin = this.collapsWorkingOriginCache.get(cacheKey) || this.preferredCollapsHost;
+      let hlsReferer = workingOrigin ? `${workingOrigin}/` : 'https://api.kinogram.best/';
+      if (!workingOrigin && /^https?:\/\//i.test(kpIdOrEmbedUrl)) {
         try {
           hlsReferer = `${new URL(kpIdOrEmbedUrl).origin}/`;
         } catch {}
@@ -5276,15 +5315,8 @@ export class RezkaProvider implements IProvider {
       } catch {}
     }
 
+    // Do not fall back to HDVB: HDVB bakes casino watermarks (Pinco Casino) and audio ads into its video streams.
     if (!fileMatch) {
-      const hdvbUrl = this.extractHdvbEmbedUrl(html);
-      if (hdvbUrl) {
-        const hdvbEntry = await this.extractHdvbPlayerTree(hdvbUrl, base);
-        if (hdvbEntry) {
-          this.kinogoPlayerCache.set(filmUrl, hdvbEntry);
-          return hdvbEntry;
-        }
-      }
       return null;
     }
 
@@ -5486,7 +5518,17 @@ export class RezkaProvider implements IProvider {
               ? 'cartoons'
               : meta?.type || 'films';
 
-      const [treeRes, criticReviewsRes, kbEnrichRes, kpReviewsRes] = await Promise.allSettled([
+      const kinogoCollapsMatch = html.match(COLLAPS_EMBED_URL_RE);
+      const kinogoCollapsUrl = kinogoCollapsMatch
+        ? (kinogoCollapsMatch[0].startsWith('//') ? `https:${kinogoCollapsMatch[0]}` : kinogoCollapsMatch[0]).split('?')[0]
+        : null;
+      if (kinogoCollapsUrl) {
+        this.collapsEmbedUrlCache.set(id, kinogoCollapsUrl);
+        this.collapsEmbedUrlCache.set(filmUrl, kinogoCollapsUrl);
+      }
+
+      const [kinogoCollapsRes, treeRes, criticReviewsRes, kbEnrichRes, kpReviewsRes] = await Promise.allSettled([
+        kinogoCollapsUrl ? this.fetchCollapsPlayerData(kinogoCollapsUrl) : Promise.resolve(null),
         this.extractKinogoPlayerTree(filmUrl, html),
         this.fetchCriticReviews(title, year, { ratingRezka: ratingKp || meta?.rating, ratingKp, genres, directors }),
         (async () => {
@@ -5501,6 +5543,7 @@ export class RezkaProvider implements IProvider {
         this.fetchKinopoiskReviews(title, year, meta?.origTitle, html),
       ]);
 
+      const kinogoCollaps = kinogoCollapsRes.status === 'fulfilled' ? kinogoCollapsRes.value : null;
       const tree = treeRes.status === 'fulfilled' ? treeRes.value : null;
       const criticReviews = criticReviewsRes.status === 'fulfilled' ? criticReviewsRes.value : [];
       const kbEnrich = kbEnrichRes.status === 'fulfilled' ? kbEnrichRes.value : null;
@@ -5509,6 +5552,7 @@ export class RezkaProvider implements IProvider {
       const userComments = this.parseKinogoComments(html);
 
       const isSeries =
+        Boolean(kinogoCollaps?.seasons && kinogoCollaps.seasons.length > 0) ||
         Boolean(tree?.seasons && tree.seasons.length > 0) ||
         Boolean(kbEnrich?.seasons && kbEnrich.seasons.length > 0) ||
         genres.some((g) => /сериал/i.test(g));
@@ -5534,19 +5578,23 @@ export class RezkaProvider implements IProvider {
         this.kpIdCache.set(filmUrl, pageKpId);
       }
 
-      const collapsEnrich = isSeries && pageKpId ? await this.fetchCollapsPlayerData(pageKpId).catch(() => null) : null;
+      const collapsEnrich =
+        kinogoCollaps || (isSeries && pageKpId ? await this.fetchCollapsPlayerData(pageKpId).catch(() => null) : null);
 
-      const baseTranslators = tree?.translators || [{ id: 1, name: 'Дубляж', premium: false }];
+      const baseTranslators = kinogoCollaps?.translators?.length
+        ? kinogoCollaps.translators
+        : tree?.translators || [{ id: 1, name: 'Дубляж', premium: false }];
       let translators = kbTranslators.length > 0
         ? this.mergeCrossMirrorTranslators(baseTranslators, kbTranslators, 2000)
         : baseTranslators;
-      if (collapsEnrich?.translators?.length) {
+      if (!kinogoCollaps?.translators?.length && collapsEnrich?.translators?.length) {
         translators = this.mergeCrossMirrorTranslators(translators, collapsEnrich.translators, 3000);
       }
+      translators = this.filterCamRipTranslators(translators);
 
       const mergedSeasons = isSeries
-        ? mergeSeasons(tree?.seasons, kbEnrich?.seasons, collapsEnrich?.seasons)
-        : tree?.seasons;
+        ? mergeSeasons(kinogoCollaps?.seasons, tree?.seasons, kbEnrich?.seasons, collapsEnrich?.seasons)
+        : kinogoCollaps?.seasons || tree?.seasons;
 
       const finalPoster = poster || kbEnrich?.poster || '';
       const fallbackBackdrop = kbEnrich?.poster || finalPoster;
@@ -5593,7 +5641,34 @@ export class RezkaProvider implements IProvider {
     }
   ): Promise<StreamData | null> {
     try {
-      const tree = await this.extractKinogoPlayerTree(filmUrl);
+      // Prefer clean ad-free Collaps embed on Kinogo pages over Cinemar/HDVB
+      let kinogoCollapsUrl = this.collapsEmbedUrlCache.get(filmUrl);
+      let preloadedHtml: string | undefined;
+      if (!kinogoCollapsUrl) {
+        const html = await this.fetchKinogoPage(filmUrl, 5000);
+        if (html) {
+          preloadedHtml = html;
+          const m = html.match(COLLAPS_EMBED_URL_RE);
+          if (m?.[0]) {
+            kinogoCollapsUrl = (m[0].startsWith('//') ? `https:${m[0]}` : m[0]).split('?')[0];
+            this.collapsEmbedUrlCache.set(filmUrl, kinogoCollapsUrl);
+          }
+        }
+      }
+      if (kinogoCollapsUrl) {
+        const collapsStream = await this.getCollapsStream(kinogoCollapsUrl, {
+          season: params.season,
+          episode: params.episode,
+          translatorName: params.translatorName,
+          translatorId: params.translatorId,
+          strictTranslatorMatch: params.strictTranslatorMatch,
+        });
+        if (collapsStream && collapsStream.streams.length > 0) {
+          return collapsStream;
+        }
+      }
+
+      const tree = await this.extractKinogoPlayerTree(filmUrl, preloadedHtml);
       if (!tree) return null;
 
       const sId = params.season || tree.seasons?.[0]?.id || 1;

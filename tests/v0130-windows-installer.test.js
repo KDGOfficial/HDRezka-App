@@ -15,25 +15,25 @@ function readBmpHeader(filePath) {
   return { width, height, bpp, compression };
 }
 
-test('v0.16.1 version sync across package.json, constants, provider, gradle, and README', () => {
+test('v0.16.2 version sync across package.json, constants, provider, gradle, and README', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const constantsSrc = fs.readFileSync(path.join(rootDir, 'src/shared/constants/index.ts'), 'utf8');
   const providerSrc = fs.readFileSync(path.join(rootDir, 'src/core/providers/rezka/provider.ts'), 'utf8');
   const gradleSrc = fs.readFileSync(path.join(rootDir, 'android/app/build.gradle'), 'utf8');
   const readmeSrc = fs.readFileSync(path.join(rootDir, 'README.md'), 'utf8');
 
-  assert.equal(pkg.version, '0.16.1');
-  assert.match(constantsSrc, /export const APP_VERSION = '0.16.1';/);
-  assert.match(providerSrc, /public version = '0.16.1';/);
-  assert.match(gradleSrc, /versionCode\s+1601/);
-  assert.match(gradleSrc, /versionName\s+"0.16.1"/);
-  assert.match(readmeSrc, /HDREZKA-Setup-0.16.1\.exe/);
-  assert.match(readmeSrc, /HDREZKA-Portable-0.16.1\.exe/);
-  assert.match(readmeSrc, /HDREZKA-Android-0.16.1\.apk/);
-  assert.match(readmeSrc, /HDREZKA-NoSAC-0.16.1\.zip/);
+  assert.equal(pkg.version, '0.16.2');
+  assert.match(constantsSrc, /export const APP_VERSION = '0.16.2';/);
+  assert.match(providerSrc, /public version = '0.16.2';/);
+  assert.match(gradleSrc, /versionCode\s+1602/);
+  assert.match(gradleSrc, /versionName\s+"0.16.2"/);
+  assert.match(readmeSrc, /HDREZKA-Setup-0.16.2\.exe/);
+  assert.match(readmeSrc, /HDREZKA-Portable-0.16.2\.exe/);
+  assert.match(readmeSrc, /HDREZKA-Android-0.16.2\.apk/);
+  assert.match(readmeSrc, /HDREZKA-NoSAC-0.16.2\.zip/);
 });
 
-test('v0.16.1 package.json NSIS config and 2x Neon Ember Cinema BMP assets are valid', () => {
+test('v0.16.2 package.json NSIS config and 2x Neon Ember Cinema BMP assets are valid', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const nsis = pkg.build.nsis;
 
@@ -58,7 +58,7 @@ test('v0.16.1 package.json NSIS config and 2x Neon Ember Cinema BMP assets are v
   assert.deepEqual(header, { width: 440, height: 164, bpp: 24, compression: 0 });
 });
 
-test('v0.16.1 build/installer.nsh defines dark chrome, custom pages, silent update guards, and RU/UK/EN strings', () => {
+test('v0.16.2 build/installer.nsh defines dark chrome, custom pages, silent update guards, and RU/UK/EN strings', () => {
   const nsh = fs.readFileSync(path.join(rootDir, 'build/installer.nsh'), 'utf8');
 
   // Dark obsidian MUI2 theme + Win10/11 DWM dark titlebar & caption attributes
