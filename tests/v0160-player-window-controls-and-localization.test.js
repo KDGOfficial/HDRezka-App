@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.16.0',
+          getVersion: () => '0.16.1',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -52,8 +52,8 @@ const localization = loadTs('src/core/providers/rezka/localization.ts');
 const { RezkaProvider } = loadTs('src/core/providers/rezka/provider.ts');
 const { APP_VERSION } = loadTs('src/shared/constants/index.ts');
 
-test('v0.16.0 VideoPlayer and IPC wire desktop minimize, maximize/restore, and close controls', () => {
-  assert.equal(APP_VERSION, '0.16.0');
+test('v0.16.1 VideoPlayer and IPC wire desktop minimize, maximize/restore, and close controls', () => {
+  assert.equal(APP_VERSION, '0.16.1');
   const vpSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/components/VideoPlayer.tsx'), 'utf8');
   const ipcSrc = fs.readFileSync(path.join(rootDir, 'src/main/ipc/index.ts'), 'utf8');
 
@@ -67,7 +67,7 @@ test('v0.16.0 VideoPlayer and IPC wire desktop minimize, maximize/restore, and c
   assert.match(ipcSrc, /if \(win\.isFullScreen\(\)\) win\.setFullScreen\(false\)/);
 });
 
-test('v0.16.0 cleanMirrorDisplayTitle, resolveImmediateLocalizedTitle, resolveImmediateLocalizedText, and localizeDuration', () => {
+test('v0.16.1 cleanMirrorDisplayTitle, resolveImmediateLocalizedTitle, resolveImmediateLocalizedText, and localizeDuration', () => {
   assert.equal(utils.cleanMirrorDisplayTitle('Роккі - це я (2026) HD Rezka'), 'Роккі - це я');
   assert.equal(utils.cleanMirrorDisplayTitle('Над бездной (2026) HD Rezka'), 'Над бездной');
 
@@ -87,7 +87,7 @@ test('v0.16.0 cleanMirrorDisplayTitle, resolveImmediateLocalizedTitle, resolveIm
   assert.equal(utils.localizeDuration('2 ч 8 мин', 'ru'), '2 ч 8 мин');
 });
 
-test('v0.16.0 translateTitlesBatch uses explicit sl=ru for Cyrillic->UK, translates long descriptions, and never caches failures', async () => {
+test('v0.16.1 translateTitlesBatch uses explicit sl=ru for Cyrillic->UK, translates long descriptions, and never caches failures', async () => {
   localization.clearLocalizationCaches();
   const seenUrls = [];
   let shouldFail = true;
@@ -124,7 +124,7 @@ test('v0.16.0 translateTitlesBatch uses explicit sl=ru for Cyrillic->UK, transla
   assert.equal(descRes[longDesc], longDesc);
 });
 
-test('v0.16.0 getStream routes 1000+ Kinogo UK dubbing to findAlternativeStream instead of Collaps cachedCollapsEmbed', async () => {
+test('v0.16.1 getStream routes 1000+ Kinogo UK dubbing to findAlternativeStream instead of Collaps cachedCollapsEmbed', async () => {
   const provider = new RezkaProvider();
   provider.collapsEmbedUrlCache.set('99901', 'https://api.datavex.ws/embed/movie/95084');
   provider.mediaCache.set('99901', {

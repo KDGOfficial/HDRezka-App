@@ -293,6 +293,18 @@ export function createMainWindow(): BrowserWindow {
       return callback({ requestHeaders: details.requestHeaders });
     }
 
+    // HDVB CDN streams (/stream2/...) use their own origin as Referer so domain rotations never break playback
+    if (url.includes('/stream2/') || url.includes('sevstar933krop.com')) {
+      try {
+        const origin = new URL(details.url).origin;
+        details.requestHeaders['Referer'] = `${origin}/`;
+        if (!isImage) details.requestHeaders['Origin'] = origin;
+        else delete details.requestHeaders['Origin'];
+      } catch {}
+      details.requestHeaders['User-Agent'] = BROWSER_USER_AGENT;
+      return callback({ requestHeaders: details.requestHeaders });
+    }
+
     if (
       url.includes('libria.fun') ||
       url.includes('aniliberty.top') ||

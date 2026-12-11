@@ -943,7 +943,7 @@ const COLLAPS_EMBED_URL_RE =
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.16.0';
+  public version = '0.16.1';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -1008,6 +1008,29 @@ export class RezkaProvider implements IProvider {
     western: 'western',
   };
 
+  public static readonly KINOGO_BIZ_GENRE_SLUGS: Record<string, string> = {
+    action: 'boevik',
+    adventures: 'prikluchenia',
+    animation: 'multfilmy',
+    biographical: 'biografia',
+    comedy: 'komedia',
+    crime: 'kriminal',
+    detective: 'detektiv',
+    documentary: 'dokumentalnye',
+    drama: 'drama',
+    family: 'family',
+    fantasy: 'fentezi',
+    fiction: 'fantastika',
+    historical: 'istoricheskie',
+    horror: 'uzhasy',
+    melodrama: 'melodrama',
+    musical: 'muzikl',
+    sport: 'sport',
+    thriller: 'triller',
+    war: 'voennye',
+    western: 'vestern',
+  };
+
   private static resolveGenreLabel(genreId: string): string {
     return GENRES.find((g) => g.id === genreId)?.title || genreId;
   }
@@ -1038,6 +1061,7 @@ export class RezkaProvider implements IProvider {
   private activePrefetches = 0;
   private collapsPlayerCache: Map<string, { ts: number; data: CollapsParsedData | null }> = new Map();
   private collapsEmbedUrlCache: Map<string, string> = new Map();
+  private collapsHostBlockedUntil: Map<string, number> = new Map();
   private kinobasePlayerCache: Map<
     string,
     {
@@ -1054,6 +1078,8 @@ export class RezkaProvider implements IProvider {
     {
       ts: number;
       embedUrl: string;
+      playerType?: 'cinemar' | 'hdvb';
+      hdvbKey?: string;
       translators: Translator[];
       seasons?: Season[];
       itemDataMap: Map<string, string>;
@@ -1296,6 +1322,7 @@ export class RezkaProvider implements IProvider {
           text.includes('item-box') ||
           text.includes('pgs-sinfo_list') ||
           text.includes('shortStory') ||
+          text.includes('shortstory') ||
           text.includes('shortstoryHeader') ||
           text.includes('kinogo') ||
           text.includes('YummyAnime') ||
@@ -1491,6 +1518,7 @@ export class RezkaProvider implements IProvider {
               text.includes('hdstudio') ||
               text.includes('item-box') ||
               text.includes('shortStory') ||
+              text.includes('shortstory') ||
               text.includes('kinogo');
             if (hasSite) {
               verifiedNewMirrors.push(final.origin);
@@ -4249,6 +4277,13 @@ export class RezkaProvider implements IProvider {
     }
 
     for (const embedUrl of urlsToTry) {
+      let embedHost = '';
+      try {
+        embedHost = new URL(embedUrl).hostname.toLowerCase();
+      } catch {}
+      const blockedUntil = embedHost ? this.collapsHostBlockedUntil.get(embedHost) || 0 : 0;
+      if (blockedUntil > Date.now()) continue;
+
       try {
         const res = await appFetch(embedUrl, {
           headers: {
@@ -4261,7 +4296,14 @@ export class RezkaProvider implements IProvider {
           },
           signal: createTimeoutSignal(4500),
         });
-        if (!res.ok) continue;
+        if (!res.ok) {
+          // Short per-host cooldown on 422/403 so playback fails over to HDVB immediately and auto-recovers later
+          if (embedHost && (res.status === 422 || res.status === 403)) {
+            this.collapsHostBlockedUntil.set(embedHost, Date.now() + 3 * 60 * 1000);
+          }
+          continue;
+        }
+        if (embedHost) this.collapsHostBlockedUntil.delete(embedHost);
         const html = await res.text();
         if (!html || this.isAntiBot(html)) continue;
         const parsed = parseCollapsEmbedHtml(html);
@@ -4706,8 +4748,8 @@ export class RezkaProvider implements IProvider {
     const items: MediaItem[] = [];
     const seen = new Set<string>();
 
-    $('.shortStory').each((_, el) => {
-      const linkEl = $(el).find('.hTitle h2 a, .hTitle a').first();
+    $('.shortStory, .shortstory').each((_, el) => {
+      const linkEl = $(el).find('.hTitle h2 a, .hTitle a, .shortstory__title a').first();
       const href = linkEl.attr('href') || '';
       const rawTitle = (linkEl.attr('title') || linkEl.text() || '').trim();
       if (!href || !rawTitle || !/\/\d+-/.test(href)) return;
@@ -4718,16 +4760,17 @@ export class RezkaProvider implements IProvider {
       seen.add(id);
 
       const fullUrl = href.startsWith('http') ? href : `${base}${href.startsWith('/') ? '' : '/'}${href}`;
-      const img = $(el).find('.sPoster img').first();
+      const img = $(el).find('.sPoster img, .shortstory__poster img').first();
       let poster = img.attr('data-src') || img.attr('src') || '';
       if (poster.startsWith('data:')) poster = img.attr('data-src') || '';
       if (poster && !poster.startsWith('http')) {
         poster = `${base}${poster.startsWith('/') ? '' : '/'}${poster}`;
       }
 
+      const infoContainer = $(el).find('.sInfo, .shortstory__info');
       const yearMatch =
         rawTitle.match(/\b(19\d{2}|20\d{2})\b/) ||
-        $(el).find('.sInfo').text().match(/Год выпуска:\s*(19\d{2}|20\d{2})/);
+        infoContainer.text().match(/Год выпуска:\s*(19\d{2}|20\d{2})/);
       const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
       const kpText = $(el).find('.fullKP').text();
       const kpMatch = kpText.match(/(\d+(?:\.\d+)?)/);
@@ -4743,7 +4786,7 @@ export class RezkaProvider implements IProvider {
         (siteVotesMatch ? [siteVotesMatch[0], siteVotesMatch[1].replace(/\s+/g, '')] : null);
       const views = viewsMatch ? parseInt(viewsMatch[1], 10) : undefined;
       const title = rawTitle.replace(/\s*\(\d{4}\)\s*$/, '').trim();
-      const genreLinks = $(el).find('.sInfo a');
+      const genreLinks = infoContainer.find('a');
       const genreText = genreLinks.text().toLowerCase();
       const parsedGenres: string[] = [];
       const seenGenreIds = new Set<string>();
@@ -4759,11 +4802,11 @@ export class RezkaProvider implements IProvider {
       const hasFilmTag = genreLinks.toArray().some((a) => {
         const txt = $(a).text().trim().toLowerCase();
         const linkHref = ($(a).attr('href') || '').toLowerCase();
-        return txt === 'фильмы' || linkHref.endsWith('/films/');
+        return txt === 'фильмы' || linkHref.endsWith('/films/') || linkHref.endsWith('/filmy/');
       });
       let type: ContentType = defaultType;
       if (genreText.includes('аниме') || href.includes('/anime/')) type = 'animation';
-      else if (genreText.includes('мультфильм') || href.includes('/cartoons/')) type = 'cartoons';
+      else if (genreText.includes('мультфильм') || href.includes('/cartoons/') || href.includes('/multfilmy/')) type = 'cartoons';
       else if (
         lentaText.includes('серия') ||
         lentaText.includes('сезон') ||
@@ -4797,14 +4840,40 @@ export class RezkaProvider implements IProvider {
     return this.filterNonCamRipItems(items);
   }
 
+  private isKinogoBiz(url?: string): boolean {
+    return /kinogo\.biz/i.test(url || this.getKinogoBaseUrl());
+  }
+
+  private getKinogoRoutes(base: string): Record<ContentType, string> {
+    if (this.isKinogoBiz(base)) {
+      return {
+        films: '/filmy/',
+        series: '/serialy/',
+        cartoons: '/multfilmy/',
+        animation: '/anime/',
+        shows: '/tv-shou/',
+        erotica: '/erotika/',
+      };
+    }
+    return {
+      films: '/films/',
+      series: '/zarubezhnye_serialy/',
+      cartoons: '/cartoons/',
+      animation: '/anime/',
+      shows: '/films/',
+      erotica: '/erotika/',
+    };
+  }
+
   private async getKinogoHomeSections() {
     try {
       const base = this.getKinogoBaseUrl();
+      const routes = this.getKinogoRoutes(base);
       const [homeHtml, filmsHtml, seriesHtml, cartoonsHtml] = await Promise.all([
         this.fetchKinogoPage(`${base}/`),
-        this.fetchKinogoPage(`${base}/films/`),
-        this.fetchKinogoPage(`${base}/zarubezhnye_serialy/`),
-        this.fetchKinogoPage(`${base}/cartoons/`),
+        this.fetchKinogoPage(`${base}${routes.films}`),
+        this.fetchKinogoPage(`${base}${routes.series}`),
+        this.fetchKinogoPage(`${base}${routes.cartoons}`),
       ]);
 
       const homeItems = homeHtml ? this.parseKinogoItems(homeHtml, 'films', base) : [];
@@ -4845,19 +4914,13 @@ export class RezkaProvider implements IProvider {
       const base = this.getKinogoBaseUrl();
       const normalizedGenre = filter.genre ? normalizeGenreToId(filter.genre) || filter.genre : undefined;
       const isErotica = filter.type === 'erotica' || normalizedGenre === 'erotica';
-      const routeMap: Record<ContentType, string> = {
-        films: '/films/',
-        series: '/zarubezhnye_serialy/',
-        cartoons: '/cartoons/',
-        animation: '/anime/',
-        shows: '/films/',
-        erotica: '/erotika/',
-      };
+      const routeMap = this.getKinogoRoutes(base);
+      const genreSlugs = this.isKinogoBiz(base) ? RezkaProvider.KINOGO_BIZ_GENRE_SLUGS : RezkaProvider.KINOGO_GENRE_SLUGS;
       const kgGenreSlug =
         normalizedGenre === 'erotica'
           ? 'erotika'
           : normalizedGenre
-            ? RezkaProvider.KINOGO_GENRE_SLUGS[normalizedGenre] || normalizedGenre
+            ? genreSlugs[normalizedGenre] || normalizedGenre
             : '';
       const genrePath = kgGenreSlug ? `/${kgGenreSlug}/` : '';
 
@@ -4868,7 +4931,7 @@ export class RezkaProvider implements IProvider {
         normalizedGenre &&
         normalizedGenre !== 'animation'
       ) {
-        const typeBasePath = filter.type === 'animation' ? '/anime/' : '/cartoons/';
+        const typeBasePath = filter.type === 'animation' ? routeMap.animation : routeMap.cartoons;
         const p1 = filter.page > 1 ? `${typeBasePath}page/${filter.page}/` : typeBasePath;
         const p2 = `${typeBasePath}page/${filter.page + 1}/`;
         const gPage = genrePath ? (filter.page > 1 ? `${genrePath}page/${filter.page}/` : genrePath) : '';
@@ -4947,28 +5010,236 @@ export class RezkaProvider implements IProvider {
     }
   }
 
-  private async searchKinogo(query: string): Promise<MediaItem[]> {
-    const cleanQ = query.trim();
-    if (!cleanQ) return [];
-    const base = this.getKinogoBaseUrl();
+  private getKinogoCandidateBases(excludeOrigin?: string): string[] {
+    const primary = this.getKinogoBaseUrl();
+    const exclude = excludeOrigin ? excludeOrigin.replace(/\/$/, '').toLowerCase() : '';
+    return Array.from(new Set([primary, 'https://kinogo.film', 'https://kinogo.biz'])).filter(
+      (b) => b.replace(/\/$/, '').toLowerCase() !== exclude
+    );
+  }
+
+  private async searchKinogoOnBase(base: string, cleanQ: string): Promise<MediaItem[]> {
     const html = await this.fetchKinogoPage(`${base}/?do=search&subaction=search&story=${encodeURIComponent(cleanQ)}`, 4500);
     return html ? this.parseKinogoItems(html, 'films', base) : [];
   }
 
-  private async resolveKinogoUrl(urlOrId: string, meta?: Partial<MediaItem>): Promise<string | null> {
-    const normId = urlOrId.split('/').pop()?.split('-')[0] || urlOrId;
-    for (const c of [urlOrId, meta?.url, this.mediaUrlCache.get(normId)]) {
-      if (c && this.isKinogo(c)) {
-        return c.startsWith('http') ? c : `${this.getKinogoBaseUrl()}${c.startsWith('/') ? '' : '/'}${c}`;
+  private async searchKinogo(query: string): Promise<MediaItem[]> {
+    const cleanQ = query.trim();
+    if (!cleanQ) return [];
+    for (const base of this.getKinogoCandidateBases()) {
+      const items = await this.searchKinogoOnBase(base, cleanQ);
+      if (items.length > 0) return items;
+    }
+    return [];
+  }
+
+  private async resolveKinogoUrl(urlOrId: string, meta?: Partial<MediaItem>, excludeOrigin?: string): Promise<string | null> {
+    if (!excludeOrigin) {
+      const normId = urlOrId.split('/').pop()?.split('-')[0] || urlOrId;
+      for (const c of [urlOrId, meta?.url, this.mediaUrlCache.get(normId)]) {
+        if (c && this.isKinogo(c)) {
+          return c.startsWith('http') ? c : `${this.getKinogoBaseUrl()}${c.startsWith('/') ? '' : '/'}${c}`;
+        }
       }
     }
 
     const query = cleanTitleForSearch(meta?.title || meta?.origTitle || '');
     if (!query) return null;
 
-    const results = await this.searchKinogo(query);
-    const matched = pickBestMirrorMatch(results, meta);
-    return matched ? matched.url : null;
+    // Try each Kinogo domain until pickBestMirrorMatch actually finds the title (don't stop on unrelated hits)
+    for (const base of this.getKinogoCandidateBases(excludeOrigin)) {
+      const results = await this.searchKinogoOnBase(base, query);
+      if (results.length === 0) continue;
+      const matched = pickBestMirrorMatch(results, meta);
+      if (matched) return matched.url;
+    }
+    return null;
+  }
+
+  private extractBalancedJsonObject(src: string, openBraceIdx: number): string {
+    if (openBraceIdx < 0 || src[openBraceIdx] !== '{') return '';
+    let depth = 0;
+    let inStr: string | null = null;
+    let escaped = false;
+    for (let i = openBraceIdx; i < src.length; i++) {
+      const ch = src[i];
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === inStr) inStr = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        inStr = ch;
+      } else if (ch === '{') {
+        depth++;
+      } else if (ch === '}') {
+        depth--;
+        if (depth === 0) return src.slice(openBraceIdx, i + 1);
+      }
+    }
+    return '';
+  }
+
+  private extractHdvbEmbedUrl(html: string): string | null {
+    if (!html) return null;
+    const match = html.match(/(?:https?:)?\/\/[a-z0-9.-]+\/(?:movie|serial)\/[a-f0-9]{16,}\/iframe(?:\?[^"'\s<>]*)?/i);
+    if (!match?.[0]) return null;
+    const raw = match[0].replace(/&amp;/g, '&');
+    return raw.startsWith('//') ? `https:${raw}` : raw;
+  }
+
+  private async extractHdvbPlayerTree(hdvbUrl: string, refererBase: string) {
+    try {
+      const embedRes = await appFetch(hdvbUrl, {
+        headers: {
+          'Referer': `${refererBase.replace(/\/$/, '')}/`,
+          'User-Agent': BROWSER_USER_AGENT,
+          'Accept-Language': 'ru-RU,ru;q=0.9',
+        },
+        signal: createTimeoutSignal(5000),
+      });
+      if (!embedRes.ok) return null;
+      const embedHtml = await embedRes.text();
+      if (!embedHtml || this.isAntiBot(embedHtml)) return null;
+
+      let cfgJson = '';
+      const inlineMatch = embedHtml.match(/new\s+HDVBPlayer\s*\(\s*(\{)/);
+      if (inlineMatch && inlineMatch.index !== undefined) {
+        const bracePos = embedHtml.indexOf('{', inlineMatch.index);
+        cfgJson = this.extractBalancedJsonObject(embedHtml, bracePos);
+      }
+      if (!cfgJson) {
+        const varMatch = embedHtml.match(/new\s+HDVBPlayer\s*\(\s*([a-zA-Z0-9_$]+)\s*\)/);
+        if (varMatch?.[1]) {
+          const declRe = new RegExp(`(?:var|let|const)\\s+${varMatch[1].replace(/\$/g, '\\$')}\\s*=\\s*\\{`);
+          const declMatch = embedHtml.match(declRe);
+          if (declMatch && declMatch.index !== undefined) {
+            cfgJson = this.extractBalancedJsonObject(embedHtml, embedHtml.indexOf('{', declMatch.index));
+          }
+        }
+      }
+      if (!cfgJson) {
+        const fallbackDecl = embedHtml.match(/(?:var|let|const)\s+(?:playerConfigs|p2aCon)\s*=\s*\{/i);
+        if (fallbackDecl && fallbackDecl.index !== undefined) {
+          cfgJson = this.extractBalancedJsonObject(embedHtml, embedHtml.indexOf('{', fallbackDecl.index));
+        }
+      }
+      if (!cfgJson) return null;
+
+      const cfg: any = JSON.parse(cfgJson);
+      const rawFile = typeof cfg?.file === 'string' ? cfg.file.trim() : '';
+      const key = typeof cfg?.key === 'string' ? cfg.key.trim() : '';
+      if (!rawFile || !key) return null;
+
+      const embedOrigin = new URL(hdvbUrl).origin;
+      const translatorIdsByName = new Map<string, number>();
+      const translators: Translator[] = [];
+      const itemDataMap = new Map<string, string>();
+      const seasons: Season[] = [];
+
+      const registerTranslator = (rawName?: string): number => {
+        const cleanName = String(rawName || 'Дубляж').replace(/<[^>]+>/g, '').trim() || 'Дубляж';
+        let trId = translatorIdsByName.get(cleanName);
+        if (!trId) {
+          trId = translatorIdsByName.size + 1;
+          translatorIdsByName.set(cleanName, trId);
+          translators.push({
+            id: trId,
+            name: cleanName,
+            premium: false,
+            camrip: isCamRipText(cleanName),
+          });
+        }
+        return trId;
+      };
+
+      if (rawFile.startsWith('~') || /^https?:\/\/.+\.m3u8/i.test(rawFile)) {
+        const trId = registerTranslator('Дубляж');
+        itemDataMap.set(`tr:${trId}`, rawFile);
+        itemDataMap.set('default', rawFile);
+      } else {
+        const playlistUrl = rawFile.startsWith('http')
+          ? rawFile
+          : `${embedOrigin}${rawFile.startsWith('/') ? '' : '/'}${rawFile}`;
+        const plRes = await appFetch(playlistUrl, {
+          method: 'POST',
+          headers: {
+            'User-Agent': BROWSER_USER_AGENT,
+            'Referer': hdvbUrl,
+            'Origin': embedOrigin,
+            'X-CSRF-TOKEN': key,
+          },
+          signal: createTimeoutSignal(5000),
+        });
+        if (!plRes.ok) return null;
+        const plText = await plRes.text();
+        const trimmed = plText.trim();
+        if (trimmed.startsWith('http')) {
+          const trId = registerTranslator('Дубляж');
+          itemDataMap.set(`tr:${trId}`, trimmed);
+          itemDataMap.set('default', trimmed);
+        } else {
+          const tree = JSON.parse(trimmed);
+          if (!Array.isArray(tree) || tree.length === 0) return null;
+          const hasFolders = tree.some((n: any) => Array.isArray(n?.folder));
+          if (!hasFolders) {
+            tree.forEach((node: any) => {
+              if (!node?.file) return;
+              const trId = registerTranslator(node.title);
+              itemDataMap.set(`tr:${trId}`, String(node.file));
+              if (!itemDataMap.has('default')) itemDataMap.set('default', String(node.file));
+            });
+          } else {
+            tree.forEach((seasonNode: any, sIdx: number) => {
+              const sTitle = String(seasonNode?.title || `Сезон ${sIdx + 1}`).replace(/<[^>]+>/g, '').trim();
+              const sNumMatch = String(seasonNode?.id || sTitle).match(/\d+/);
+              const sId = sNumMatch ? parseInt(sNumMatch[0], 10) : sIdx + 1;
+              const episodes: Season['episodes'] = [];
+              const epNodes = Array.isArray(seasonNode?.folder) ? seasonNode.folder : [];
+              epNodes.forEach((epNode: any, epIdx: number) => {
+                const epTitle = String(epNode?.title || `Серия ${epIdx + 1}`).replace(/<[^>]+>/g, '').trim();
+                const epNumMatch = String(epNode?.episode || epTitle).match(/\d+/);
+                const epId = epNumMatch ? parseInt(epNumMatch[0], 10) : epIdx + 1;
+                if (Array.isArray(epNode?.folder)) {
+                  epNode.folder.forEach((trNode: any) => {
+                    if (!trNode?.file) return;
+                    const trId = registerTranslator(trNode.title);
+                    itemDataMap.set(`${trId}:${sId}:${epId}`, String(trNode.file));
+                    if (!itemDataMap.has(`tr:${trId}`)) itemDataMap.set(`tr:${trId}`, String(trNode.file));
+                    if (!itemDataMap.has(`${sId}:${epId}`)) itemDataMap.set(`${sId}:${epId}`, String(trNode.file));
+                    if (!itemDataMap.has('default')) itemDataMap.set('default', String(trNode.file));
+                  });
+                } else if (epNode?.file) {
+                  const trId = registerTranslator('Дубляж');
+                  itemDataMap.set(`${trId}:${sId}:${epId}`, String(epNode.file));
+                  itemDataMap.set(`${sId}:${epId}`, String(epNode.file));
+                  if (!itemDataMap.has('default')) itemDataMap.set('default', String(epNode.file));
+                }
+                episodes.push({ id: epId, episodeId: epId, seasonId: sId, title: epTitle });
+              });
+              if (episodes.length > 0) seasons.push({ id: sId, title: sTitle, episodes });
+            });
+          }
+        }
+      }
+
+      if (itemDataMap.size === 0) return null;
+      const filteredTranslators = this.filterCamRipTranslators(
+        translators.length > 0 ? translators : [{ id: 1, name: 'Дубляж', premium: false }]
+      );
+      return {
+        ts: Date.now(),
+        embedUrl: hdvbUrl,
+        playerType: 'hdvb' as const,
+        hdvbKey: key,
+        translators: filteredTranslators,
+        seasons: seasons.length > 0 ? seasons : undefined,
+        itemDataMap,
+      };
+    } catch {
+      return null;
+    }
   }
 
   private async extractKinogoPlayerTree(filmUrl: string, preloadedHtml?: string) {
@@ -4980,6 +5251,7 @@ export class RezkaProvider implements IProvider {
     const html = preloadedHtml || (await this.fetchKinogoPage(filmUrl, 5000));
     if (!html) return null;
 
+    const base = this.getKinogoBaseUrl(filmUrl);
     const $ = cheerio.load(html);
     let embedUrl = '';
     $('iframe').each((_, el) => {
@@ -4989,17 +5261,32 @@ export class RezkaProvider implements IProvider {
         embedUrl = src.startsWith('//') ? `https:${src}` : src;
       }
     });
-    if (!embedUrl) return null;
 
-    const base = this.getKinogoBaseUrl(filmUrl);
-    const embedRes = await appFetch(embedUrl, {
-      headers: { 'Referer': `${base}/`, 'User-Agent': BROWSER_USER_AGENT },
-      signal: createTimeoutSignal(5000),
-    });
-    if (!embedRes.ok) return null;
-    const embedHtml = await embedRes.text();
-    const fileMatch = embedHtml.match(/["']?file["']?\s*:\s*["'](#2[^"']+)["']/i);
-    if (!fileMatch) return null;
+    let fileMatch: RegExpMatchArray | null = null;
+    if (embedUrl) {
+      try {
+        const embedRes = await appFetch(embedUrl, {
+          headers: { 'Referer': `${base}/`, 'User-Agent': BROWSER_USER_AGENT },
+          signal: createTimeoutSignal(5000),
+        });
+        if (embedRes.ok) {
+          const embedHtml = await embedRes.text();
+          fileMatch = embedHtml.match(/["']?file["']?\s*:\s*["'](#2[^"']+)["']/i);
+        }
+      } catch {}
+    }
+
+    if (!fileMatch) {
+      const hdvbUrl = this.extractHdvbEmbedUrl(html);
+      if (hdvbUrl) {
+        const hdvbEntry = await this.extractHdvbPlayerTree(hdvbUrl, base);
+        if (hdvbEntry) {
+          this.kinogoPlayerCache.set(filmUrl, hdvbEntry);
+          return hdvbEntry;
+        }
+      }
+      return null;
+    }
 
     const tree = this.decodeCinemarFile(fileMatch[1]);
     if (!Array.isArray(tree) || tree.length === 0) return null;
@@ -5070,6 +5357,8 @@ export class RezkaProvider implements IProvider {
     const entry = {
       ts: Date.now(),
       embedUrl,
+      playerType: 'cinemar' as const,
+      hdvbKey: undefined as string | undefined,
       translators: filteredTranslators,
       seasons: seasons.length > 0 ? seasons : undefined,
       itemDataMap,
@@ -5097,8 +5386,8 @@ export class RezkaProvider implements IProvider {
       if (!title) return null;
 
       let poster =
-        $('.fullStory .sPoster img, .sPoster img, .fullimg img, [itemprop="image"]').first().attr('data-src') ||
-        $('.fullStory .sPoster img, .sPoster img, .fullimg img, [itemprop="image"]').first().attr('src') ||
+        $('.fullStory .sPoster img, .sPoster img, .fullimg img, .fullstory__poster img, .movie_poster img, [itemprop="image"]').first().attr('data-src') ||
+        $('.fullStory .sPoster img, .sPoster img, .fullimg img, .fullstory__poster img, .movie_poster img, [itemprop="image"]').first().attr('src') ||
         $('meta[property="og:image"]').attr('content') ||
         '';
       if (!poster || poster.startsWith('data:') || /no[-_]?image|blank\.|spacer\.|loading\./i.test(poster)) {
@@ -5140,9 +5429,53 @@ export class RezkaProvider implements IProvider {
         }
       });
 
-      const kpMatch = $('.fullKP').text().match(/(\d+(?:\.\d+)?)/);
+      const kpMatch = $('.fullKP').text().match(/(\d+(?:\.\d+)?)/) || $('.movie__info').text().match(/КП:\s*(\d+(?:\.\d+)?)/i);
       const ratingKp = kpMatch ? parseFloat(kpMatch[1]) : undefined;
-      const description = $('.fullStory p').first().text().trim() || $('.excerpt').first().text().trim() || '';
+      const imdbMatch = $('.movie__info').text().match(/ИМДб:\s*(\d+(?:\.\d+)?)/i);
+      const ratingImdb = imdbMatch ? parseFloat(imdbMatch[1]) : undefined;
+
+      // Support kinogo.biz .movie__info / .nd-flex metadata layout
+      const movieInfoText = $('.movie__info').text().replace(/\s+/g, ' ').trim();
+      if (!year && movieInfoText) {
+        const ym = movieInfoText.match(/Вышел в:\s*(19\d{2}|20\d{2})/i) || rawTitle.match(/\b(19\d{2}|20\d{2})\b/);
+        if (ym) year = parseInt(ym[1], 10);
+      }
+      if (!country && movieInfoText) {
+        const cm = movieInfoText.match(/Сняли в:\s*([^:]+?)(?=\s*(?:Жанры:|Длительность:|Премьера|Лучшее|Озвучки|Смотреть|$))/i);
+        if (cm?.[1]) country = cm[1].trim();
+      }
+      if (!duration && movieInfoText) {
+        const dm = movieInfoText.match(/Длительность:\s*([^:]+?)(?=\s*(?:Жанры:|Премьера|Лучшее|Озвучки|Смотреть|Комментарии|$))/i);
+        if (dm?.[1]) duration = dm[1].trim();
+      }
+      if (genres.length === 0) {
+        $('.nd-flex').each((_, el) => {
+          const txt = $(el).text().replace(/\s+/g, ' ').trim();
+          if (/^Жанры:/i.test(txt)) {
+            const links = $(el).find('a');
+            if (links.length > 0) {
+              links.each((__, a) => {
+                const g = $(a).text().trim();
+                if (g && g !== 'Фильмы') genres.push(g);
+              });
+            } else {
+              txt
+                .replace(/^Жанры:/i, '')
+                .split('/')
+                .map((g) => g.trim())
+                .filter((g) => g && g !== 'Фильмы')
+                .forEach((g) => genres.push(g));
+            }
+          }
+        });
+      }
+
+      const description =
+        $('.fullStory p').first().text().trim() ||
+        $('.description__block').first().text().trim() ||
+        $('.excerpt').first().text().trim() ||
+        $('meta[property="og:description"]').attr('content')?.trim() ||
+        '';
 
       const inferredKinogoType: ContentType =
         genres.some((g) => /сериал/i.test(g)) || /\bсезон\b/i.test(title)
@@ -5230,7 +5563,8 @@ export class RezkaProvider implements IProvider {
         type,
         duration,
         ageRating: '',
-        ratingRezka: ratingKp || meta?.rating,
+        ratingRezka: ratingKp || ratingImdb || meta?.rating,
+        ratingImdb,
         ratingKp,
         description,
         directors,
@@ -5282,6 +5616,37 @@ export class RezkaProvider implements IProvider {
       if (!targetData) return null;
 
       const embedOrigin = new URL(tree.embedUrl).origin;
+      if (tree.playerType === 'hdvb' && tree.hdvbKey) {
+        let masterUrl = targetData.trim();
+        if (!/^https?:\/\//i.test(masterUrl)) {
+          const token = masterUrl.replace(/^~/, '');
+          const tokenRes = await appFetch(`${embedOrigin}/playlist/${token}.txt`, {
+            method: 'POST',
+            headers: {
+              'Referer': tree.embedUrl,
+              'Origin': embedOrigin,
+              'X-CSRF-TOKEN': tree.hdvbKey,
+              'User-Agent': BROWSER_USER_AGENT,
+            },
+            signal: createTimeoutSignal(5000),
+          });
+          if (!tokenRes.ok) return null;
+          masterUrl = (await tokenRes.text()).trim();
+        }
+        if (!/^https?:\/\//i.test(masterUrl)) return null;
+        const streams = await this.fetchHlsMasterStreams(masterUrl, {
+          'Referer': `${embedOrigin}/`,
+          'User-Agent': BROWSER_USER_AGENT,
+        });
+        if (streams.length === 0) return null;
+        return {
+          streams,
+          subtitles: [],
+          isAlternative: true,
+          sourceName: 'Kinogo HDVB',
+        };
+      }
+
       const res = await appFetch(`${embedOrigin}/api/playlist/load`, {
         method: 'POST',
         headers: {
@@ -5780,7 +6145,16 @@ export class RezkaProvider implements IProvider {
 
   public async probeTranslators(mediaId: string, isMovie?: boolean, pageUrl?: string): Promise<Translator[]> {
     if (!mediaId) return [];
-    const mirrorsToTry = [this.activeMirror, ...this.mirrors.filter((m) => m !== this.activeMirror)];
+    // Only genuine HDRezka mirrors expose /ajax/get_cdn_series/; skip Collaps/Kinogo/HDStudio/Anime mirrors
+    const mirrorsToTry = [this.activeMirror, ...this.mirrors.filter((m) => m !== this.activeMirror)].filter(
+      (m) =>
+        !this.isRezkaOpenMirror(m) &&
+        !this.isKinogo(m) &&
+        !this.isKinobase(m) &&
+        !this.isHdStudio(m) &&
+        !this.isAnimeMirror(m)
+    );
+    if (mirrorsToTry.length === 0) return [];
     const primaryMirrors = mirrorsToTry.slice(0, 2);
     const blockedMirrors = new Set<string>();
     const action = isMovie ? 'get_movie' : 'get_episodes';
@@ -6735,6 +7109,30 @@ export class RezkaProvider implements IProvider {
       });
     });
 
+    if (reviews.length === 0) {
+      $('.comment, .comment_body').each((idx, el) => {
+        const bodyNode = $(el).find('.comment__text-text, [id^="comm-id-"]').first().clone();
+        if (bodyNode.length === 0) return;
+        const id = $(el).attr('id') || bodyNode.attr('id') || `kg-biz-${idx}`;
+        if (seen.has(id)) return;
+        seen.add(id);
+
+        const author = $(el).find('.comment_body-header b').first().text().trim() || 'Зритель';
+        bodyNode.find('br').replaceWith('\n');
+        const text = bodyNode.text().replace(/\n{3,}/g, '\n\n').trim();
+        if (text.length < 6) return;
+        const isEssay = text.length >= 350;
+        reviews.push({
+          id,
+          author,
+          text,
+          type: isEssay ? 'critic' : 'user',
+          source: isEssay ? 'Рецензия КиноГо' : 'КиноГо',
+          sentiment: this.classifySentiment(text),
+        });
+      });
+    }
+
     return reviews;
   }
 
@@ -7192,6 +7590,19 @@ export class RezkaProvider implements IProvider {
             strictTranslatorMatch: strictMatch,
           });
           if (considerStream(gStream)) return state.best;
+          // If primary Kinogo page lacked a working HDVB/Cinemar player, try sibling Kinogo mirror (kinogo.film <-> kinogo.biz)
+          if (!gStream && (metaForResolve.title || metaForResolve.origTitle)) {
+            const siblingUrl = await this.resolveKinogoUrl('', metaForResolve, this.getKinogoBaseUrl(kinogoUrlCache));
+            if (siblingUrl && siblingUrl !== kinogoUrlCache) {
+              const sibStream = await this.getKinogoStream(siblingUrl, {
+                ...params,
+                translatorId: normalizedTrId,
+                translatorName: params.translatorName,
+                strictTranslatorMatch: strictMatch,
+              });
+              if (considerStream(sibStream)) return state.best;
+            }
+          }
         }
       }
 
@@ -7266,6 +7677,18 @@ export class RezkaProvider implements IProvider {
             strictTranslatorMatch: strictMatch,
           });
           if (considerStream(gStream)) return state.best;
+          if (!gStream && (metaForResolve.title || metaForResolve.origTitle)) {
+            const siblingUrl = await this.resolveKinogoUrl('', metaForResolve, this.getKinogoBaseUrl(kinogoUrlCache));
+            if (siblingUrl && siblingUrl !== kinogoUrlCache) {
+              const sibStream = await this.getKinogoStream(siblingUrl, {
+                ...params,
+                translatorId: normalizedTrId,
+                translatorName: params.translatorName,
+                strictTranslatorMatch: strictMatch,
+              });
+              if (considerStream(sibStream)) return state.best;
+            }
+          }
         }
       }
 
@@ -7427,6 +7850,22 @@ export class RezkaProvider implements IProvider {
       });
       if (embedStream && embedStream.streams.length > 0) {
         return embedStream;
+      }
+      // If Collaps embed failed (e.g. HTTP 422/403) on an open mirror, immediately fail over to Kinogo/HDVB instead of hitting nonexistent /ajax/get_cdn_series/
+      if (!params.subtitlesOnly && (this.isRezkaOpenMirror(this.activeMirror) || (cachedUrlForEmbed && this.isRezkaOpenMirror(cachedUrlForEmbed)))) {
+        const altStream = await this.findAlternativeStream({
+          mediaId: params.mediaId,
+          title: effectiveTitle,
+          origTitle: effectiveOrigTitle,
+          year: effectiveYear,
+          season: params.season,
+          episode: params.episode,
+          translatorId: params.translatorId,
+          translatorName: params.translatorName,
+        });
+        if (altStream && ((altStream.streams && altStream.streams.length > 0) || altStream.embedUrl)) {
+          return altStream;
+        }
       }
     }
 
@@ -7627,8 +8066,8 @@ export class RezkaProvider implements IProvider {
       }
     }
 
-    // Try finding alternative stream online via Kinobase / web balancers (skip during fast subtitle probing)
-    if (!isUnreleasedMovie && !params.subtitlesOnly) {
+    // Try finding alternative stream online via Kinogo HDVB / Kinobase / web balancers (skip during fast subtitle probing)
+    if ((!isUnreleasedMovie || Boolean(cachedCollapsEmbed) || this.isRezkaOpenMirror(this.activeMirror)) && !params.subtitlesOnly) {
       try {
         const altStream = await this.findAlternativeStream({
           mediaId: params.mediaId,

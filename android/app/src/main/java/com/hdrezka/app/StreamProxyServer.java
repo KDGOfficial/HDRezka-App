@@ -531,6 +531,17 @@ public class StreamProxyServer {
             return;
         }
 
+        // HDVB CDN streams (/stream2/...) use their own origin as Referer so domain rotations never break playback
+        if (lower.contains("/stream2/") || lower.contains("sevstar933krop.com")) {
+            try {
+                URI u = URI.create(targetUrl);
+                String origin = u.getScheme() + "://" + u.getAuthority();
+                conn.setRequestProperty("Referer", origin + "/");
+                conn.setRequestProperty("Origin", origin);
+            } catch (Exception ignored) {}
+            return;
+        }
+
         if (
             lower.contains("libria.fun") ||
             lower.contains("aniliberty.top") ||
