@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import type http from 'http';
 import {
   WATCH_TOGETHER_MAX_MESSAGES,
@@ -97,23 +96,103 @@ interface RoomWaiter {
   timer: ReturnType<typeof setTimeout>;
 }
 
+function randomHex(byteCount: number): string {
+  const bytes = new Uint8Array(byteCount);
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < byteCount; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+function sha256Hex(input: string): string {
+  const utf8 = unescape(encodeURIComponent(input));
+  const msgLen = utf8.length;
+  const words: number[] = [];
+  for (let i = 0; i < msgLen; i += 1) {
+    words[i >> 2] |= (utf8.charCodeAt(i) & 0xff) << (24 - (i % 4) * 8);
+  }
+  words[msgLen >> 2] |= 0x80 << (24 - (msgLen % 4) * 8);
+  words[(((msgLen + 8) >> 6) << 4) + 15] = msgLen * 8;
+
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const W = new Array<number>(64);
+  const rotr = (n: number, x: number) => (x >>> n) | (x << (32 - n));
+
+  for (let i = 0; i < words.length; i += 16) {
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let t = 0; t < 64; t += 1) {
+      if (t < 16) {
+        W[t] = words[i + t] | 0;
+      } else {
+        const s0 = rotr(7, W[t - 15]) ^ rotr(18, W[t - 15]) ^ (W[t - 15] >>> 3);
+        const s1 = rotr(17, W[t - 2]) ^ rotr(19, W[t - 2]) ^ (W[t - 2] >>> 10);
+        W[t] = (W[t - 16] + s0 + W[t - 7] + s1) | 0;
+      }
+      const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[t] + W[t]) | 0;
+      const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) | 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) | 0;
+    }
+    H[0] = (H[0] + a) | 0;
+    H[1] = (H[1] + b) | 0;
+    H[2] = (H[2] + c) | 0;
+    H[3] = (H[3] + d) | 0;
+    H[4] = (H[4] + e) | 0;
+    H[5] = (H[5] + f) | 0;
+    H[6] = (H[6] + g) | 0;
+    H[7] = (H[7] + h) | 0;
+  }
+  return H.map((v) => (v >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
 function makeId(prefix: string): string {
-  return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
+  return `${prefix}_${randomHex(6)}`;
 }
 
 function makeToken(): string {
-  return crypto.randomBytes(16).toString('hex');
+  return randomHex(16);
 }
 
 function hashPassword(password: string): string {
-  return crypto.createHash('sha256').update(`hdrezka-wt:${password}`).digest('hex');
+  return sha256Hex(`hdrezka-wt:${password}`);
 }
 
 function verifyPassword(password: string, hash: string): boolean {
-  const actual = Buffer.from(hashPassword(password), 'hex');
-  const expected = Buffer.from(hash, 'hex');
-  if (actual.length !== expected.length) return false;
-  return crypto.timingSafeEqual(actual, expected);
+  const actual = hashPassword(password);
+  if (actual.length !== hash.length) return false;
+  let diff = 0;
+  for (let i = 0; i < actual.length; i += 1) {
+    diff |= actual.charCodeAt(i) ^ hash.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 function sanitizeName(name?: string, fallback = 'Guest'): string {
@@ -963,7 +1042,7 @@ export class WatchTogetherHub {
     token: string,
     input: { toId: string; kind: 'offer' | 'answer' | 'ice'; payload: any },
     now = Date.now()
-  ): HubActionResult<{ queued: boolean }> {
+  ): HubActionResult<WatchTogetherVoiceSignal & { queued: boolean }> {
     const auth = this.authenticate(roomId, participantId, token, now);
     if (!auth.room || !auth.participant) return { ok: false, error: auth.error, status: auth.status };
     const { room, participant } = auth;
@@ -976,7 +1055,7 @@ export class WatchTogetherHub {
 
     const queue = room.signalsByPeer.get(input.toId) || [];
     const lastSeq = queue.length > 0 ? queue[queue.length - 1].seq : 0;
-    queue.push({
+    const signal: WatchTogetherVoiceSignal = {
       id: makeId('sig'),
       seq: lastSeq + 1,
       fromId: participant.id,
@@ -984,13 +1063,14 @@ export class WatchTogetherHub {
       kind: input.kind,
       payload: input.payload,
       createdAt: now,
-    });
+    };
+    queue.push(signal);
     if (queue.length > MAX_PENDING_SIGNALS_PER_PEER) {
       queue.splice(0, queue.length - MAX_PENDING_SIGNALS_PER_PEER);
     }
     room.signalsByPeer.set(input.toId, queue);
     this.flushWaiters(room, now, input.toId);
-    return { ok: true, status: 200, data: { queued: true } };
+    return { ok: true, status: 200, data: { ...signal, queued: true } };
   }
 
   public kickParticipant(
@@ -1173,6 +1253,90 @@ export class WatchTogetherHub {
     }
     this.roomsById.clear();
     this.roomIdByCode.clear();
+  }
+
+  public dispatchRpc(
+    roomId: string,
+    op: string,
+    body: any,
+    auth?: { participantId?: string; token?: string },
+    now = Date.now()
+  ): HubActionResult<any> & { serverNowMs?: number } {
+    const participantId = String(auth?.participantId || '');
+    const token = String(auth?.token || '');
+    switch (op) {
+      case 'time':
+        return { ok: true, status: 200, serverNowMs: now };
+      case 'join': {
+        const res = this.joinRoom(
+          {
+            code: body?.code || roomId,
+            password: body?.password,
+            viaInvite: Boolean(body?.viaInvite),
+            participant: body?.participant || { name: 'Guest' },
+            reconnectToken: body?.reconnectToken,
+          },
+          now
+        );
+        return { ...res, serverNowMs: now };
+      }
+      case 'heartbeat':
+      case 'snapshot':
+        return { ...this.getRoomSnapshot(roomId, participantId, token, now), serverNowMs: now };
+      case 'leave':
+        return this.leaveRoom(roomId, participantId, token, now);
+      case 'settings':
+        return this.updateRoomSettings(roomId, participantId, token, body || {}, now);
+      case 'media':
+        return this.setMedia(
+          roomId,
+          participantId,
+          token,
+          body?.media,
+          { autoPlay: body?.autoPlay, startPositionSec: body?.startPositionSec },
+          now
+        );
+      case 'playback':
+        return this.updatePlayback(roomId, participantId, token, body || {}, now);
+      case 'buffer':
+      case 'buffering':
+        return this.reportBuffering(roomId, participantId, token, Boolean(body?.buffering), now);
+      case 'chat':
+        return this.sendMessage(roomId, participantId, token, body?.text, now);
+      case 'chat_delete':
+      case 'chat-delete':
+        return this.deleteMessage(roomId, participantId, token, body?.messageId, now);
+      case 'chat_react':
+      case 'chat-react':
+        return this.toggleMessageReaction(roomId, participantId, token, body?.messageId, body?.emoji, now);
+      case 'reaction':
+        return this.sendReactionBurst(roomId, participantId, token, body?.emoji, now);
+      case 'queue_add':
+      case 'queue-add':
+        return this.addToQueue(roomId, participantId, token, body?.media, now);
+      case 'queue_vote':
+      case 'queue-vote':
+        return this.toggleQueueVote(roomId, participantId, token, body?.queueItemId, now);
+      case 'queue_remove':
+      case 'queue-remove':
+        return this.removeFromQueue(roomId, participantId, token, body?.queueItemId, now);
+      case 'queue_play':
+      case 'queue-play':
+        return this.playFromQueue(roomId, participantId, token, body?.queueItemId, now);
+      case 'voice_state':
+      case 'voice-state':
+        return this.setVoiceState(roomId, participantId, token, body || {}, now);
+      case 'voice_signal':
+      case 'voice-signal':
+        return this.sendVoiceSignal(roomId, participantId, token, body || {}, now);
+      case 'kick':
+        return this.kickParticipant(roomId, participantId, token, body?.targetId, now);
+      case 'transfer_host':
+      case 'transfer-host':
+        return this.transferHost(roomId, participantId, token, body?.targetId, now);
+      default:
+        return { ok: false, error: 'unknown_action', status: 404 };
+    }
   }
 
   /**

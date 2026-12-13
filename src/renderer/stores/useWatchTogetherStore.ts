@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  WATCH_TOGETHER_CLOUD_BROKERS,
   WatchTogetherControlMode,
   WatchTogetherInvite,
   WatchTogetherMedia,
@@ -13,8 +14,12 @@ import {
   computeClockOffset,
   getExpectedPlaybackPosition,
   normalizeRoomCode,
+  normalizeWatchTogetherServerUrl,
   parseWatchTogetherInvite,
 } from '../../shared/watchTogether';
+import { WatchTogetherHub } from '../../shared/watchTogetherHub';
+import { MqttWsClient } from '../../shared/mqttWsClient';
+import { DEFAULT_SYNC_PORT } from '../../shared/sync';
 import { isAndroidPlatform, isElectronPlatform } from '../../shared/platform';
 import { useSettingsStore } from './useSettingsStore';
 import { usePlayerStore } from './usePlayerStore';
@@ -22,7 +27,12 @@ import { useMediaStore } from './useMediaStore';
 import { selectPreferredTranslatorId, resolveRememberedVoiceover } from '../../shared/utils';
 
 const STORAGE_SERVER_URL_KEY = 'hdrezka_wt_server_url';
+const STORAGE_MODE_KEY = 'hdrezka_wt_mode';
 const STORAGE_NOTIF_MUTED_KEY = 'hdrezka_wt_notif_muted';
+const CLOUD_TOPIC_PREFIX = 'hdrezka/wt/v1';
+const CLOUD_LOBBY_TTL_MS = 75_000;
+
+export type WatchTogetherConnectionMode = 'cloud' | 'custom';
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -39,7 +49,7 @@ interface PeerVoiceConnection {
   pendingIceCandidates: RTCIceCandidateInit[];
 }
 
-// Runtime WebRTC & polling singletons (kept outside reactive Zustand state)
+// Runtime WebRTC, polling & Cloud MQTT singletons (kept outside reactive Zustand state)
 let pollAbortController: AbortController | null = null;
 let pollLoopToken = 0;
 let clockSyncTimer: ReturnType<typeof setInterval> | null = null;
@@ -49,9 +59,26 @@ const voicePeers = new Map<string, PeerVoiceConnection>();
 let lastBurstSeq = 0;
 let lastLoadedMediaKey = '';
 
+let cloudClient: MqttWsClient | null = null;
+let cloudHostHub: WatchTogetherHub | null = null;
+let cloudRole: 'host' | 'guest' | null = null;
+let cloudRoomCode: string | null = null;
+let cloudMyPeerId: string | null = null;
+let cloudHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+const cloudLobbies = new Map<string, WatchTogetherPublicRoomSummary & { updatedAt: number }>();
+const cloudPendingRpcs = new Map<string, { resolve: (res: any) => void; timer: ReturnType<typeof setTimeout> }>();
+
+function readSavedMode(): WatchTogetherConnectionMode {
+  try {
+    return localStorage.getItem(STORAGE_MODE_KEY) === 'custom' ? 'custom' : 'cloud';
+  } catch {
+    return 'cloud';
+  }
+}
+
 function readSavedServerUrl(): string {
   try {
-    return (localStorage.getItem(STORAGE_SERVER_URL_KEY) || '').trim();
+    return normalizeWatchTogetherServerUrl(localStorage.getItem(STORAGE_SERVER_URL_KEY) || '');
   } catch {
     return '';
   }
@@ -66,10 +93,23 @@ function readSavedNotifMuted(): boolean {
 }
 
 function normalizeBaseUrl(raw: string): string {
-  const trimmed = String(raw || '').trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return `http://${trimmed}`;
+  return normalizeWatchTogetherServerUrl(raw);
+}
+
+function lobbyTopic(code: string): string {
+  return `${CLOUD_TOPIC_PREFIX}/lobbies/${code}`;
+}
+
+function stateTopic(code: string): string {
+  return `${CLOUD_TOPIC_PREFIX}/rooms/${code}/state`;
+}
+
+function cmdTopic(code: string): string {
+  return `${CLOUD_TOPIC_PREFIX}/rooms/${code}/cmd`;
+}
+
+function peerTopic(code: string, peerId: string): string {
+  return `${CLOUD_TOPIC_PREFIX}/rooms/${code}/peer/${peerId}`;
 }
 
 function getParticipantIdentity() {
@@ -134,6 +174,8 @@ function stopPolling(): void {
 }
 
 export interface WatchTogetherStoreState {
+  connectionMode: WatchTogetherConnectionMode;
+  cloudBrokerUrl: string;
   serverUrl: string;
   lanShareUrl: string;
   connectionStatus: WatchTogetherConnectionStatus;
@@ -161,6 +203,7 @@ export interface WatchTogetherStoreState {
 
   // Actions
   initServerInfo: () => Promise<void>;
+  setConnectionMode: (mode: WatchTogetherConnectionMode) => void;
   setServerUrl: (url: string) => void;
   clearError: () => void;
   setPendingInvite: (invite: WatchTogetherInvite | null) => void;
@@ -308,10 +351,11 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
       if (!ev.candidate) return;
       const room = get().room;
       if (!room) return;
-      apiFetch(`/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-signal`, {
-        method: 'POST',
-        body: { toId: peerId, kind: 'ice', payload: ev.candidate.toJSON() },
-      }).catch(() => {});
+      runRoomAction(
+        `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-signal`,
+        'voice_signal',
+        { toId: peerId, kind: 'ice', payload: ev.candidate.toJSON() }
+      ).catch(() => {});
     };
 
     pc.ontrack = (ev) => {
@@ -374,10 +418,11 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
           const conn = ensureVoicePeer(peerId);
           const offer = await conn.pc.createOffer();
           await conn.pc.setLocalDescription(offer);
-          await apiFetch(`/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-signal`, {
-            method: 'POST',
-            body: { toId: peerId, kind: 'offer', payload: offer },
-          });
+          await runRoomAction(
+            `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-signal`,
+            'voice_signal',
+            { toId: peerId, kind: 'offer', payload: offer }
+          );
         } catch {}
       }
     }
@@ -405,10 +450,11 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
           await flushPendingIceCandidates(conn);
           const answer = await conn.pc.createAnswer();
           await conn.pc.setLocalDescription(answer);
-          await apiFetch(`/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-signal`, {
-            method: 'POST',
-            body: { toId: sig.fromId, kind: 'answer', payload: answer },
-          });
+          await runRoomAction(
+            `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-signal`,
+            'voice_signal',
+            { toId: sig.fromId, kind: 'answer', payload: answer }
+          );
         } else if (sig.kind === 'answer') {
           if (conn.pc.signalingState === 'have-local-offer') {
             await conn.pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
@@ -595,7 +641,361 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     run().catch(() => {});
   };
 
+  const stopCloudHeartbeat = () => {
+    if (cloudHeartbeatTimer) {
+      clearInterval(cloudHeartbeatTimer);
+      cloudHeartbeatTimer = null;
+    }
+  };
+
+  const clearPendingCloudRpcs = () => {
+    for (const [, pending] of cloudPendingRpcs.entries()) {
+      clearTimeout(pending.timer);
+      pending.resolve({ ok: false, error: 'aborted' });
+    }
+    cloudPendingRpcs.clear();
+  };
+
+  const refreshPublicRoomsFromMap = () => {
+    const cutoff = Date.now() - CLOUD_LOBBY_TTL_MS;
+    const list: WatchTogetherPublicRoomSummary[] = [];
+    for (const [code, item] of cloudLobbies.entries()) {
+      if (item.updatedAt < cutoff) {
+        cloudLobbies.delete(code);
+        continue;
+      }
+      const { updatedAt: _ts, ...summary } = item;
+      list.push(summary);
+    }
+    list.sort((a, b) => b.participantCount - a.participantCount);
+    set({ publicRooms: list });
+  };
+
+  const publishLobbySummary = (client: MqttWsClient | null, snapshot: WatchTogetherRoomSnapshot) => {
+    if (!client?.isConnected()) return;
+    const topic = lobbyTopic(snapshot.code);
+    if (!snapshot.settings.isPublic) {
+      client.publish(topic, '', { retain: true });
+      cloudLobbies.delete(snapshot.code);
+      refreshPublicRoomsFromMap();
+      return;
+    }
+    const host = snapshot.participants.find((p) => p.id === snapshot.hostId);
+    const summary: WatchTogetherPublicRoomSummary & { updatedAt: number } = {
+      id: snapshot.id,
+      code: snapshot.code,
+      name: snapshot.settings.name,
+      hostName: host?.name || 'Host',
+      hasPassword: snapshot.settings.hasPassword,
+      participantCount: snapshot.participants.length,
+      maxParticipants: snapshot.settings.maxParticipants,
+      controlMode: snapshot.settings.controlMode,
+      voiceEnabled: snapshot.settings.voiceEnabled,
+      media: snapshot.media,
+      isPlaying: snapshot.playback.isPlaying,
+      createdAt: snapshot.createdAt,
+      updatedAt: Date.now(),
+    };
+    cloudLobbies.set(snapshot.code, summary);
+    client.publish(topic, JSON.stringify(summary), { retain: true });
+    refreshPublicRoomsFromMap();
+  };
+
+  const broadcastHostSnapshot = (
+    snapshot: WatchTogetherRoomSnapshot,
+    bursts: WatchTogetherReactionBurst[] = []
+  ) => {
+    if (!cloudClient?.isConnected()) return;
+    cloudClient.publish(
+      stateTopic(snapshot.code),
+      JSON.stringify({
+        op: 'snapshot',
+        snapshot,
+        bursts,
+        serverNowMs: Date.now(),
+      })
+    );
+    publishLobbySummary(cloudClient, snapshot);
+  };
+
+  const cleanupCloudRoom = (opts?: { notifyClosed?: boolean }) => {
+    stopCloudHeartbeat();
+    clearPendingCloudRpcs();
+    const code = cloudRoomCode;
+    const role = cloudRole;
+    const peerId = cloudMyPeerId;
+
+    if (cloudClient?.isConnected() && code) {
+      if (role === 'host') {
+        if (opts?.notifyClosed) {
+          cloudClient.publish(stateTopic(code), JSON.stringify({ op: 'room_closed' }));
+        }
+        cloudClient.publish(lobbyTopic(code), '', { retain: true });
+        cloudClient.unsubscribe(cmdTopic(code));
+      } else if (role === 'guest') {
+        cloudClient.unsubscribe(stateTopic(code));
+        if (peerId) cloudClient.unsubscribe(peerTopic(code, peerId));
+      }
+    }
+
+    if (cloudHostHub) {
+      cloudHostHub.reset();
+      cloudHostHub = null;
+    }
+    cloudRole = null;
+    cloudRoomCode = null;
+    cloudMyPeerId = null;
+  };
+
+  const handleCloudHostRpc = (code: string, msg: any) => {
+    if (!cloudHostHub || cloudRole !== 'host' || code !== cloudRoomCode) return;
+    const curRoom = get().room;
+    if (!curRoom) return;
+    const op = String(msg?.op || '');
+    const reqId = typeof msg?.reqId === 'string' ? msg.reqId : '';
+    const body = msg?.body || {};
+    const auth = msg?.auth || {};
+    const replyPeerId = String(auth?.participantId || body?.replyPeerId || '');
+
+    const result = cloudHostHub.dispatchRpc(curRoom.id, op, body, auth);
+    if (reqId && replyPeerId && cloudClient?.isConnected()) {
+      cloudClient.publish(peerTopic(code, replyPeerId), JSON.stringify({ op: 'rpc_res', reqId, result }));
+    }
+
+    if (!result.ok) return;
+
+    if (op === 'voice_signal' || op === 'voice-signal') {
+      const sig = result.data as WatchTogetherVoiceSignal | undefined;
+      if (sig) {
+        if (sig.toId === get().participantId) {
+          handleVoiceSignals([sig]).catch(() => {});
+        } else if (cloudClient?.isConnected()) {
+          cloudClient.publish(peerTopic(code, sig.toId), JSON.stringify({ op: 'signal', signal: sig }));
+        }
+      }
+      return;
+    }
+
+    if (op === 'kick' && body?.targetId && cloudClient?.isConnected()) {
+      cloudClient.publish(peerTopic(code, String(body.targetId)), JSON.stringify({ op: 'kicked', error: 'kicked' }));
+    }
+
+    if (op === 'time' || op === 'heartbeat' || op === 'snapshot') return;
+
+    const latestSnap =
+      op === 'join'
+        ? result.data?.snapshot
+        : op === 'leave' || op === 'reaction'
+          ? cloudHostHub.getRoomSnapshot(curRoom.id, get().participantId || '', get().token || '').data
+          : (result.data as WatchTogetherRoomSnapshot | undefined);
+
+    if (latestSnap) {
+      const bursts = op === 'reaction' && result.data ? [result.data as WatchTogetherReactionBurst] : [];
+      applyRoomSnapshot(latestSnap, bursts);
+      broadcastHostSnapshot(latestSnap, bursts);
+    }
+  };
+
+  const ensureCloudClient = async (opts?: {
+    preferredUrl?: string;
+    forceReconnect?: boolean;
+    will?: { topic: string; payload: string; retain?: boolean };
+  }): Promise<MqttWsClient> => {
+    if (cloudClient?.isConnected() && !opts?.forceReconnect && !opts?.will) {
+      return cloudClient;
+    }
+    if (cloudClient) {
+      cloudClient.disconnect();
+      cloudClient = null;
+    }
+    const client = new MqttWsClient();
+    const urls = opts?.preferredUrl
+      ? [opts.preferredUrl, ...WATCH_TOGETHER_CLOUD_BROKERS.filter((u) => u !== opts.preferredUrl)]
+      : [...WATCH_TOGETHER_CLOUD_BROKERS];
+
+    client.onMessage((topic, payload) => {
+      if (topic.startsWith(`${CLOUD_TOPIC_PREFIX}/lobbies/`)) {
+        const code = topic.slice(`${CLOUD_TOPIC_PREFIX}/lobbies/`.length);
+        if (!payload) {
+          cloudLobbies.delete(code);
+        } else {
+          try {
+            const parsed = JSON.parse(payload);
+            if (parsed && parsed.code) {
+              cloudLobbies.set(code, parsed);
+            }
+          } catch {}
+        }
+        refreshPublicRoomsFromMap();
+        return;
+      }
+
+      if (!cloudRoomCode) return;
+      let msg: any;
+      try {
+        msg = JSON.parse(payload);
+      } catch {
+        return;
+      }
+
+      if (topic === cmdTopic(cloudRoomCode) && cloudRole === 'host') {
+        handleCloudHostRpc(cloudRoomCode, msg);
+        return;
+      }
+
+      if (topic === stateTopic(cloudRoomCode) && cloudRole === 'guest') {
+        if (msg?.op === 'snapshot' && msg.snapshot) {
+          applyRoomSnapshot(msg.snapshot, msg.bursts || []);
+        } else if (msg?.op === 'room_closed') {
+          cleanupVoiceResources();
+          cleanupCloudRoom();
+          set({
+            room: null,
+            participantId: null,
+            token: null,
+            connectionStatus: 'disconnected',
+            voiceJoined: false,
+            voiceMuted: false,
+            error: 'room_closed',
+          });
+        }
+        return;
+      }
+
+      if (cloudMyPeerId && topic === peerTopic(cloudRoomCode, cloudMyPeerId)) {
+        if (msg?.op === 'rpc_res' && msg.reqId && cloudPendingRpcs.has(msg.reqId)) {
+          const pending = cloudPendingRpcs.get(msg.reqId)!;
+          clearTimeout(pending.timer);
+          cloudPendingRpcs.delete(msg.reqId);
+          pending.resolve(msg.result || { ok: false, error: 'invalid_response' });
+        } else if (msg?.op === 'signal' && msg.signal) {
+          handleVoiceSignals([msg.signal]).catch(() => {});
+        } else if (msg?.op === 'kicked') {
+          cleanupVoiceResources();
+          cleanupCloudRoom();
+          set({
+            room: null,
+            participantId: null,
+            token: null,
+            connectionStatus: 'disconnected',
+            voiceJoined: false,
+            voiceMuted: false,
+            error: 'kicked',
+          });
+        }
+      }
+    });
+
+    client.onClose(() => {
+      if (cloudClient === client && get().room && cloudRole === 'guest') {
+        set({ connectionStatus: 'reconnecting' });
+      }
+    });
+
+    const connectedUrl = await client.connect(urls, {
+      keepAliveSec: 25,
+      will: opts?.will,
+      timeoutMs: 6500,
+    });
+    cloudClient = client;
+    set({ cloudBrokerUrl: connectedUrl });
+    return client;
+  };
+
+  const sendCloudRpc = async <T = any>(
+    code: string,
+    op: string,
+    body: any,
+    opts?: { replyPeerId?: string; timeoutMs?: number }
+  ): Promise<{ ok: boolean; status?: number; error?: string; data?: T; serverNowMs?: number }> => {
+    if (!cloudClient?.isConnected()) {
+      return { ok: false, error: 'cloud_disconnected' };
+    }
+    const { participantId, token } = get();
+    const replyPeerId = opts?.replyPeerId || participantId || '';
+    const reqId = `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        cloudPendingRpcs.delete(reqId);
+        resolve({ ok: false, error: op === 'join' ? 'room_not_found' : 'timeout' });
+      }, opts?.timeoutMs ?? 8000);
+
+      cloudPendingRpcs.set(reqId, { resolve, timer });
+      const sent = cloudClient!.publish(
+        cmdTopic(code),
+        JSON.stringify({
+          reqId,
+          op,
+          body: { ...body, replyPeerId },
+          auth: { participantId, token },
+        })
+      );
+      if (!sent) {
+        clearTimeout(timer);
+        cloudPendingRpcs.delete(reqId);
+        resolve({ ok: false, error: 'cloud_send_failed' });
+      }
+    });
+  };
+
+  const runRoomAction = async <T = any>(
+    httpPath: string,
+    rpcOp: string,
+    body: any
+  ): Promise<{ ok: boolean; status?: number; error?: string; data?: T; serverNowMs?: number }> => {
+    const { room, participantId, token } = get();
+    if (!room) return { ok: false, error: 'no_room' };
+
+    if (cloudRole === 'host' && cloudHostHub) {
+      const res = cloudHostHub.dispatchRpc(room.id, rpcOp, body, {
+        participantId: participantId || '',
+        token: token || '',
+      });
+      if (res.ok) {
+        if (rpcOp === 'voice_signal' || rpcOp === 'voice-signal') {
+          const sig = res.data as WatchTogetherVoiceSignal | undefined;
+          if (sig && cloudClient?.isConnected()) {
+            cloudClient.publish(peerTopic(room.code, sig.toId), JSON.stringify({ op: 'signal', signal: sig }));
+          }
+        } else if (rpcOp === 'kick' && body?.targetId && cloudClient?.isConnected()) {
+          cloudClient.publish(
+            peerTopic(room.code, String(body.targetId)),
+            JSON.stringify({ op: 'kicked', error: 'kicked' })
+          );
+          const snap = cloudHostHub.getRoomSnapshot(room.id, participantId || '', token || '').data;
+          if (snap) broadcastHostSnapshot(snap);
+        } else if (rpcOp === 'reaction' && res.data) {
+          const snap = cloudHostHub.getRoomSnapshot(room.id, participantId || '', token || '').data;
+          if (snap) {
+            applyRoomSnapshot(snap, [res.data]);
+            broadcastHostSnapshot(snap, [res.data]);
+          }
+        } else if (res.data && typeof res.data === 'object' && 'eventSeq' in res.data) {
+          broadcastHostSnapshot(res.data as WatchTogetherRoomSnapshot);
+        }
+      }
+      return res;
+    }
+
+    if (cloudRole === 'guest' && cloudRoomCode) {
+      return sendCloudRpc<T>(cloudRoomCode, rpcOp, body);
+    }
+
+    return apiFetch<T>(httpPath, { method: 'POST', body });
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', () => {
+      if (cloudRole === 'host') {
+        cleanupCloudRoom({ notifyClosed: true });
+      }
+    });
+  }
+
   return {
+    connectionMode: readSavedMode(),
+    cloudBrokerUrl: WATCH_TOGETHER_CLOUD_BROKERS[0],
     serverUrl: readSavedServerUrl(),
     lanShareUrl: '',
     connectionStatus: 'disconnected',
@@ -642,7 +1042,7 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
         if (syncCfg?.lanHostUrl) {
           fallbackBase = syncCfg.lanHostUrl;
         } else if (isElectronPlatform()) {
-          const port = syncCfg?.lanServerPort || 48721;
+          const port = syncCfg?.lanServerPort || DEFAULT_SYNC_PORT;
           fallbackBase = `http://127.0.0.1:${port}`;
         }
       }
@@ -651,6 +1051,13 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
         serverUrl: normalizeBaseUrl(fallbackBase),
         lanShareUrl: normalizeBaseUrl(lanShare || fallbackBase),
       });
+    },
+
+    setConnectionMode: (mode) => {
+      try {
+        localStorage.setItem(STORAGE_MODE_KEY, mode);
+      } catch {}
+      set({ connectionMode: mode, error: null });
     },
 
     setServerUrl: (url) => {
@@ -670,7 +1077,12 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
       const parsed = parseWatchTogetherInvite(rawUrl);
       if (!parsed) return false;
       if (parsed.serverUrl) {
-        get().setServerUrl(parsed.serverUrl);
+        if (/^https?:\/\//i.test(parsed.serverUrl)) {
+          get().setConnectionMode('custom');
+          get().setServerUrl(parsed.serverUrl);
+        } else if (/^wss?:\/\//i.test(parsed.serverUrl)) {
+          get().setConnectionMode('cloud');
+        }
       }
       set({ pendingInvite: parsed });
       useMediaStore.getState().setPage('watchTogether');
@@ -680,6 +1092,21 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     setPendingMediaForRoom: (media) => set({ pendingMediaForRoom: media }),
 
     fetchPublicRooms: async () => {
+      if (get().connectionMode === 'cloud') {
+        set({ loadingPublicRooms: true, error: null });
+        try {
+          const client = await ensureCloudClient();
+          client.subscribe(`${CLOUD_TOPIC_PREFIX}/lobbies/+`);
+          refreshPublicRoomsFromMap();
+          await new Promise((r) => setTimeout(r, 700));
+          refreshPublicRoomsFromMap();
+          set({ loadingPublicRooms: false });
+        } catch (err: any) {
+          set({ loadingPublicRooms: false, error: err?.message || 'cloud_connect_failed' });
+        }
+        return;
+      }
+
       if (!get().serverUrl) {
         await get().initServerInfo();
       }
@@ -689,11 +1116,25 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
       if (res.ok && Array.isArray(res.rooms)) {
         set({ publicRooms: res.rooms, loadingPublicRooms: false, error: null });
       } else {
-        set({ loadingPublicRooms: false });
+        set({ loadingPublicRooms: false, error: res.error || null });
       }
     },
 
     syncServerClock: async () => {
+      if (cloudRole === 'host') {
+        set({ clockOffsetMs: 0, rttMs: 0 });
+        return;
+      }
+      if (cloudRole === 'guest' && cloudRoomCode) {
+        const sentAt = Date.now();
+        const res = await sendCloudRpc(cloudRoomCode, 'time', { clientSentAtMs: sentAt }, { timeoutMs: 4000 });
+        const receivedAt = Date.now();
+        if (res.ok && typeof res.serverNowMs === 'number') {
+          const { offsetMs, rttMs } = computeClockOffset(sentAt, res.serverNowMs, receivedAt);
+          set({ clockOffsetMs: offsetMs, rttMs });
+        }
+        return;
+      }
       const sentAt = Date.now();
       const res = await apiFetch(`/api/watch-together/time?clientSentAtMs=${sentAt}`, { method: 'GET' });
       const receivedAt = Date.now();
@@ -713,8 +1154,13 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     },
 
     getInviteLink: () => {
-      const { room, serverUrl, lanShareUrl } = get();
+      const { room, connectionMode, cloudBrokerUrl, serverUrl, lanShareUrl } = get();
       if (!room) return '';
+      if (connectionMode === 'cloud' || cloudRole !== null) {
+        const shareBroker =
+          cloudBrokerUrl && cloudBrokerUrl !== WATCH_TOGETHER_CLOUD_BROKERS[0] ? cloudBrokerUrl : undefined;
+        return buildWatchTogetherInviteLink(room.code, shareBroker);
+      }
       const shareBase =
         serverUrl && !/127\.0\.0\.1|localhost/i.test(serverUrl)
           ? serverUrl
@@ -723,6 +1169,79 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     },
 
     createRoom: async (input) => {
+      if (get().connectionMode === 'cloud') {
+        set({ connectionStatus: 'connecting', error: null });
+        stopPolling();
+        cleanupCloudRoom({ notifyClosed: true });
+
+        const hub = new WatchTogetherHub();
+        const hostIdentity = getParticipantIdentity();
+        const createdRes = hub.createRoom({
+          ...input,
+          host: hostIdentity,
+        });
+        if (!createdRes.ok || !createdRes.data) {
+          set({ connectionStatus: 'disconnected', error: createdRes.error || 'create_failed' });
+          return false;
+        }
+        const created = createdRes.data;
+
+        try {
+          const client = await ensureCloudClient({
+            forceReconnect: true,
+            will: {
+              topic: lobbyTopic(created.snapshot.code),
+              payload: '',
+              retain: true,
+            },
+          });
+
+          cloudHostHub = hub;
+          cloudRole = 'host';
+          cloudRoomCode = created.snapshot.code;
+          cloudMyPeerId = created.participantId;
+
+          client.subscribe(cmdTopic(created.snapshot.code));
+          publishLobbySummary(client, created.snapshot);
+
+          cloudHeartbeatTimer = setInterval(() => {
+            if (!cloudHostHub || cloudRole !== 'host') return;
+            const cur = get().room;
+            if (!cur) return;
+            const res = cloudHostHub.getRoomSnapshot(cur.id, get().participantId || '', get().token || '');
+            if (res.ok && res.data) {
+              applyRoomSnapshot(res.data);
+              publishLobbySummary(cloudClient, res.data);
+            }
+          }, 20_000);
+
+          lastBurstSeq = 0;
+          lastLoadedMediaKey = created.snapshot.media
+            ? `${created.snapshot.media.mediaId}|${created.snapshot.media.season || 0}|${created.snapshot.media.episode || 0}`
+            : '';
+          set({
+            room: created.snapshot,
+            participantId: created.participantId,
+            token: created.token,
+            connectionStatus: 'connected',
+            clockOffsetMs: 0,
+            rttMs: 0,
+            pendingMediaForRoom: null,
+            unreadChatCount: 0,
+            error: null,
+          });
+          return true;
+        } catch (err: any) {
+          hub.reset();
+          cloudHostHub = null;
+          cloudRole = null;
+          cloudRoomCode = null;
+          cloudMyPeerId = null;
+          set({ connectionStatus: 'disconnected', error: err?.message || 'cloud_connect_failed' });
+          return false;
+        }
+      }
+
       if (!get().serverUrl) await get().initServerInfo();
       set({ connectionStatus: 'connecting', error: null });
       const res = await apiFetch<{
@@ -758,15 +1277,87 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     },
 
     joinRoom: async ({ code, password, viaInvite, serverUrl }) => {
-      if (serverUrl) {
-        get().setServerUrl(serverUrl);
-      } else if (!get().serverUrl) {
-        await get().initServerInfo();
-      }
       const cleanCode = normalizeRoomCode(code);
       if (!cleanCode) {
         set({ error: 'invalid_code' });
         return false;
+      }
+
+      const normalizedServer = serverUrl ? normalizeBaseUrl(serverUrl) : '';
+      const useCustomHttp = normalizedServer
+        ? /^https?:\/\//i.test(normalizedServer)
+        : get().connectionMode === 'custom';
+
+      if (!useCustomHttp) {
+        set({ connectionStatus: 'connecting', error: null });
+        stopPolling();
+        cleanupCloudRoom();
+
+        const myIdentity = getParticipantIdentity();
+        try {
+          const client = await ensureCloudClient({
+            preferredUrl: /^wss?:\/\//i.test(normalizedServer) ? normalizedServer : undefined,
+          });
+
+          cloudRole = 'guest';
+          cloudRoomCode = cleanCode;
+          cloudMyPeerId = myIdentity.id;
+
+          client.subscribe(stateTopic(cleanCode));
+          client.subscribe(peerTopic(cleanCode, myIdentity.id));
+
+          const res = await sendCloudRpc<{
+            snapshot: WatchTogetherRoomSnapshot;
+            participantId: string;
+            token: string;
+          }>(
+            cleanCode,
+            'join',
+            {
+              code: cleanCode,
+              password,
+              viaInvite,
+              participant: myIdentity,
+            },
+            { replyPeerId: myIdentity.id, timeoutMs: 8000 }
+          );
+
+          if (!res.ok || !res.data?.snapshot) {
+            cleanupCloudRoom();
+            set({ connectionStatus: 'disconnected', error: res.error || 'join_failed' });
+            return false;
+          }
+
+          lastBurstSeq = 0;
+          lastLoadedMediaKey = '';
+          set({
+            room: res.data.snapshot,
+            participantId: res.data.participantId,
+            token: res.data.token,
+            connectionStatus: 'connected',
+            pendingInvite: null,
+            unreadChatCount: 0,
+            error: null,
+          });
+          get().syncServerClock().catch(() => {});
+          cloudHeartbeatTimer = setInterval(() => {
+            if (cloudRole === 'guest' && cloudRoomCode && get().room) {
+              sendCloudRpc(cloudRoomCode, 'heartbeat', {}, { timeoutMs: 5000 }).catch(() => {});
+            }
+          }, 15_000);
+          return true;
+        } catch (err: any) {
+          cleanupCloudRoom();
+          set({ connectionStatus: 'disconnected', error: err?.message || 'cloud_connect_failed' });
+          return false;
+        }
+      }
+
+      if (normalizedServer) {
+        get().setConnectionMode('custom');
+        get().setServerUrl(normalizedServer);
+      } else if (!get().serverUrl) {
+        await get().initServerInfo();
       }
       set({ connectionStatus: 'connecting', error: null });
       const res = await apiFetch<{
@@ -805,7 +1396,12 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
       const { room } = get();
       stopPolling();
       cleanupVoiceResources();
-      if (room) {
+      if (cloudRole === 'guest' && cloudRoomCode && room) {
+        await sendCloudRpc(cloudRoomCode, 'leave', {}, { timeoutMs: 2500 }).catch(() => {});
+        cleanupCloudRoom();
+      } else if (cloudRole === 'host') {
+        cleanupCloudRoom({ notifyClosed: true });
+      } else if (room) {
         await apiFetch(`/api/watch-together/rooms/${encodeURIComponent(room.id)}/leave`, {
           method: 'POST',
           body: {},
@@ -830,9 +1426,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     updateRoomSettings: async (patch) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/settings`,
-        { method: 'POST', body: patch }
+        'settings',
+        patch
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -845,15 +1442,13 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     setRoomMedia: async (media, opts) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/media`,
+        'media',
         {
-          method: 'POST',
-          body: {
-            media,
-            autoPlay: opts?.autoPlay ?? true,
-            startPositionSec: opts?.startPositionSec ?? 0,
-          },
+          media,
+          autoPlay: opts?.autoPlay ?? true,
+          startPositionSec: opts?.startPositionSec ?? 0,
         }
       );
       if (res.ok && res.data) {
@@ -867,9 +1462,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     emitPlayback: async (patch) => {
       const { room } = get();
       if (!room || !get().canControlPlayback()) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/playback`,
-        { method: 'POST', body: patch }
+        'playback',
+        patch
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -881,10 +1477,11 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     reportBuffering: async (buffering) => {
       const { room } = get();
       if (!room) return;
-      await apiFetch(`/api/watch-together/rooms/${encodeURIComponent(room.id)}/buffering`, {
-        method: 'POST',
-        body: { buffering },
-      }).catch(() => {});
+      await runRoomAction(
+        `/api/watch-together/rooms/${encodeURIComponent(room.id)}/buffering`,
+        'buffering',
+        { buffering }
+      ).catch(() => {});
     },
 
     openRoomMediaInPlayer: async (force = false) => {
@@ -948,9 +1545,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     sendMessage: async (text) => {
       const { room } = get();
       if (!room || !text.trim()) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/chat`,
-        { method: 'POST', body: { text } }
+        'chat',
+        { text }
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -962,9 +1560,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     deleteMessage: async (messageId) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/chat-delete`,
-        { method: 'POST', body: { messageId } }
+        'chat_delete',
+        { messageId }
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -976,9 +1575,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     toggleMessageReaction: async (messageId, emoji) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/chat-react`,
-        { method: 'POST', body: { messageId, emoji } }
+        'chat_react',
+        { messageId, emoji }
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -990,10 +1590,11 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     sendReactionBurst: async (emoji) => {
       const { room } = get();
       if (!room) return;
-      await apiFetch(`/api/watch-together/rooms/${encodeURIComponent(room.id)}/reaction`, {
-        method: 'POST',
-        body: { emoji },
-      }).catch(() => {});
+      await runRoomAction(
+        `/api/watch-together/rooms/${encodeURIComponent(room.id)}/reaction`,
+        'reaction',
+        { emoji }
+      ).catch(() => {});
     },
 
     toggleNotificationsMuted: () => {
@@ -1011,9 +1612,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     addToQueue: async (media) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/queue-add`,
-        { method: 'POST', body: { media } }
+        'queue_add',
+        { media }
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -1025,9 +1627,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     toggleQueueVote: async (queueItemId) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/queue-vote`,
-        { method: 'POST', body: { queueItemId } }
+        'queue_vote',
+        { queueItemId }
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -1039,9 +1642,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     removeFromQueue: async (queueItemId) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/queue-remove`,
-        { method: 'POST', body: { queueItemId } }
+        'queue_remove',
+        { queueItemId }
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -1053,9 +1657,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     playFromQueue: async (queueItemId) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/queue-play`,
-        { method: 'POST', body: { queueItemId } }
+        'queue_play',
+        { queueItemId }
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -1067,9 +1672,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     kickParticipant: async (targetId) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/kick`,
-        { method: 'POST', body: { targetId } }
+        'kick',
+        { targetId }
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -1081,9 +1687,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     transferHost: async (targetId) => {
       const { room } = get();
       if (!room) return false;
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/transfer-host`,
-        { method: 'POST', body: { targetId } }
+        'transfer_host',
+        { targetId }
       );
       if (res.ok && res.data) {
         applyRoomSnapshot(res.data);
@@ -1137,9 +1744,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
         return false;
       }
 
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-state`,
-        { method: 'POST', body: { voiceJoined: true, voiceMuted: false } }
+        'voice_state',
+        { voiceJoined: true, voiceMuted: false }
       );
       if (!res.ok || !res.data) {
         cleanupVoiceResources();
@@ -1157,9 +1765,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
       cleanupVoiceResources();
       set({ voiceJoined: false, voiceMuted: false, voiceDeafened: false });
       if (room) {
-        const res = await apiFetch<WatchTogetherRoomSnapshot>(
+        const res = await runRoomAction<WatchTogetherRoomSnapshot>(
           `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-state`,
-          { method: 'POST', body: { voiceJoined: false, voiceMuted: false } }
+          'voice_state',
+          { voiceJoined: false, voiceMuted: false }
         );
         if (res.ok && res.data) applyRoomSnapshot(res.data);
       }
@@ -1175,9 +1784,10 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
         });
       }
       set({ voiceMuted: nextMuted });
-      const res = await apiFetch<WatchTogetherRoomSnapshot>(
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-state`,
-        { method: 'POST', body: { voiceJoined: true, voiceMuted: nextMuted } }
+        'voice_state',
+        { voiceJoined: true, voiceMuted: nextMuted }
       );
       if (res.ok && res.data) applyRoomSnapshot(res.data);
     },

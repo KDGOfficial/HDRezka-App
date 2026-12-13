@@ -23,6 +23,7 @@ function loadTsModule(relPath) {
 
 const wt = loadTsModule('src/shared/watchTogether.ts');
 const { WatchTogetherHub } = loadTsModule('src/shared/watchTogetherHub.ts');
+const mqtt = loadTsModule('src/shared/mqttWsClient.ts');
 
 test('parseWatchTogetherInvite handles hdrezka://, com.hdrezka.app://, https://, and plain codes', () => {
   const link = wt.buildWatchTogetherInviteLink('ab12cd', 'http://192.168.1.50:48721/');
@@ -261,7 +262,7 @@ test('WatchTogetherHub handles chat, reactions, delete permissions, queue voting
     gId,
     gTok,
     { mediaId: 'm2', title: 'Movie B', poster: '', type: 'films' },
-    1700
+    1701
   );
   const movieBId = q2.data.queue.find((x) => x.media.mediaId === 'm2').id;
   const voted = hub.toggleQueueVote(room.id, hId, hTok, movieBId, 1800);
@@ -458,4 +459,123 @@ test('Watch Together is wired across syncServer, Electron deep links, AndroidMan
   assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /pendingIceCandidates/);
   assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /isStaleSnapshot/);
   assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /res\.error !== 'kicked'/);
+  assert.match(read('src/renderer/pages/WatchTogetherPage.tsx'), /modeCloud/);
+});
+
+test('normalizeWatchTogetherServerUrl cleans hdrezka-sync:// prefixes and preserves valid URLs', () => {
+  assert.equal(
+    wt.normalizeWatchTogetherServerUrl('http://hdrezka-sync://192.168.100.90:38472/465772'),
+    'http://192.168.100.90:38472'
+  );
+  assert.equal(
+    wt.normalizeWatchTogetherServerUrl('hdrezka-sync://192.168.0.105:38472/17320'),
+    'http://192.168.0.105:38472'
+  );
+  assert.equal(
+    wt.normalizeWatchTogetherServerUrl('https://wt.example.com/'),
+    'https://wt.example.com'
+  );
+  assert.equal(
+    wt.normalizeWatchTogetherServerUrl('wss://broker.emqx.io:8084/mqtt/'),
+    'wss://broker.emqx.io:8084/mqtt'
+  );
+  assert.equal(wt.normalizeWatchTogetherServerUrl('192.168.1.10:38472'), 'http://192.168.1.10:38472');
+});
+
+test('mqttWsClient encodes and decodes MQTT 3.1.1 packets including fragmented/coalesced buffers', () => {
+  assert.deepEqual(mqtt.encodeRemainingLength(0), [0]);
+  assert.deepEqual(mqtt.encodeRemainingLength(127), [127]);
+  assert.deepEqual(mqtt.encodeRemainingLength(128), [0x80, 0x01]);
+  assert.deepEqual(mqtt.encodeRemainingLength(16384), [0x80, 0x80, 0x01]);
+
+  const connPkt = mqtt.buildConnectPacket({
+    clientId: 'test_client',
+    keepAliveSec: 25,
+    will: { topic: 'hdrezka/wt/v1/lobbies/TEST01', payload: '', retain: true },
+  });
+  assert.equal(connPkt[0], 0x10);
+
+  const pub1 = mqtt.buildPublishPacket('hdrezka/wt/v1/lobbies/ABC123', '{"ok":true}', true);
+  const pub2 = mqtt.buildPublishPacket('hdrezka/wt/v1/rooms/ABC123/state', '{"seq":2}', false);
+  const connack = new Uint8Array([0x20, 0x02, 0x00, 0x00]);
+  const combined = new Uint8Array(connack.length + pub1.length + pub2.length);
+  combined.set(connack, 0);
+  combined.set(pub1, connack.length);
+  combined.set(pub2, connack.length + pub1.length);
+
+  // Feed first half (splits pub1 mid-frame), then rest
+  const split = connack.length + 5;
+  const first = mqtt.decodeMqttPackets(combined.subarray(0, split));
+  assert.equal(first.packets.length, 1);
+  assert.equal(first.packets[0].type, 'CONNACK');
+  assert.equal(first.packets[0].returnCode, 0);
+
+  const tail = new Uint8Array(first.rest.length + (combined.length - split));
+  tail.set(first.rest, 0);
+  tail.set(combined.subarray(split), first.rest.length);
+  const second = mqtt.decodeMqttPackets(tail);
+  assert.equal(second.packets.length, 2);
+  assert.equal(second.rest.length, 0);
+  assert.equal(second.packets[0].topic, 'hdrezka/wt/v1/lobbies/ABC123');
+  assert.equal(second.packets[0].payload, '{"ok":true}');
+  assert.equal(second.packets[0].retain, true);
+  assert.equal(second.packets[1].topic, 'hdrezka/wt/v1/rooms/ABC123/state');
+  assert.equal(second.packets[1].payload, '{"seq":2}');
+  assert.equal(second.packets[1].retain, false);
+});
+
+test('Isomorphic WatchTogetherHub dispatchRpc handles join, playback, chat, queue, voice signal, and kick', () => {
+  const hub = new WatchTogetherHub();
+  const createdRes = hub.createRoom({
+    name: 'Cloud Room',
+    isPublic: true,
+    password: 'secret',
+    controlMode: 'host-only',
+    host: { id: 'host_1', name: 'Host', platform: 'windows' },
+  });
+  assert.equal(createdRes.ok, true);
+  const created = createdRes.data;
+
+  const badJoin = hub.dispatchRpc(created.snapshot.id, 'join', {
+    code: created.snapshot.code,
+    password: 'wrong',
+    participant: { id: 'guest_1', name: 'Android', platform: 'android' },
+  });
+  assert.equal(badJoin.ok, false);
+  assert.equal(badJoin.error, 'invalid_password');
+
+  const goodJoin = hub.dispatchRpc(created.snapshot.id, 'join', {
+    code: created.snapshot.code,
+    password: 'secret',
+    participant: { id: 'guest_1', name: 'Android', platform: 'android' },
+  });
+  assert.equal(goodJoin.ok, true);
+  assert.equal(goodJoin.data.snapshot.participants.length, 2);
+
+  const chatRes = hub.dispatchRpc(
+    created.snapshot.id,
+    'chat',
+    { text: 'Hello from Android' },
+    { participantId: goodJoin.data.participantId, token: goodJoin.data.token }
+  );
+  assert.equal(chatRes.ok, true);
+  assert.ok(chatRes.data.messages.some((m) => m.text === 'Hello from Android'));
+
+  const sigRes = hub.dispatchRpc(
+    created.snapshot.id,
+    'voice_signal',
+    { toId: created.participantId, kind: 'offer', payload: { sdp: 'v=0' } },
+    { participantId: goodJoin.data.participantId, token: goodJoin.data.token }
+  );
+  assert.equal(sigRes.ok, true);
+  assert.equal(sigRes.data.toId, created.participantId);
+
+  const kickRes = hub.dispatchRpc(
+    created.snapshot.id,
+    'kick',
+    { targetId: goodJoin.data.participantId },
+    { participantId: created.participantId, token: created.token }
+  );
+  assert.equal(kickRes.ok, true);
+  assert.equal(kickRes.data.participants.length, 1);
 });

@@ -40,6 +40,8 @@ type RoomTab = 'chat' | 'participants' | 'queue';
 export const WatchTogetherPage: React.FC = () => {
   const { t } = useTranslation();
   const {
+    connectionMode,
+    cloudBrokerUrl,
     serverUrl,
     lanShareUrl,
     connectionStatus,
@@ -53,6 +55,7 @@ export const WatchTogetherPage: React.FC = () => {
     pendingMediaForRoom,
     unreadChatCount,
     initServerInfo,
+    setConnectionMode,
     setServerUrl,
     clearError,
     setPendingInvite,
@@ -128,7 +131,15 @@ export const WatchTogetherPage: React.FC = () => {
     if (code === 'invalid_password') return t.watchTogether.errorInvalidPassword;
     if (code === 'room_full') return t.watchTogether.errorRoomFull;
     if (code === 'invites_disabled') return t.watchTogether.errorInvitesDisabled;
-    if (code === 'network_error' || code === 'no_server_url') return t.watchTogether.errorNetwork;
+    if (
+      code === 'network_error' ||
+      code === 'no_server_url' ||
+      code === 'cloud_connect_failed' ||
+      code === 'cloud_disconnected' ||
+      code === 'timeout'
+    ) {
+      return t.watchTogether.errorNetwork;
+    }
     return code;
   };
 
@@ -298,37 +309,81 @@ export const WatchTogetherPage: React.FC = () => {
       {!room ? (
         <div className="space-y-5">
           {/* Server Connection Bar */}
-          <form
-            onSubmit={handleSaveServer}
-            className="p-4 rounded-3xl cinema-panel border border-white/[0.08] space-y-2.5"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <label className="text-xs font-extrabold text-zinc-300 flex items-center gap-2">
+          <div className="p-4 rounded-3xl cinema-panel border border-white/[0.08] space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="text-xs font-extrabold text-zinc-300 flex items-center gap-2">
                 <Wifi className="w-4 h-4 text-brand-orange" />
                 <span>{t.watchTogether.serverLabel}</span>
-              </label>
-              {lanShareUrl && (
+              </div>
+              <div className="inline-flex p-1 rounded-2xl bg-black/45 border border-white/[0.08] self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConnectionMode('cloud');
+                    fetchPublicRooms();
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    connectionMode === 'cloud'
+                      ? 'btn-ember text-white shadow'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{t.watchTogether.modeCloud}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConnectionMode('custom');
+                    fetchPublicRooms();
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    connectionMode === 'custom'
+                      ? 'btn-ember text-white shadow'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Wifi className="w-3.5 h-3.5" />
+                  <span>{t.watchTogether.modeCustom}</span>
+                </button>
+              </div>
+            </div>
+
+            {connectionMode === 'cloud' ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25">
+                <div className="flex items-center gap-2 text-xs text-emerald-200 font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                  <span>{t.watchTogether.cloudReadyHint}</span>
+                </div>
                 <span className="text-[11px] text-zinc-400 font-mono truncate">
-                  {t.watchTogether.serverLanHint.replace('{url}', lanShareUrl)}
+                  {cloudBrokerUrl}
                 </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={serverDraft}
-                onChange={(e) => setServerDraft(e.target.value)}
-                placeholder={t.watchTogether.serverPlaceholder}
-                className="flex-1 min-w-0 px-3.5 py-2 rounded-2xl bg-black/45 border border-white/12 text-xs font-mono text-white placeholder:text-zinc-500 focus:outline-none focus:border-brand-ember/60"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-2xl bg-white/[0.09] hover:bg-white/[0.16] text-xs font-bold text-white cursor-pointer shrink-0"
-              >
-                {t.watchTogether.serverSaveBtn}
-              </button>
-            </div>
-          </form>
+              </div>
+            ) : (
+              <form onSubmit={handleSaveServer} className="space-y-2">
+                {lanShareUrl && (
+                  <div className="text-[11px] text-zinc-400 font-mono truncate">
+                    {t.watchTogether.serverLanHint.replace('{url}', lanShareUrl)}
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={serverDraft}
+                    onChange={(e) => setServerDraft(e.target.value)}
+                    placeholder={t.watchTogether.serverPlaceholder}
+                    className="flex-1 min-w-0 px-3.5 py-2 rounded-2xl bg-black/45 border border-white/12 text-xs font-mono text-white placeholder:text-zinc-500 focus:outline-none focus:border-brand-ember/60"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-2xl bg-white/[0.09] hover:bg-white/[0.16] text-xs font-bold text-white cursor-pointer shrink-0"
+                  >
+                    {t.watchTogether.serverSaveBtn}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
 
           {/* Join by Code or Invite Link */}
           <form

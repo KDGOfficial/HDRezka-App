@@ -4,6 +4,10 @@ export type WatchTogetherControlMode = 'host-only' | 'everyone';
 export type WatchTogetherPlatform = 'windows' | 'android' | 'web';
 
 export const QUICK_REACTION_EMOJIS = ['🔥', '😂', '😮', '❤️', '👏', '🍿'] as const;
+export const WATCH_TOGETHER_CLOUD_BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+] as const;
 export const WATCH_TOGETHER_MAX_PARTICIPANTS_LIMIT = 50;
 export const WATCH_TOGETHER_MIN_PARTICIPANTS_LIMIT = 2;
 export const WATCH_TOGETHER_PARTICIPANT_TIMEOUT_MS = 35_000;
@@ -168,6 +172,28 @@ export function normalizeRoomCode(raw: string): string {
     .replace(/^HZ-/, '')
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, 12);
+}
+
+/**
+ * Normalizes a Watch Together server URL, cleaning up accidental `hdrezka-sync://`
+ * LAN sync prefixes (e.g. `http://hdrezka-sync://192.168.0.105:38472/17320` -> `http://192.168.0.105:38472`).
+ */
+export function normalizeWatchTogetherServerUrl(raw: string): string {
+  let trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+
+  // Strip accidental `http(s)://hdrezka-sync://` or `hdrezka-sync://`
+  const syncIdx = trimmed.toLowerCase().indexOf('hdrezka-sync://');
+  if (syncIdx >= 0) {
+    trimmed = trimmed.slice(syncIdx + 'hdrezka-sync://'.length);
+    // Drop trailing /PIN path from hdrezka-sync://host:port/pin
+    const hostPort = trimmed.split('/')[0].trim();
+    return hostPort ? `http://${hostPort}` : '';
+  }
+
+  trimmed = trimmed.replace(/\/+$/, '');
+  if (/^(?:https?|wss?):\/\//i.test(trimmed)) return trimmed;
+  return `http://${trimmed}`;
 }
 
 export function buildWatchTogetherInviteLink(code: string, serverUrl?: string): string {
