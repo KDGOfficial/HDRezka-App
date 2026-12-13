@@ -2200,22 +2200,39 @@ export const VideoPlayer: React.FC = () => {
 
             <div className="flex items-center gap-2 no-drag flex-shrink-0">
               {mediaDetails?.translators && mediaDetails.translators.length > 1 && (
-                <div className="hidden md:flex items-center gap-1.5 max-w-[380px] overflow-x-auto no-scrollbar">
-                  {mediaDetails.translators.slice(0, 8).map((tr) => (
-                    <button
-                      key={tr.id}
-                      type="button"
-                      onClick={() => handleSwitchTranslator(tr.id)}
-                      className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer ${
-                        translatorId === tr.id
-                          ? 'btn-ember text-white'
-                          : 'bg-white/[0.07] hover:bg-white/[0.15] text-zinc-300 border border-white/10'
-                      }`}
-                    >
-                      {tr.name}
-                    </button>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu(activeMenu === 'translator' ? 'none' : 'translator')}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer max-w-[180px] ${
+                    activeMenu === 'translator'
+                      ? 'btn-ember text-white'
+                      : 'bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-white'
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5 text-brand-orange flex-shrink-0" />
+                  <span className="truncate">
+                    {mediaDetails.translators.find((tr) => tr.id === translatorId)?.name || t.player.voiceover}
+                  </span>
+                </button>
+              )}
+              {mediaDetails?.seasons && mediaDetails.seasons.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeMenu !== 'episodes') {
+                      setEpisodeMenuSeasonId(seasonId ?? mediaDetails.seasons?.[0]?.id);
+                    }
+                    setActiveMenu(activeMenu === 'episodes' ? 'none' : 'episodes');
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
+                    activeMenu === 'episodes'
+                      ? 'btn-ember text-white'
+                      : 'bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-white'
+                  }`}
+                >
+                  <ListVideo className="w-3.5 h-3.5 text-brand-orange flex-shrink-0" />
+                  <span>{t.player.episodes}</span>
+                </button>
               )}
               {nextTarget && (
                 <button
@@ -2261,6 +2278,100 @@ export const VideoPlayer: React.FC = () => {
           </div>
 
           <div className="flex-1 w-full h-full bg-black relative">
+            {activeMenu === 'translator' && mediaDetails?.translators && mediaDetails.translators.length > 0 && (
+              <div className="absolute top-3 right-3 z-40 w-72 max-h-[70vh] overflow-y-auto rounded-2xl cinema-panel border border-white/15 p-3 shadow-2xl space-y-1.5">
+                <div className="flex items-center justify-between px-1 pb-1.5 border-b border-white/10">
+                  <span className="text-xs font-extrabold text-white">{t.player.voiceover}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveMenu('none')}
+                    className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {mediaDetails.translators.map((tr) => (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    onClick={() => {
+                      handleSwitchTranslator(tr.id);
+                      setActiveMenu('none');
+                    }}
+                    className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-between ${
+                      translatorId === tr.id
+                        ? 'btn-ember text-white'
+                        : 'bg-white/[0.05] hover:bg-white/[0.12] text-zinc-200'
+                    }`}
+                  >
+                    <span className="truncate">{tr.name}</span>
+                    {translatorId === tr.id && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {activeMenu === 'episodes' && mediaDetails?.seasons && mediaDetails.seasons.length > 0 && (
+              <div className="absolute top-3 right-3 z-40 w-80 max-h-[75vh] overflow-y-auto rounded-2xl cinema-panel border border-white/15 p-3 shadow-2xl space-y-2.5">
+                <div className="flex items-center justify-between px-1 pb-1.5 border-b border-white/10">
+                  <span className="text-xs font-extrabold text-white">{t.player.episodes}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveMenu('none')}
+                    className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {mediaDetails.seasons.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {mediaDetails.seasons.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setEpisodeMenuSeasonId(s.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          (episodeMenuSeasonId ?? seasonId) === s.id
+                            ? 'btn-ember text-white'
+                            : 'bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300'
+                        }`}
+                      >
+                        {t.details.season} {s.id}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    mediaDetails.seasons.find((s) => s.id === (episodeMenuSeasonId ?? seasonId)) ||
+                    mediaDetails.seasons[0]
+                  )?.episodes.map((ep) => {
+                    const active =
+                      (episodeMenuSeasonId ?? seasonId) === seasonId && ep.episodeId === episodeId;
+                    return (
+                      <button
+                        key={ep.episodeId}
+                        type="button"
+                        onClick={() => {
+                          const targetSeason =
+                            (episodeMenuSeasonId ?? seasonId) || mediaDetails.seasons![0].id;
+                          switchEpisode(targetSeason, ep.episodeId);
+                          setActiveMenu('none');
+                        }}
+                        className={`px-2 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                          active
+                            ? 'btn-ember text-white'
+                            : 'bg-white/[0.06] hover:bg-white/[0.14] text-zinc-200'
+                        }`}
+                      >
+                        {ep.episodeId}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {isElectronPlatform() ? (
               /* @ts-ignore Electron webview element */
               <webview

@@ -961,7 +961,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.17.1';
+  public version = '0.17.2';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -2375,6 +2375,107 @@ export class RezkaProvider implements IProvider {
     }
   }
 
+  public decodeKodikLink(raw: string): string | null {
+    const clean = String(raw || '').trim();
+    if (!clean) return null;
+    if (/^(?:https?:)?\/\//i.test(clean) && clean.includes('.m3u8')) {
+      return clean.startsWith('//') ? `https:${clean}` : clean;
+    }
+    const b64Decode = (b64: string): string => {
+      if (typeof Buffer !== 'undefined') return Buffer.from(b64, 'base64').toString('utf8');
+      if (typeof atob === 'function') return atob(b64);
+      return '';
+    };
+    for (let shift = 0; shift < 26; shift += 1) {
+      const unrot = clean.replace(/[a-zA-Z]/g, (c) => {
+        const base = c <= 'Z' ? 65 : 97;
+        return String.fromCharCode(((c.charCodeAt(0) - base + shift) % 26) + base);
+      });
+      try {
+        const dec = b64Decode(unrot).trim();
+        if (dec && (dec.includes('.m3u8') || /^(?:https?:)?\/\//i.test(dec))) {
+          return dec.startsWith('//') ? `https:${dec}` : dec;
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  public async extractKodikDirectStreams(
+    embedUrl: string,
+    referer = 'https://yummyani.me/'
+  ): Promise<StreamQuality[]> {
+    if (!/(?:kodik|aniqit)/i.test(embedUrl)) return [];
+    try {
+      const pageRes = await appFetch(embedUrl, {
+        headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': referer },
+        signal: createTimeoutSignal(5000),
+      });
+      if (!pageRes.ok) return [];
+      const html = await pageRes.text();
+      const pick = (name: string) =>
+        (html.match(new RegExp(`var\\s+${name}\\s*=\\s*["']([^"']*)["']`)) || [])[1] || '';
+      const type = (html.match(/vInfo\.type\s*=\s*['"]([^'"]+)['"]/) || [])[1] || '';
+      const hash = (html.match(/vInfo\.hash\s*=\s*['"]([^'"]+)['"]/) || [])[1] || '';
+      const id = (html.match(/vInfo\.id\s*=\s*['"]([^'"]+)['"]/) || [])[1] || '';
+      const d = pick('domain');
+      const dSign = pick('d_sign');
+      const pd = pick('pd');
+      const pdSign = pick('pd_sign');
+      const ref = pick('ref');
+      const refSign = pick('ref_sign');
+      if (!type || !hash || !id || !dSign || !pdSign) return [];
+
+      const origin = new URL(embedUrl).origin;
+      const body = new URLSearchParams({
+        d,
+        d_sign: dSign,
+        pd,
+        pd_sign: pdSign,
+        ref,
+        ref_sign: refSign,
+        bad_user: 'false',
+        cdn_is_working: 'true',
+        type,
+        hash,
+        id,
+      });
+
+      const apiRes = await appFetch(`${origin}/ftor`, {
+        method: 'POST',
+        headers: {
+          'User-Agent': BROWSER_USER_AGENT,
+          'Referer': embedUrl,
+          'Origin': origin,
+          'X-Requested-With': 'XMLHttpRequest',
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        },
+        body: body.toString(),
+        signal: createTimeoutSignal(5000),
+      });
+      if (!apiRes.ok) return [];
+      const data: any = await apiRes.json();
+      const links = data?.links;
+      if (!links || typeof links !== 'object') return [];
+
+      const qualities: StreamQuality[] = [];
+      for (const [q, arr] of Object.entries(links)) {
+        const firstSrc = Array.isArray(arr) ? (arr[0] as any)?.src : '';
+        const decoded = this.decodeKodikLink(String(firstSrc || ''));
+        if (!decoded) continue;
+        const label = /^\d+$/.test(q) ? `${q}p` : q;
+        qualities.push({
+          quality: label,
+          url: decoded,
+          isHls: decoded.includes('.m3u8'),
+        });
+      }
+      return qualities.sort((a, b) => (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0));
+    } catch {
+      return [];
+    }
+  }
+
   public normalizeYummyEmbedUrl(rawUrl: string): string {
     const trimmed = (rawUrl || '').trim();
     if (!trimmed) return '';
@@ -2468,7 +2569,11 @@ export class RezkaProvider implements IProvider {
       return null;
     }
 
-    const valid = vids.filter((v) => v?.iframe_url && String(v.iframe_url).trim().length > 4);
+    const valid = vids.filter((v) => {
+      const u = String(v?.iframe_url || '').trim();
+      const p = String(v?.data?.player || '').toLowerCase();
+      return u.length > 4 && !/iframecvh/i.test(u) && p !== 'плеер cvh';
+    });
     if (valid.length === 0) {
       try {
         const ir = await appFetch(`https://api.yani.tv/anime/${animeId}`, {
@@ -2513,17 +2618,28 @@ export class RezkaProvider implements IProvider {
     const playerRank = (v: any) => {
       const p = String(v?.data?.player || '').toLowerCase();
       const u = String(v?.iframe_url || '').toLowerCase();
-      if (p.includes('youtube') || u.includes('youtube')) return 5;
-      if (p.includes('kodik') || u.includes('kodik')) return 4;
+      if (p.includes('kodik') || u.includes('kodik') || u.includes('aniqit')) return 5;
       if (p.includes('aksor') || u.includes('aksor')) return 3;
       if (p.includes('alloha') || u.includes('alloha')) return 2;
-      if (p.includes('cvh') || u.includes('iframecvh')) return 1;
+      if (p.includes('youtube') || u.includes('youtube')) return 1;
       return 0;
     };
 
     const chosen = [...dubPool].sort((a, b) => playerRank(b) - playerRank(a))[0];
     const embedUrl = this.normalizeYummyEmbedUrl(String(chosen?.iframe_url || ''));
     if (!embedUrl) return null;
+
+    if (/(?:kodik|aniqit)/i.test(embedUrl)) {
+      const directStreams = await this.extractKodikDirectStreams(embedUrl, 'https://yummyani.me/');
+      if (directStreams.length > 0) {
+        return {
+          streams: directStreams,
+          subtitles: [],
+          isAlternative: true,
+          sourceName: 'Kodik (HD)',
+        };
+      }
+    }
 
     return {
       streams: [],

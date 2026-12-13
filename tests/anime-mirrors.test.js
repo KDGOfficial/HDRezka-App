@@ -357,3 +357,103 @@ test('SettingsPage, IPC CHECK_MIRRORS, useSettingsStore, and project rules inclu
     assert.match(geminiMd, /ANIME_MIRROR_SEEDS/);
   }
 });
+
+test('decodeKodikLink and getYummyAnimeStream extract direct Kodik HLS streams and block CVH Rickroll', async () => {
+  const provider = new RezkaProvider();
+  const sampleUrl = 'https://cloud2.solodcdn.com/useruploads/test/720.mp4:hls:manifest.m3u8';
+  const b64 = Buffer.from(sampleUrl, 'utf8').toString('base64');
+  // Rotate forward by 8 (reverse shift 18) to simulate Kodik encoding
+  const encoded = b64.replace(/[a-zA-Z]/g, (c) => {
+    const base = c <= 'Z' ? 65 : 97;
+    return String.fromCharCode(((c.charCodeAt(0) - base + 8) % 26) + base);
+  });
+  assert.equal(provider.decodeKodikLink(encoded), sampleUrl);
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    if (s.includes('/anime/26429/videos')) {
+      return new Response(
+        JSON.stringify({
+          response: [
+            {
+              number: '1',
+              data: { player: 'Плеер CVH', dubbing: 'Субтитры AliveDub' },
+              iframe_url: '//ru.yummyani.me/iframeCVH.html?anime_id=64008&episode=1',
+            },
+            {
+              number: '1',
+              data: { player: 'Плеер Kodik', dubbing: 'Озвучка РуАниме / DEEP' },
+              iframe_url: '//kodikplayer.com/season/120921/abc/720p?episode=1',
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (s.includes('kodikplayer.com/season/')) {
+      return new Response(
+        `<script>
+          var domain = "yummyani.me";
+          var d_sign = "ds1";
+          var pd = "kodikplayer.com";
+          var pd_sign = "pds1";
+          var ref = "https://yummyani.me/";
+          var ref_sign = "rs1";
+          vInfo.type = 'seria';
+          vInfo.hash = 'abc';
+          vInfo.id = '1638352';
+        </script>`,
+        { status: 200 }
+      );
+    }
+    if (s.includes('kodikplayer.com/ftor')) {
+      return new Response(
+        JSON.stringify({
+          links: {
+            '720': [{ src: encoded }],
+            '480': [{ src: encoded }],
+          },
+        }),
+        { status: 200 }
+      );
+    }
+    if (s.includes('/anime/29576/videos')) {
+      return new Response(
+        JSON.stringify({
+          response: [
+            {
+              number: '1',
+              data: { player: 'Плеер CVH', dubbing: 'Субтитры AliveDub' },
+              iframe_url: '//ru.yummyani.me/iframeCVH.html?anime_id=64008&episode=1',
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response('', { status: 404 });
+  };
+
+  try {
+    const stream = await provider.getYummyAnimeStream({ mediaId: 'yani-26429', episode: 1 });
+    assert.ok(stream);
+    assert.equal(stream.embedUrl, undefined);
+    assert.equal(stream.sourceName, 'Kodik (HD)');
+    assert.equal(stream.streams.length, 2);
+    assert.equal(stream.streams[0].quality, '720p');
+    assert.equal(stream.streams[0].url, sampleUrl);
+    assert.equal(stream.streams[0].isHls, true);
+
+    // CVH-only entry must be blocked instead of opening Rick Astley Rickroll
+    const blockedCvh = await provider.getYummyAnimeStream({ mediaId: 'yani-29576', episode: 1 });
+    assert.equal(blockedCvh, null);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  const fs = require('node:fs');
+  const vpSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/VideoPlayer.tsx'), 'utf8');
+  assert.match(vpSrc, /activeMenu === 'episodes' && mediaDetails\?\.seasons/);
+  assert.match(vpSrc, /activeMenu === 'translator' && mediaDetails\?\.translators/);
+});
