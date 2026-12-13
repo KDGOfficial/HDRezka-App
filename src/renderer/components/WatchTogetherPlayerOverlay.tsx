@@ -59,10 +59,19 @@ export const WatchTogetherPlayerOverlay: React.FC<WatchTogetherPlayerOverlayProp
   const [catalogMode, setCatalogMode] = useState<'select' | 'queue' | null>(null);
   const [deniedNotice, setDeniedNotice] = useState(false);
 
-  const currentMediaId = usePlayerStore((s) => s.mediaDetails?.id);
-  const isWatchingRoomMedia = Boolean(
-    room?.media?.mediaId && currentMediaId && room.media.mediaId === currentMediaId
-  );
+  const currentMedia = usePlayerStore((s) => s.mediaDetails);
+  const matchesRoomMedia = (
+    roomMedia?: { mediaId?: string; url?: string; title?: string } | null,
+    localMedia?: { id?: string; url?: string; title?: string } | null
+  ): boolean => {
+    if (!roomMedia || !localMedia) return false;
+    if (roomMedia.mediaId && localMedia.id && roomMedia.mediaId === localMedia.id) return true;
+    if (roomMedia.url && localMedia.url && roomMedia.url === localMedia.url) return true;
+    const rt = (roomMedia.title || '').trim().toLowerCase();
+    const lt = (localMedia.title || '').trim().toLowerCase();
+    return Boolean(rt && lt && rt === lt);
+  };
+  const isWatchingRoomMedia = matchesRoomMedia(room?.media, currentMedia);
 
   const applyingRemoteRef = useRef(false);
   const lastRemoteApplyAtRef = useRef(0);
@@ -89,14 +98,14 @@ export const WatchTogetherPlayerOverlay: React.FC<WatchTogetherPlayerOverlayProp
   };
 
   // Apply authoritative room playback state to local <video>
-  const applyRemoteSync = (forceSeek = false) => {
+  const applyRemoteSync = (forceSeek = false): boolean => {
     const video = videoRef.current;
     const st = useWatchTogetherStore.getState();
     const curRoom = st.room;
     const playerSt = usePlayerStore.getState();
-    if (!video || !curRoom || !isReadyRef.current || playerSt.isLoading) return;
-    if (!curRoom.media?.mediaId || playerSt.mediaDetails?.id !== curRoom.media.mediaId) return;
-    if (video.readyState < 1) return;
+    if (!video || !curRoom || !isReadyRef.current || playerSt.isLoading) return false;
+    if (!matchesRoomMedia(curRoom.media, playerSt.mediaDetails)) return false;
+    if (video.readyState < 1) return false;
 
     const serverNow = st.getEstimatedServerNowMs();
     const corr = computeDriftCorrection(
@@ -105,7 +114,7 @@ export const WatchTogetherPlayerOverlay: React.FC<WatchTogetherPlayerOverlayProp
       curRoom.playback,
       serverNow,
       {
-        hardSeekThresholdSec: forceSeek ? 0.6 : 1.5,
+        hardSeekThresholdSec: forceSeek ? 0.35 : 1.5,
         softDriftThresholdSec: 0.4,
         overrideSpeed: st.localSpeedOverride,
       }
@@ -113,7 +122,7 @@ export const WatchTogetherPlayerOverlay: React.FC<WatchTogetherPlayerOverlayProp
 
     const targetRate = corr.targetRate ?? 1;
     const needsRate = Math.abs((video.playbackRate || 1) - targetRate) > 0.015;
-    if (corr.action === 'none' && !needsRate) return;
+    if (corr.action === 'none' && !needsRate) return true;
 
     applyingRemoteRef.current = true;
     lastRemoteApplyAtRef.current = Date.now();
@@ -136,7 +145,7 @@ export const WatchTogetherPlayerOverlay: React.FC<WatchTogetherPlayerOverlayProp
         if (video.paused) video.play().catch(() => {});
       } else if (corr.action === 'pause') {
         if (!video.paused) video.pause();
-        if (Math.abs((video.currentTime || 0) - corr.targetPositionSec) > 0.75) {
+        if (Math.abs((video.currentTime || 0) - corr.targetPositionSec) > 0.35) {
           video.currentTime = Math.max(0, corr.targetPositionSec);
         }
       }
@@ -145,14 +154,16 @@ export const WatchTogetherPlayerOverlay: React.FC<WatchTogetherPlayerOverlayProp
         applyingRemoteRef.current = false;
       }, 280);
     }
+    return true;
   };
 
   // React immediately to room playback revision updates and stream readiness (e.g. after voiceover switch)
   useEffect(() => {
     if (!room || !isReady || !isWatchingRoomMedia) return;
     if (room.playback.revision !== lastAppliedRevRef.current) {
-      lastAppliedRevRef.current = room.playback.revision;
-      applyRemoteSync(true);
+      if (applyRemoteSync(true)) {
+        lastAppliedRevRef.current = room.playback.revision;
+      }
     }
   }, [room?.playback.revision, isReady, isWatchingRoomMedia]);
 
@@ -233,12 +244,20 @@ export const WatchTogetherPlayerOverlay: React.FC<WatchTogetherPlayerOverlayProp
       reportBuffering(false);
     };
 
+    const onLoadedMetadata = () => {
+      const curRoom = useWatchTogetherStore.getState().room;
+      if (curRoom && applyRemoteSync(true)) {
+        lastAppliedRevRef.current = curRoom.playback.revision;
+      }
+    };
+
     video.addEventListener('play', onPlay);
     video.addEventListener('pause', onPause);
     video.addEventListener('seeked', onSeeked);
     video.addEventListener('ratechange', onRateChange);
     video.addEventListener('waiting', onWaiting);
     video.addEventListener('playing', onPlaying);
+    video.addEventListener('loadedmetadata', onLoadedMetadata);
 
     return () => {
       video.removeEventListener('play', onPlay);
@@ -247,9 +266,10 @@ export const WatchTogetherPlayerOverlay: React.FC<WatchTogetherPlayerOverlayProp
       video.removeEventListener('ratechange', onRateChange);
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('playing', onPlaying);
+      video.removeEventListener('loadedmetadata', onLoadedMetadata);
       reportBuffering(false);
     };
-  }, [room?.id, room?.settings.controlMode, room?.hostId, isWatchingRoomMedia]);
+  }, [room?.id, room?.settings.controlMode, room?.hostId, isWatchingRoomMedia, isReady]);
 
   if (!room) return null;
 

@@ -42,6 +42,7 @@ export const WatchTogetherPage: React.FC = () => {
   const {
     connectionMode,
     cloudBrokerUrl,
+    nickname,
     serverUrl,
     lanShareUrl,
     connectionStatus,
@@ -56,6 +57,7 @@ export const WatchTogetherPage: React.FC = () => {
     unreadChatCount,
     initServerInfo,
     setConnectionMode,
+    setNickname,
     setServerUrl,
     clearError,
     setPendingInvite,
@@ -86,7 +88,7 @@ export const WatchTogetherPage: React.FC = () => {
   const [roomPassword, setRoomPassword] = useState('');
   const [maxParticipants, setMaxParticipants] = useState(10);
   const [allowInviteLink, setAllowInviteLink] = useState(true);
-  const [controlMode, setControlMode] = useState<WatchTogetherControlMode>('host-only');
+  const [controlMode, setControlMode] = useState<WatchTogetherControlMode>('everyone');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [pauseOnBuffer, setPauseOnBuffer] = useState(false);
 
@@ -96,7 +98,7 @@ export const WatchTogetherPage: React.FC = () => {
   const [editPassword, setEditPassword] = useState('');
   const [editMaxParticipants, setEditMaxParticipants] = useState(10);
   const [editAllowInvite, setEditAllowInvite] = useState(true);
-  const [editControlMode, setEditControlMode] = useState<WatchTogetherControlMode>('host-only');
+  const [editControlMode, setEditControlMode] = useState<WatchTogetherControlMode>('everyone');
   const [editVoiceEnabled, setEditVoiceEnabled] = useState(true);
   const [editPauseOnBuffer, setEditPauseOnBuffer] = useState(false);
 
@@ -383,6 +385,26 @@ export const WatchTogetherPage: React.FC = () => {
                 </div>
               </form>
             )}
+          </div>
+
+          {/* Nickname input */}
+          <div className="p-4 rounded-3xl cinema-panel border border-white/[0.08] flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <label
+              htmlFor="wt-nickname-input"
+              className="text-xs font-extrabold text-zinc-300 shrink-0 flex items-center gap-2"
+            >
+              <Users className="w-4 h-4 text-brand-orange" />
+              <span>{t.watchTogether.nicknameLabel}</span>
+            </label>
+            <input
+              id="wt-nickname-input"
+              type="text"
+              maxLength={32}
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+              placeholder={t.watchTogether.nicknamePlaceholder}
+              className="flex-1 min-w-0 px-3.5 py-2 rounded-2xl bg-black/45 border border-white/12 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-brand-ember/60"
+            />
           </div>
 
           {/* Join by Code or Invite Link */}

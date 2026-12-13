@@ -262,7 +262,7 @@ test('WatchTogetherHub handles chat, reactions, delete permissions, queue voting
     gId,
     gTok,
     { mediaId: 'm2', title: 'Movie B', poster: '', type: 'films' },
-    1703
+    1704
   );
   const movieBId = q2.data.queue.find((x) => x.media.mediaId === 'm2').id;
   const voted = hub.toggleQueueVote(room.id, hId, hTok, movieBId, 1800);
@@ -459,7 +459,12 @@ test('Watch Together is wired across syncServer, Electron deep links, AndroidMan
   assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /pendingIceCandidates/);
   assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /isStaleSnapshot/);
   assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /res\.error !== 'kicked'/);
+  assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /hdrezka_wt_nickname/);
   assert.match(read('src/renderer/pages/WatchTogetherPage.tsx'), /modeCloud/);
+  assert.match(read('src/renderer/pages/WatchTogetherPage.tsx'), /useState<WatchTogetherControlMode>\('everyone'\)/);
+  assert.match(read('src/renderer/pages/WatchTogetherPage.tsx'), /setNickname/);
+  assert.match(read('src/renderer/components/WatchTogetherPlayerOverlay.tsx'), /isWatchingRoomMedia,\s*isReady\]/);
+  assert.match(read('src/renderer/components/WatchTogetherPlayerOverlay.tsx'), /loadedmetadata/);
 });
 
 test('normalizeWatchTogetherServerUrl cleans hdrezka-sync:// prefixes and preserves valid URLs', () => {

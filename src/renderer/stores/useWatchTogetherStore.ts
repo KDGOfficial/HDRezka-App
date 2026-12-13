@@ -28,6 +28,7 @@ import { selectPreferredTranslatorId, resolveRememberedVoiceover } from '../../s
 
 const STORAGE_SERVER_URL_KEY = 'hdrezka_wt_server_url';
 const STORAGE_MODE_KEY = 'hdrezka_wt_mode';
+const STORAGE_NICKNAME_KEY = 'hdrezka_wt_nickname';
 const STORAGE_NOTIF_MUTED_KEY = 'hdrezka_wt_notif_muted';
 const CLOUD_TOPIC_PREFIX = 'hdrezka/wt/v1';
 const CLOUD_LOBBY_TTL_MS = 75_000;
@@ -76,6 +77,14 @@ function readSavedMode(): WatchTogetherConnectionMode {
   }
 }
 
+function readSavedNickname(): string {
+  try {
+    return (localStorage.getItem(STORAGE_NICKNAME_KEY) || '').trim().slice(0, 32);
+  } catch {
+    return '';
+  }
+}
+
 function readSavedServerUrl(): string {
   try {
     return normalizeWatchTogetherServerUrl(localStorage.getItem(STORAGE_SERVER_URL_KEY) || '');
@@ -114,8 +123,13 @@ function peerTopic(code: string, peerId: string): string {
 
 function getParticipantIdentity() {
   const { activeProfile, settings } = useSettingsStore.getState();
+  const customNickname = (useWatchTogetherStore.getState().nickname || '').trim().slice(0, 32);
   const deviceId = settings.sync?.deviceId || 'device_local';
-  const name = activeProfile?.name || settings.sync?.deviceName || (isAndroidPlatform() ? 'Android' : 'Windows PC');
+  const name =
+    customNickname ||
+    activeProfile?.name ||
+    settings.sync?.deviceName ||
+    (isAndroidPlatform() ? 'Android' : 'Windows PC');
   return {
     id: `${deviceId}_${activeProfile?.id || 'default'}`,
     name,
@@ -176,6 +190,7 @@ function stopPolling(): void {
 export interface WatchTogetherStoreState {
   connectionMode: WatchTogetherConnectionMode;
   cloudBrokerUrl: string;
+  nickname: string;
   serverUrl: string;
   lanShareUrl: string;
   connectionStatus: WatchTogetherConnectionStatus;
@@ -204,6 +219,7 @@ export interface WatchTogetherStoreState {
   // Actions
   initServerInfo: () => Promise<void>;
   setConnectionMode: (mode: WatchTogetherConnectionMode) => void;
+  setNickname: (name: string) => void;
   setServerUrl: (url: string) => void;
   clearError: () => void;
   setPendingInvite: (invite: WatchTogetherInvite | null) => void;
@@ -996,6 +1012,7 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
   return {
     connectionMode: readSavedMode(),
     cloudBrokerUrl: WATCH_TOGETHER_CLOUD_BROKERS[0],
+    nickname: readSavedNickname(),
     serverUrl: readSavedServerUrl(),
     lanShareUrl: '',
     connectionStatus: 'disconnected',
@@ -1058,6 +1075,15 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
         localStorage.setItem(STORAGE_MODE_KEY, mode);
       } catch {}
       set({ connectionMode: mode, error: null });
+    },
+
+    setNickname: (name) => {
+      const clean = String(name || '').slice(0, 32);
+      try {
+        if (clean.trim()) localStorage.setItem(STORAGE_NICKNAME_KEY, clean.trim());
+        else localStorage.removeItem(STORAGE_NICKNAME_KEY);
+      } catch {}
+      set({ nickname: clean });
     },
 
     setServerUrl: (url) => {
