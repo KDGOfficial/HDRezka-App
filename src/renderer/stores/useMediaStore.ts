@@ -7,6 +7,7 @@ import { useSettingsStore } from './useSettingsStore';
 export type AppPage =
   | 'home'
   | 'whatToWatch'
+  | 'watchTogether'
   | 'catalog'
   | 'films'
   | 'series'

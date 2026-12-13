@@ -284,6 +284,30 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       episodeId,
       startTime: startFromZero ? 0 : undefined,
     });
+    // Sync season/episode switch to Watch Together room when watching the room's series and authorized
+    try {
+      const { useWatchTogetherStore } = await import('./useWatchTogetherStore');
+      const wt = useWatchTogetherStore.getState();
+      if (wt.room && wt.canControlPlayback()) {
+        const cur = wt.room.media;
+        if (cur && cur.mediaId === mediaDetails.id && (cur.season !== seasonId || cur.episode !== episodeId)) {
+          wt.setRoomMedia(
+            {
+              mediaId: mediaDetails.id,
+              title: mediaDetails.title,
+              origTitle: mediaDetails.origTitle,
+              poster: mediaDetails.poster,
+              year: mediaDetails.year,
+              type: mediaDetails.type,
+              url: mediaDetails.url,
+              season: seasonId,
+              episode: episodeId,
+            },
+            { autoPlay: true, startPositionSec: 0 }
+          ).catch(() => {});
+        }
+      }
+    } catch {}
   },
 
   switchTranslator: async (translatorId: number, resumeAt?: number) => {

@@ -6,7 +6,7 @@ import http from 'http';
 import { spawn } from 'child_process';
 import { IPC_CHANNELS, APP_VERSION, GITHUB_REPO, GITHUB_RELEASES_LATEST_URL, compareVersions, getUpdateTier, DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, ANIME_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, isBadMirrorUrl, BROWSER_USER_AGENT } from '../../shared/constants';
 import { getMainWindow, restoreDefaultWindowBounds } from '../window';
-import { setBrowserAdBlockEnabled, getBrowserAdBlockStats } from '../main';
+import { setBrowserAdBlockEnabled, getBrowserAdBlockStats, consumePendingDeepLink } from '../main';
 import { startLanSyncServer, getDesktopSyncStatus, runDesktopCloudSync, runDesktopGoogleDriveSync } from '../syncServer';
 import { createDefaultGoogleDriveConfig, createDefaultSyncConfig, parseSyncCode, DEFAULT_SYNC_PORT } from '../../shared/sync';
 import {
@@ -1880,5 +1880,10 @@ export function registerIpcHandlers(): void {
       lanServerRunning: Boolean(status.lanServerRunning),
       lanUrls: status.lanUrls || [],
     };
+  });
+
+  // --- Deep Link consumption on startup ---
+  ipcMain.handle(IPC_CHANNELS.APP_GET_PENDING_DEEP_LINK, () => {
+    return consumePendingDeepLink();
   });
 }

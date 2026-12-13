@@ -110,6 +110,33 @@ const SUBFRAME_ADBLOCK_DISABLE_SCRIPT = `
 
 let browserAdBlockEnabled = true;
 let browserAdBlockedCount = 0;
+let pendingDeepLinkUrl: string | null = null;
+
+function extractDeepLinkFromArgv(argv: string[]): string | null {
+  for (const arg of argv || []) {
+    if (typeof arg === 'string' && /^(?:hdrezka|com\.hdrezka\.app):\/\//i.test(arg.trim())) {
+      return arg.trim();
+    }
+  }
+  return null;
+}
+
+function dispatchDeepLink(url: string | null): void {
+  if (!url) return;
+  pendingDeepLinkUrl = url;
+  const mainWindow = getMainWindow();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+    mainWindow.webContents.send(IPC_CHANNELS.APP_DEEP_LINK, url);
+  }
+}
+
+export function consumePendingDeepLink(): string | null {
+  const url = pendingDeepLinkUrl;
+  pendingDeepLinkUrl = null;
+  return url;
+}
 
 export function setBrowserAdBlockEnabled(enabled: boolean): { enabled: boolean; blockedCount: number } {
   browserAdBlockEnabled = Boolean(enabled);
@@ -149,18 +176,38 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // Same UA as provider requests, so the site's bot-check cookie matches between the check window and fetches
 app.userAgentFallback = BROWSER_USER_AGENT;
 
+// Register custom protocol for Watch Together deep links (hdrezka://watch/CODE)
+try {
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient('hdrezka', process.execPath, [process.argv[1]]);
+  } else {
+    app.setAsDefaultProtocolClient('hdrezka');
+  }
+} catch {}
+
+pendingDeepLinkUrl = extractDeepLinkFromArgv(process.argv);
+
 // Acquire single instance lock
 const gotTheLock = app.requestSingleInstanceLock();
 
 if (!gotTheLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, commandLine) => {
+    const deepUrl = extractDeepLinkFromArgv(commandLine);
+    if (deepUrl) {
+      dispatchDeepLink(deepUrl);
+    }
     const mainWindow = getMainWindow();
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
     }
+  });
+
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    dispatchDeepLink(url);
   });
 
   app.whenReady().then(async () => {

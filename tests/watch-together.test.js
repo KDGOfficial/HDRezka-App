@@ -1,0 +1,461 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const path = require('node:path');
+const fs = require('node:fs');
+const esbuild = require('esbuild');
+
+function loadTsModule(relPath) {
+  const absPath = path.resolve(__dirname, '..', relPath);
+  const built = esbuild.buildSync({
+    entryPoints: [absPath],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    write: false,
+    external: ['electron'],
+  });
+  const mod = { exports: {} };
+  const fn = new Function('require', 'module', 'exports', built.outputFiles[0].text);
+  fn(require, mod, mod.exports);
+  return mod.exports;
+}
+
+const wt = loadTsModule('src/shared/watchTogether.ts');
+const { WatchTogetherHub } = loadTsModule('src/shared/watchTogetherHub.ts');
+
+test('parseWatchTogetherInvite handles hdrezka://, com.hdrezka.app://, https://, and plain codes', () => {
+  const link = wt.buildWatchTogetherInviteLink('ab12cd', 'http://192.168.1.50:48721/');
+  assert.equal(link, 'hdrezka://watch/AB12CD?server=http%3A%2F%2F192.168.1.50%3A48721');
+
+  const parsed1 = wt.parseWatchTogetherInvite(link);
+  assert.deepEqual(parsed1, { code: 'AB12CD', serverUrl: 'http://192.168.1.50:48721' });
+
+  const parsed2 = wt.parseWatchTogetherInvite('com.hdrezka.app://watch/k7m9p2?server=https%3A%2F%2Fwt.example.com');
+  assert.deepEqual(parsed2, { code: 'K7M9P2', serverUrl: 'https://wt.example.com' });
+
+  const parsed3 = wt.parseWatchTogetherInvite('http://10.0.0.5:48721/watch/X9Y8Z7');
+  assert.deepEqual(parsed3, { code: 'X9Y8Z7', serverUrl: 'http://10.0.0.5:48721' });
+
+  const parsed4 = wt.parseWatchTogetherInvite('HZ-q1w2e3');
+  assert.deepEqual(parsed4, { code: 'Q1W2E3' });
+
+  assert.equal(wt.parseWatchTogetherInvite(''), null);
+  assert.equal(wt.parseWatchTogetherInvite('ab'), null);
+});
+
+test('computeClockOffset and getExpectedPlaybackPosition accurately project server-authoritative timecode', () => {
+  const { offsetMs, rttMs } = wt.computeClockOffset(1000, 1550, 1100);
+  assert.equal(rttMs, 100);
+  assert.equal(offsetMs, 500);
+
+  const playing = {
+    isPlaying: true,
+    positionSec: 120,
+    playbackRate: 1.5,
+    updatedAtServerMs: 10_000,
+    updatedBy: 'host',
+    revision: 2,
+  };
+  assert.equal(wt.getExpectedPlaybackPosition(playing, 14_000), 126);
+
+  const paused = { ...playing, isPlaying: false };
+  assert.equal(wt.getExpectedPlaybackPosition(paused, 20_000), 120);
+});
+
+test('computeDriftCorrection distinguishes ignore, soft rate nudge, hard seek, pause/play, and local speed override', () => {
+  const playback = {
+    isPlaying: true,
+    positionSec: 100,
+    playbackRate: 1,
+    updatedAtServerMs: 10_000,
+    updatedBy: 'host',
+    revision: 3,
+  };
+
+  // At serverNow=12_000, expected position is 102s
+  const tiny = wt.computeDriftCorrection(101.8, true, playback, 12_000);
+  assert.equal(tiny.action, 'none');
+
+  const moderate = wt.computeDriftCorrection(101.2, true, playback, 12_000);
+  assert.equal(moderate.action, 'rate');
+  assert.ok(moderate.targetRate > 1);
+
+  const large = wt.computeDriftCorrection(95, true, playback, 12_000);
+  assert.equal(large.action, 'seek');
+  assert.equal(large.targetPositionSec, 102);
+
+  // Local speed override disables soft rate nudges while keeping hard seek
+  const overridden = wt.computeDriftCorrection(101.2, true, playback, 12_000, { overrideSpeed: 1.25 });
+  assert.equal(overridden.action, 'none');
+  assert.equal(overridden.targetRate, 1.25);
+
+  const shouldPause = wt.computeDriftCorrection(100, true, { ...playback, isPlaying: false }, 12_000);
+  assert.equal(shouldPause.action, 'pause');
+});
+
+test('WatchTogetherHub enforces passwords, capacity, invite toggle, permissions, and seamless reconnect', () => {
+  const hub = new WatchTogetherHub();
+  const created = hub.createRoom(
+    {
+      name: 'Friday Cinema',
+      isPublic: true,
+      password: 'secret',
+      maxParticipants: 2,
+      allowInviteLink: false,
+      controlMode: 'host-only',
+      voiceEnabled: true,
+      pauseOnBuffer: false,
+      host: { id: 'host_1', name: 'Alice', platform: 'windows' },
+    },
+    1000
+  );
+  assert.equal(created.ok, true);
+  const { snapshot: room, participantId: hostId, token: hostToken } = created.data;
+
+  // Public room listing hides password but marks hasPassword=true
+  const listed = hub.listPublicRooms(1100);
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].hasPassword, true);
+
+  // Invite link disabled blocks viaInvite join
+  const blockedInvite = hub.joinRoom(
+    {
+      code: room.code,
+      password: 'secret',
+      viaInvite: true,
+      participant: { id: 'usr_2', name: 'Bob', platform: 'android' },
+    },
+    1200
+  );
+  assert.equal(blockedInvite.ok, false);
+  assert.equal(blockedInvite.error, 'invites_disabled');
+
+  // Wrong password rejected
+  const badPw = hub.joinRoom(
+    {
+      code: room.code,
+      password: 'wrong',
+      participant: { id: 'usr_2', name: 'Bob', platform: 'android' },
+    },
+    1300
+  );
+  assert.equal(badPw.ok, false);
+  assert.equal(badPw.error, 'invalid_password');
+
+  // Correct password succeeds
+  const joined = hub.joinRoom(
+    {
+      code: room.code,
+      password: 'secret',
+      participant: { id: 'usr_2', name: 'Bob', platform: 'android' },
+    },
+    1400
+  );
+  assert.equal(joined.ok, true);
+  const { participantId: bobId, token: bobToken } = joined.data;
+
+  // Room full rejects 3rd participant
+  const full = hub.joinRoom(
+    {
+      code: room.code,
+      password: 'secret',
+      participant: { id: 'usr_3', name: 'Charlie', platform: 'android' },
+    },
+    1500
+  );
+  assert.equal(full.ok, false);
+  assert.equal(full.error, 'room_full');
+
+  // Seamless reconnect with reconnectToken works even when room is at max capacity
+  const reconnected = hub.joinRoom(
+    {
+      code: room.code,
+      participant: { id: bobId, name: 'Bob (Reconnected)', platform: 'android' },
+      reconnectToken: bobToken,
+    },
+    1600
+  );
+  assert.equal(reconnected.ok, true);
+  assert.equal(reconnected.data.snapshot.participants.length, 2);
+
+  // Host-only playback denies Bob, allows Alice
+  const deniedPlay = hub.updatePlayback(room.id, bobId, bobToken, { isPlaying: true, positionSec: 15 }, 2000);
+  assert.equal(deniedPlay.ok, false);
+  assert.equal(deniedPlay.error, 'control_denied');
+
+  const hostPlay = hub.updatePlayback(room.id, hostId, hostToken, { isPlaying: true, positionSec: 15 }, 2000);
+  assert.equal(hostPlay.ok, true);
+  assert.equal(hostPlay.data.playback.isPlaying, true);
+  assert.equal(hostPlay.data.playback.positionSec, 15);
+});
+
+test('WatchTogetherHub buffering mode respects pauseOnBuffer setting (default false vs enabled true)', () => {
+  const hub = new WatchTogetherHub();
+  const created = hub.createRoom(
+    {
+      name: 'Buffer Test',
+      pauseOnBuffer: false,
+      host: { id: 'h1', name: 'Host', platform: 'windows' },
+    },
+    1000
+  );
+  const { snapshot: room, participantId: hId, token: hTok } = created.data;
+  const joined = hub.joinRoom({ code: room.code, participant: { id: 'g1', name: 'Guest', platform: 'android' } }, 1100);
+  const { participantId: gId, token: gTok } = joined.data;
+
+  hub.updatePlayback(room.id, hId, hTok, { isPlaying: true, positionSec: 30 }, 2000);
+
+  // Default pauseOnBuffer=false: Guest buffering must NOT pause others
+  const buf1 = hub.reportBuffering(room.id, gId, gTok, true, 3000);
+  assert.equal(buf1.ok, true);
+  assert.equal(buf1.data.playback.isPlaying, true);
+
+  // Clear buffering, enable pauseOnBuffer=true
+  hub.reportBuffering(room.id, gId, gTok, false, 3500);
+  hub.updateRoomSettings(room.id, hId, hTok, { pauseOnBuffer: true }, 4000);
+
+  // Now Guest buffering pauses playback and auto-resumes when finished
+  const buf2 = hub.reportBuffering(room.id, gId, gTok, true, 5000);
+  assert.equal(buf2.data.playback.isPlaying, false);
+  assert.equal(buf2.data.playback.pausedForBuffering, true);
+
+  const buf3 = hub.reportBuffering(room.id, gId, gTok, false, 7000);
+  assert.equal(buf3.data.playback.isPlaying, true);
+  assert.equal(buf3.data.playback.pausedForBuffering, false);
+});
+
+test('WatchTogetherHub handles chat, reactions, delete permissions, queue voting, voice signaling, and host promotion', async () => {
+  const hub = new WatchTogetherHub();
+  const created = hub.createRoom(
+    {
+      name: 'Anime Night',
+      voiceEnabled: true,
+      host: { id: 'h1', name: 'Host', platform: 'windows' },
+    },
+    1000
+  );
+  const { snapshot: room, participantId: hId, token: hTok } = created.data;
+  const joined = hub.joinRoom({ code: room.code, participant: { id: 'g1', name: 'Guest', platform: 'android' } }, 1200);
+  const { participantId: gId, token: gTok } = joined.data;
+
+  // Chat + reactions + delete
+  const sent = hub.sendMessage(room.id, gId, gTok, 'Hello everyone!', 1300);
+  const msg = sent.data.messages.find((m) => m.type === 'text');
+  assert.ok(msg);
+  const reacted = hub.toggleMessageReaction(room.id, hId, hTok, msg.id, '🔥', 1400);
+  assert.deepEqual(reacted.data.messages.find((m) => m.id === msg.id).reactions['🔥'], [hId]);
+  const deleted = hub.deleteMessage(room.id, gId, gTok, msg.id, 1500);
+  assert.equal(deleted.data.messages.find((m) => m.id === msg.id).deleted, true);
+
+  // Queue + voting sorts higher-voted item first
+  const q1 = hub.addToQueue(
+    room.id,
+    hId,
+    hTok,
+    { mediaId: 'm1', title: 'Movie A', poster: '', type: 'films' },
+    1600
+  );
+  const q2 = hub.addToQueue(
+    room.id,
+    gId,
+    gTok,
+    { mediaId: 'm2', title: 'Movie B', poster: '', type: 'films' },
+    1700
+  );
+  const movieBId = q2.data.queue.find((x) => x.media.mediaId === 'm2').id;
+  const voted = hub.toggleQueueVote(room.id, hId, hTok, movieBId, 1800);
+  assert.equal(voted.data.queue[0].media.mediaId, 'm2');
+  assert.equal(voted.data.queue[0].votes.length, 2);
+
+  // Play top-voted item from queue
+  const played = hub.playFromQueue(room.id, hId, hTok, undefined, 1900);
+  assert.equal(played.data.media.mediaId, 'm2');
+  assert.equal(played.data.queue.length, 1);
+
+  // WebRTC voice signaling targeted delivery
+  hub.setVoiceState(room.id, hId, hTok, { voiceJoined: true }, 2000);
+  hub.setVoiceState(room.id, gId, gTok, { voiceJoined: true }, 2100);
+  hub.sendVoiceSignal(room.id, hId, hTok, { toId: gId, kind: 'offer', payload: { sdp: 'v=0' } }, 2200);
+  const polled = await hub.pollEvents(room.id, gId, gTok, played.data.eventSeq + 10, 0, 500, 2250);
+  assert.equal(polled.ok, true);
+  assert.equal(polled.data.signals.length, 1);
+  assert.equal(polled.data.signals[0].kind, 'offer');
+
+  // Host leaves -> Guest becomes host automatically
+  hub.leaveRoom(room.id, hId, hTok, 2300);
+  const afterLeave = hub.getRoomSnapshot(room.id, gId, gTok, 2400);
+  assert.equal(afterLeave.ok, true);
+  assert.equal(afterLeave.data.hostId, gId);
+});
+
+test('WatchTogetherHub HTTP router serves end-to-end room creation, join, playback sync, and clock time over real HTTP', async () => {
+  const hub = new WatchTogetherHub();
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (hub.handleHttpRequest(req, res, reqUrl.pathname, reqUrl)) return;
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const timeRes = await fetch(`${base}/api/watch-together/time?clientSentAtMs=12345`).then((r) => r.json());
+    assert.equal(timeRes.ok, true);
+    assert.equal(timeRes.clientSentAtMs, 12345);
+    assert.equal(typeof timeRes.serverNowMs, 'number');
+
+    const createRes = await fetch(`${base}/api/watch-together/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'HTTP Room',
+        host: { name: 'WinHost', platform: 'windows' },
+      }),
+    }).then((r) => r.json());
+    assert.equal(createRes.ok, true);
+    const { snapshot, participantId, token } = createRes.data;
+
+    const pbRes = await fetch(`${base}/api/watch-together/rooms/${snapshot.id}/playback`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-WT-Participant': participantId,
+        'X-WT-Token': token,
+      },
+      body: JSON.stringify({ isPlaying: true, positionSec: 42.5, playbackRate: 1.25 }),
+    }).then((r) => r.json());
+    assert.equal(pbRes.ok, true);
+    assert.equal(pbRes.data.playback.isPlaying, true);
+    assert.equal(pbRes.data.playback.positionSec, 42.5);
+    assert.equal(pbRes.data.playback.playbackRate, 1.25);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('WatchTogetherHub preserves queued signals on aborted polls, rejects kicked waiters, and blocks kicked rejoin', async () => {
+  const hub = new WatchTogetherHub();
+  const created = hub.createRoom(
+    { name: 'Security Room', voiceEnabled: true, host: { id: 'h1', name: 'Host', platform: 'windows' } },
+    1000
+  );
+  const { snapshot, participantId: hId, token: hTok } = created.data;
+  const joined = hub.joinRoom(
+    { code: snapshot.code, participant: { id: 'g1', name: 'Guest', platform: 'android' } },
+    1100
+  );
+  const { participantId: gId, token: gTok } = joined.data;
+
+  // Reject invalid voice signal kind and self-signaling
+  const badKind = hub.sendVoiceSignal(snapshot.id, hId, hTok, { toId: gId, kind: 'bogus', payload: {} }, 1150);
+  assert.equal(badKind.ok, false);
+  assert.equal(badKind.error, 'invalid_signal_kind');
+  const selfSig = hub.sendVoiceSignal(snapshot.id, hId, hTok, { toId: hId, kind: 'offer', payload: {} }, 1160);
+  assert.equal(selfSig.ok, false);
+  assert.equal(selfSig.error, 'invalid_target');
+
+  // Queue a real WebRTC signal, then poll with an already-aborted AbortSignal -> signal must NOT be drained
+  hub.sendVoiceSignal(snapshot.id, hId, hTok, { toId: gId, kind: 'offer', payload: { sdp: 'v=0' } }, 1200);
+  const ac = new AbortController();
+  ac.abort();
+  await hub.pollEvents(snapshot.id, gId, gTok, 999, 0, 500, 1250, ac.signal);
+
+  const nextPoll = await hub.pollEvents(snapshot.id, gId, gTok, 999, 0, 50, 1300);
+  assert.equal(nextPoll.ok, true);
+  assert.equal(nextPoll.data.signals.length, 1);
+  assert.equal(nextPoll.data.signals[0].kind, 'offer');
+
+  // Kicking a participant while they are actively long-polling immediately fails their poll with 403 kicked
+  const curSnap = hub.getRoomSnapshot(snapshot.id, gId, gTok, 1350).data;
+  const activePoll = hub.pollEvents(snapshot.id, gId, gTok, curSnap.eventSeq, 0, 2000, 1400);
+  const kickRes = hub.kickParticipant(snapshot.id, hId, hTok, gId, 1450);
+  assert.equal(kickRes.ok, true);
+
+  const kickedPoll = await activePoll;
+  assert.equal(kickedPoll.ok, false);
+  assert.equal(kickedPoll.status, 403);
+  assert.equal(kickedPoll.error, 'kicked');
+
+  // Kicked participant cannot silently auto-rejoin the same room
+  const rejoinRes = hub.joinRoom(
+    { code: snapshot.code, participant: { id: gId, name: 'Guest', platform: 'android' }, reconnectToken: gTok },
+    1500
+  );
+  assert.equal(rejoinRes.ok, false);
+  assert.equal(rejoinRes.status, 403);
+  assert.equal(rejoinRes.error, 'kicked');
+});
+
+test('WatchTogetherHub HTTP router handles live long-poll delivery and malformed URI roomId safely', async () => {
+  const hub = new WatchTogetherHub();
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (hub.handleHttpRequest(req, res, reqUrl.pathname, reqUrl)) return;
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // Malformed percent-encoding must return 400 instead of throwing URIError
+    const badUriResp = await fetch(`${base}/api/watch-together/rooms/%E0%A4%A/poll`);
+    assert.equal(badUriResp.status, 400);
+    const badUriJson = await badUriResp.json();
+    assert.equal(badUriJson.error, 'invalid_room_id');
+
+    const createRes = await fetch(`${base}/api/watch-together/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'LongPoll Room', host: { name: 'H', platform: 'windows' } }),
+    }).then((r) => r.json());
+    const { snapshot, participantId, token } = createRes.data;
+
+    // Live HTTP long-poll wakes up when a chat message is posted
+    const pollPromise = fetch(
+      `${base}/api/watch-together/rooms/${snapshot.id}/poll?sinceSeq=${snapshot.eventSeq}&timeout=3000`,
+      { headers: { 'X-WT-Participant': participantId, 'X-WT-Token': token } }
+    ).then((r) => r.json());
+
+    await new Promise((r) => setTimeout(r, 60));
+    await fetch(`${base}/api/watch-together/rooms/${snapshot.id}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-WT-Participant': participantId, 'X-WT-Token': token },
+      body: JSON.stringify({ text: 'Sync check' }),
+    });
+
+    const pollRes = await pollPromise;
+    assert.equal(pollRes.ok, true);
+    assert.ok(pollRes.data.snapshot.eventSeq > snapshot.eventSeq);
+    assert.ok(pollRes.data.snapshot.messages.some((m) => m.text === 'Sync check'));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Watch Together is wired across syncServer, Electron deep links, AndroidManifest, Sidebar, MobileNav, App, DetailsPage, and VideoPlayer', () => {
+  const read = (rel) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+
+  assert.match(read('src/main/syncServer.ts'), /WatchTogetherHub/);
+  assert.match(read('src/main/syncServer.ts'), /X-WT-Participant/);
+  assert.match(read('src/main/main.ts'), /setAsDefaultProtocolClient\('hdrezka'\)/);
+  assert.match(read('android/app/src/main/AndroidManifest.xml'), /android:scheme="hdrezka"/);
+  assert.match(read('android/app/src/main/AndroidManifest.xml'), /RECORD_AUDIO/);
+  assert.match(read('src/renderer/components/Sidebar.tsx'), /watchTogether/);
+  assert.match(read('src/renderer/components/MobileNav.tsx'), /watchTogether/);
+  assert.match(read('src/renderer/App.tsx'), /WatchTogetherPage/);
+  assert.match(read('src/renderer/components/VideoPlayer.tsx'), /WatchTogetherPlayerOverlay/);
+  assert.match(read('src/renderer/pages/DetailsPage.tsx'), /watchTogetherCardBtn/);
+  // Regression guards for voiceover reload isolation, ICE buffering, and stale snapshot monotonicity
+  assert.match(read('src/renderer/components/WatchTogetherPlayerOverlay.tsx'), /isWatchingRoomMedia/);
+  assert.match(read('src/renderer/components/WatchTogetherPlayerOverlay.tsx'), /readySinceRef/);
+  assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /pendingIceCandidates/);
+  assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /isStaleSnapshot/);
+  assert.match(read('src/renderer/stores/useWatchTogetherStore.ts'), /res\.error !== 'kicked'/);
+});

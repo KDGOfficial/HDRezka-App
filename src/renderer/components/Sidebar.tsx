@@ -16,6 +16,7 @@ import {
   Flame,
   CloudOff,
   ChevronRight,
+  Users,
 } from 'lucide-react';
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
@@ -34,6 +35,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'home', key: 'home', icon: Home, section: 'main' },
   { id: 'whatToWatch', key: 'whatToWatch', icon: Wand2, section: 'main' },
+  { id: 'watchTogether', key: 'watchTogether', icon: Users, section: 'main' },
   { id: 'catalog', key: 'catalog', icon: Compass, section: 'main' },
   { id: 'films', key: 'films', icon: Film, section: 'main' },
   { id: 'series', key: 'series', icon: Tv, section: 'main' },

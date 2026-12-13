@@ -17,6 +17,7 @@ import { useMediaStore, AppPage } from './stores/useMediaStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { useSettingsStore } from './stores/useSettingsStore';
 import { useAudioBridgeStore } from './stores/useAudioBridgeStore';
+import { useWatchTogetherStore } from './stores/useWatchTogetherStore';
 import { useTranslation } from './i18n';
 import { APP_VERSION } from '../shared/constants';
 import {
@@ -30,6 +31,7 @@ import {
 // Pages
 import { HomePage } from './pages/HomePage';
 import { WhatToWatchPage } from './pages/WhatToWatchPage';
+import { WatchTogetherPage } from './pages/WatchTogetherPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { DetailsPage } from './pages/DetailsPage';
 import { SearchPage } from './pages/SearchPage';
@@ -118,6 +120,36 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.lang = settings.language || 'ru';
   }, [settings.language]);
+
+  // Deep Link handling (hdrezka://watch/CODE) on Windows & Android
+  useEffect(() => {
+    const handleUrl = (url?: string | null) => {
+      if (!url) return;
+      useWatchTogetherStore.getState().handleDeepLinkUrl(url);
+    };
+
+    const unsubDesktop = window.api?.onDeepLink?.(handleUrl);
+    window.api?.getPendingDeepLink?.().then(handleUrl).catch(() => {});
+
+    let removeAndroid: (() => void) | undefined;
+    if (isCapacitorNative()) {
+      import('@capacitor/app')
+        .then(({ App: CapApp }) => {
+          CapApp.getLaunchUrl()
+            .then((res) => handleUrl(res?.url))
+            .catch(() => {});
+          CapApp.addListener('appUrlOpen', ({ url }) => handleUrl(url)).then((h) => {
+            removeAndroid = () => h.remove();
+          });
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      unsubDesktop?.();
+      removeAndroid?.();
+    };
+  }, []);
 
   // Android hardware back button handling
   useEffect(() => {
@@ -406,6 +438,8 @@ export const App: React.FC = () => {
         return <HomePage />;
       case 'whatToWatch':
         return <WhatToWatchPage />;
+      case 'watchTogether':
+        return <WatchTogetherPage />;
       case 'catalog':
         return <CatalogPage key="catalog" initialType="films" />;
       case 'films':

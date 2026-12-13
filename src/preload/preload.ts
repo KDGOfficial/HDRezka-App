@@ -279,6 +279,17 @@ export const api = {
     lanServerRunning: boolean;
     lanUrls: string[];
   }> => ipcRenderer.invoke(IPC_CHANNELS.AUDIO_BRIDGE_GET_INFO),
+
+  // Deep Links (hdrezka://watch/CODE)
+  getPendingDeepLink: (): Promise<string | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.APP_GET_PENDING_DEEP_LINK),
+  onDeepLink: (callback: (url: string) => void) => {
+    const handler = (_: any, url: string) => callback(url);
+    ipcRenderer.on(IPC_CHANNELS.APP_DEEP_LINK, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.APP_DEEP_LINK, handler);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld('api', api);

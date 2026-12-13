@@ -1,7 +1,7 @@
 import { UserSettings, HotkeysConfig, SubtitleStyle, UpdateTier } from '../types';
 
 export const APP_NAME = 'HDREZKA';
-export const APP_VERSION = '0.16.2';
+export const APP_VERSION = '0.17.0';
 export const GITHUB_REPO = 'KDGOfficial/HDRezka-App';
 export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-App/releases/latest';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/HDRezkaPC';
@@ -435,6 +435,10 @@ export const IPC_CHANNELS = {
 
   // Wi-Fi Audio Transfer Bridge (PC <-> Android)
   AUDIO_BRIDGE_GET_INFO: 'audioBridge:getInfo',
+
+  // Deep Links (e.g. hdrezka://watch/CODE)
+  APP_DEEP_LINK: 'app:deepLink',
+  APP_GET_PENDING_DEEP_LINK: 'app:getPendingDeepLink',
 };
 
 export const GENRES = [

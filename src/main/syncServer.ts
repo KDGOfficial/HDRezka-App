@@ -23,6 +23,7 @@ import {
   getExpectedSenderRole,
   isPeerOnline,
 } from '../shared/audioBridge';
+import { WatchTogetherHub } from '../shared/watchTogetherHub';
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB safety cap
 const MAX_AUDIO_BODY_BYTES = 512 * 1024; // 512 KB per audio chunk
@@ -266,9 +267,14 @@ export class AudioBridgeHub {
 }
 
 const audioBridgeHub = new AudioBridgeHub();
+const watchTogetherHub = new WatchTogetherHub();
 
 export function getAudioBridgeHub(): AudioBridgeHub {
   return audioBridgeHub;
+}
+
+export function getWatchTogetherHub(): WatchTogetherHub {
+  return watchTogetherHub;
 }
 
 let lanServer: http.Server | null = null;
@@ -414,7 +420,7 @@ export function startLanSyncServer(
     // Allow cross-origin calls from Capacitor Android WebView
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sync-Pin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sync-Pin, X-WT-Participant, X-WT-Token');
     res.setHeader('Access-Control-Allow-Private-Network', 'true');
 
     if (req.method === 'OPTIONS') {
@@ -435,8 +441,14 @@ export function startLanSyncServer(
           app: 'HDREZKA',
           deviceName: liveCfg.deviceName || 'Windows PC',
           audioBridge: true,
+          watchTogether: true,
         })
       );
+      return;
+    }
+
+    // --- Watch Together Room Hub Endpoints (uses room code + per-participant token auth) ---
+    if (watchTogetherHub.handleHttpRequest(req, res, pathname, reqUrl)) {
       return;
     }
 

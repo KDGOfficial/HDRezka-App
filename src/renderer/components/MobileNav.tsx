@@ -10,9 +10,11 @@ import {
   RefreshCw,
   Layers,
   History,
+  Users,
 } from 'lucide-react';
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { useWatchTogetherStore } from '../stores/useWatchTogetherStore';
 import { useTranslation } from '../i18n';
 import appLogo from '../assets/logo.png';
 
@@ -29,6 +31,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
 }) => {
   const { currentPage, goBack, setPage, navIndex } = useMediaStore();
   const { activeProfile, setProfileModalOpen } = useSettingsStore();
+  const wtRoom = useWatchTogetherStore((s) => s.room);
   const { t } = useTranslation();
 
   const showBack =
@@ -37,6 +40,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
       currentPage === 'search' ||
       currentPage === 'history' ||
       currentPage === 'collections' ||
+      currentPage === 'watchTogether' ||
       currentPage === 'browser');
 
   return (
@@ -107,6 +111,22 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
             <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-[#FF7A00]' : ''}`} />
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => setPage('watchTogether')}
+          aria-label={t.nav.watchTogether}
+          title={t.nav.watchTogether}
+          className={`relative w-10 h-10 rounded-xl flex items-center justify-center active:scale-95 transition-transform ${
+            currentPage === 'watchTogether' || wtRoom
+              ? 'bg-brand-ember/25 text-brand-orange border border-brand-ember/40'
+              : 'bg-white/[0.06] text-white'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          {wtRoom && (
+            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400" />
+          )}
+        </button>
         <button
           type="button"
           onClick={() => setPage('search')}

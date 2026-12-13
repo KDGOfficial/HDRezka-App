@@ -41,6 +41,7 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 import { useMediaStore } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useAudioBridgeStore } from '../stores/useAudioBridgeStore';
+import { WatchTogetherPlayerOverlay } from './WatchTogetherPlayerOverlay';
 import { buildEpisodeChunks, SeasonScrollTrack } from './SeriesNavigationPanel';
 import { HorizontalSlider } from './HorizontalSlider';
 import { useTranslation } from '../i18n';
@@ -3523,6 +3524,13 @@ export const VideoPlayer: React.FC = () => {
         })()}
       </div>
       )}
+
+      {/* Watch Together Sync Engine, Floating Reactions & Live Drawer */}
+      <WatchTogetherPlayerOverlay
+        videoRef={videoRef}
+        isReady={Boolean(currentStreamUrl && !isLoading)}
+        showControls={showControls}
+      />
 
       {/* Persistent top drag handle when pinned (below OSD so top-bar buttons stay clickable) */}
       {isPinned && (

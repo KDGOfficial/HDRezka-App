@@ -14,11 +14,13 @@ import {
   MessageSquare,
   Award,
   Clapperboard,
+  Users,
 } from 'lucide-react';
 import { MediaDetails, Season, TrailerResult } from '../../shared/types';
 import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { useWatchTogetherStore } from '../stores/useWatchTogetherStore';
 import { MediaSlider } from '../components/MediaSlider';
 import { SeriesNavigationPanel } from '../components/SeriesNavigationPanel';
 import { TrailerModal } from '../components/TrailerModal';
@@ -715,6 +717,39 @@ export const DetailsPage: React.FC = () => {
               >
                 <Clapperboard className="w-4 h-4 text-brand-orange" aria-hidden="true" />
                 <span>{t.details.trailer}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const wt = useWatchTogetherStore.getState();
+                  const activeSeason = seasons.find((s) => s.id === selectedSeasonId) || seasons[0];
+                  const wtMedia = {
+                    mediaId: details.id,
+                    title: details.title,
+                    origTitle: details.origTitle,
+                    poster: details.poster,
+                    year: details.year,
+                    type: details.type,
+                    url: details.url,
+                    season: activeSeason ? activeSeason.id : undefined,
+                    episode: activeSeason?.episodes?.[0]?.episodeId,
+                  };
+                  if (wt.room) {
+                    if (wt.canControlPlayback()) {
+                      wt.setRoomMedia(wtMedia, { autoPlay: true, startPositionSec: 0 });
+                    } else {
+                      wt.addToQueue(wtMedia);
+                    }
+                  } else {
+                    wt.setPendingMediaForRoom(wtMedia);
+                  }
+                  useMediaStore.getState().setPage('watchTogether');
+                }}
+                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-brand-ember/40 text-zinc-100 active:scale-95 text-xs font-bold cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+                <span>{t.watchTogether.watchTogetherCardBtn}</span>
               </button>
 
               <button
