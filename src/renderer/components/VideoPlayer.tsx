@@ -36,6 +36,7 @@ import {
   Minus,
   Square,
   Copy,
+  ListVideo,
 } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useMediaStore } from '../stores/useMediaStore';
@@ -2211,7 +2212,7 @@ export const VideoPlayer: React.FC = () => {
                 >
                   <Volume2 className="w-3.5 h-3.5 text-brand-orange flex-shrink-0" />
                   <span className="truncate">
-                    {mediaDetails.translators.find((tr) => tr.id === translatorId)?.name || t.player.voiceover}
+                    {mediaDetails.translators.find((tr) => tr.id === translatorId)?.name || t.player.audio}
                   </span>
                 </button>
               )}
@@ -2281,7 +2282,7 @@ export const VideoPlayer: React.FC = () => {
             {activeMenu === 'translator' && mediaDetails?.translators && mediaDetails.translators.length > 0 && (
               <div className="absolute top-3 right-3 z-40 w-72 max-h-[70vh] overflow-y-auto rounded-2xl cinema-panel border border-white/15 p-3 shadow-2xl space-y-1.5">
                 <div className="flex items-center justify-between px-1 pb-1.5 border-b border-white/10">
-                  <span className="text-xs font-extrabold text-white">{t.player.voiceover}</span>
+                  <span className="text-xs font-extrabold text-white">{t.player.audio}</span>
                   <button
                     type="button"
                     onClick={() => setActiveMenu('none')}

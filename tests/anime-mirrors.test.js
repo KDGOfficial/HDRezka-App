@@ -442,8 +442,8 @@ test('decodeKodikLink and getYummyAnimeStream extract direct Kodik HLS streams a
     assert.equal(stream.sourceName, 'Kodik (HD)');
     assert.equal(stream.streams.length, 2);
     assert.equal(stream.streams[0].quality, '720p');
-    assert.equal(stream.streams[0].url, sampleUrl);
-    assert.equal(stream.streams[0].isHls, true);
+    assert.equal(stream.streams[0].hls, sampleUrl);
+    assert.equal(stream.streams[0].mp4, '');
 
     // CVH-only entry must be blocked instead of opening Rick Astley Rickroll
     const blockedCvh = await provider.getYummyAnimeStream({ mediaId: 'yani-29576', episode: 1 });
@@ -456,4 +456,11 @@ test('decodeKodikLink and getYummyAnimeStream extract direct Kodik HLS streams a
   const vpSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/VideoPlayer.tsx'), 'utf8');
   assert.match(vpSrc, /activeMenu === 'episodes' && mediaDetails\?\.seasons/);
   assert.match(vpSrc, /activeMenu === 'translator' && mediaDetails\?\.translators/);
+});
+
+test('VideoPlayer imports ListVideo from lucide-react and avoids nonexistent t.player.voiceover', () => {
+  const fs = require('node:fs');
+  const vpSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/VideoPlayer.tsx'), 'utf8');
+  assert.match(vpSrc, /\bListVideo\b[\s\S]*from 'lucide-react'/);
+  assert.doesNotMatch(vpSrc, /t\.player\.voiceover/);
 });

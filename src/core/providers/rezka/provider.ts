@@ -961,7 +961,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.17.2';
+  public version = '0.17.3';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -2404,7 +2404,7 @@ export class RezkaProvider implements IProvider {
   public async extractKodikDirectStreams(
     embedUrl: string,
     referer = 'https://yummyani.me/'
-  ): Promise<StreamQuality[]> {
+  ): Promise<VideoQualityStream[]> {
     if (!/(?:kodik|aniqit)/i.test(embedUrl)) return [];
     try {
       const pageRes = await appFetch(embedUrl, {
@@ -2458,16 +2458,17 @@ export class RezkaProvider implements IProvider {
       const links = data?.links;
       if (!links || typeof links !== 'object') return [];
 
-      const qualities: StreamQuality[] = [];
+      const qualities: VideoQualityStream[] = [];
       for (const [q, arr] of Object.entries(links)) {
         const firstSrc = Array.isArray(arr) ? (arr[0] as any)?.src : '';
         const decoded = this.decodeKodikLink(String(firstSrc || ''));
         if (!decoded) continue;
         const label = /^\d+$/.test(q) ? `${q}p` : q;
+        const isHls = decoded.includes('.m3u8');
         qualities.push({
           quality: label,
-          url: decoded,
-          isHls: decoded.includes('.m3u8'),
+          hls: isHls ? decoded : '',
+          mp4: isHls ? '' : decoded,
         });
       }
       return qualities.sort((a, b) => (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0));
