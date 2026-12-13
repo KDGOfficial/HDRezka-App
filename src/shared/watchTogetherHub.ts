@@ -366,6 +366,7 @@ export class WatchTogetherHub {
         const nextHost = Array.from(room.participants.values()).sort((a, b) => a.joinedAt - b.joinedAt)[0];
         if (nextHost) {
           nextHost.isHost = true;
+          nextHost.hostMuted = false;
           room.hostId = nextHost.id;
           this.pushSystemMessage(room, 'host_changed', `${nextHost.name} is now host`, { name: nextHost.name }, now);
           changed = true;
@@ -420,6 +421,7 @@ export class WatchTogetherHub {
       buffering: false,
       voiceJoined: false,
       voiceMuted: false,
+      hostMuted: false,
     };
 
     const room: InternalRoom = {
@@ -562,6 +564,7 @@ export class WatchTogetherHub {
       buffering: false,
       voiceJoined: false,
       voiceMuted: false,
+      hostMuted: false,
     };
 
     room.participants.set(participantId, participant);
@@ -606,6 +609,7 @@ export class WatchTogetherHub {
       const nextHost = Array.from(room.participants.values()).sort((a, b) => a.joinedAt - b.joinedAt)[0];
       if (nextHost) {
         nextHost.isHost = true;
+        nextHost.hostMuted = false;
         room.hostId = nextHost.id;
         this.pushSystemMessage(room, 'host_changed', `${nextHost.name} is now host`, { name: nextHost.name }, now);
       }
@@ -1030,8 +1034,45 @@ export class WatchTogetherHub {
     }
     if (typeof state.voiceJoined === 'boolean') participant.voiceJoined = state.voiceJoined;
     if (typeof state.voiceMuted === 'boolean') participant.voiceMuted = state.voiceMuted;
-    if (!participant.voiceJoined) participant.voiceMuted = false;
+    if (participant.hostMuted) participant.voiceMuted = true;
+    if (!participant.voiceJoined) participant.voiceMuted = Boolean(participant.hostMuted);
 
+    this.bumpRoom(room, now);
+    return { ok: true, status: 200, data: this.buildSnapshot(room, now) };
+  }
+
+  public setParticipantMuted(
+    roomId: string,
+    hostId: string,
+    token: string,
+    targetId: string,
+    muted: boolean,
+    now = Date.now()
+  ): HubActionResult {
+    const auth = this.authenticate(roomId, hostId, token, now);
+    if (!auth.room || !auth.participant) return { ok: false, error: auth.error, status: auth.status };
+    const { room, participant } = auth;
+    if (room.hostId !== participant.id) return { ok: false, error: 'host_only', status: 403 };
+    if (targetId === participant.id) return { ok: false, error: 'cannot_mute_self', status: 400 };
+    const target = room.participants.get(targetId);
+    if (!target) return { ok: false, error: 'target_not_found', status: 404 };
+
+    const nextMuted = Boolean(muted);
+    if (Boolean(target.hostMuted) === nextMuted) {
+      return { ok: true, status: 200, data: this.buildSnapshot(room, now) };
+    }
+    target.hostMuted = nextMuted;
+    if (nextMuted) {
+      target.voiceMuted = true;
+    }
+
+    this.pushSystemMessage(
+      room,
+      nextMuted ? 'muted' : 'unmuted',
+      nextMuted ? `${target.name} was muted by host` : `${target.name} was unmuted by host`,
+      { name: target.name },
+      now
+    );
     this.bumpRoom(room, now);
     return { ok: true, status: 200, data: this.buildSnapshot(room, now) };
   }
@@ -1122,6 +1163,7 @@ export class WatchTogetherHub {
 
     participant.isHost = false;
     target.isHost = true;
+    target.hostMuted = false;
     room.hostId = target.id;
     this.pushSystemMessage(room, 'host_changed', `${target.name} is now host`, { name: target.name }, now);
     this.bumpRoom(room, now);
@@ -1331,6 +1373,9 @@ export class WatchTogetherHub {
         return this.sendVoiceSignal(roomId, participantId, token, body || {}, now);
       case 'kick':
         return this.kickParticipant(roomId, participantId, token, body?.targetId, now);
+      case 'mute_participant':
+      case 'mute-participant':
+        return this.setParticipantMuted(roomId, participantId, token, body?.targetId, Boolean(body?.muted), now);
       case 'transfer_host':
       case 'transfer-host':
         return this.transferHost(roomId, participantId, token, body?.targetId, now);
@@ -1514,6 +1559,9 @@ export class WatchTogetherHub {
           break;
         case 'kick':
           result = this.kickParticipant(roomId, participantId, token, body?.targetId);
+          break;
+        case 'mute-participant':
+          result = this.setParticipantMuted(roomId, participantId, token, body?.targetId, Boolean(body?.muted));
           break;
         case 'transfer-host':
           result = this.transferHost(roomId, participantId, token, body?.targetId);

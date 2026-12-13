@@ -2,6 +2,7 @@ import type { ContentType } from './types';
 
 export type WatchTogetherControlMode = 'host-only' | 'everyone';
 export type WatchTogetherPlatform = 'windows' | 'android' | 'web';
+export type WatchTogetherVoiceInputMode = 'always' | 'ptt';
 
 export const QUICK_REACTION_EMOJIS = ['🔥', '😂', '😮', '❤️', '👏', '🍿'] as const;
 export const WATCH_TOGETHER_CLOUD_BROKERS = [
@@ -48,6 +49,7 @@ export interface WatchTogetherParticipant {
   buffering: boolean;
   voiceJoined: boolean;
   voiceMuted: boolean;
+  hostMuted?: boolean;
 }
 
 export interface WatchTogetherChatMessage {
@@ -67,7 +69,9 @@ export interface WatchTogetherChatMessage {
     | 'episode_changed'
     | 'buffering_pause'
     | 'buffering_resume'
-    | 'kicked';
+    | 'kicked'
+    | 'muted'
+    | 'unmuted';
   systemMeta?: Record<string, string | number>;
   createdAt: number;
   deleted?: boolean;
@@ -368,4 +372,42 @@ export function sortWatchQueue(queue: WatchTogetherQueueItem[]): WatchTogetherQu
 export function clampMaxParticipants(value?: number): number {
   const n = Math.floor(Number(value) || 10);
   return Math.max(WATCH_TOGETHER_MIN_PARTICIPANTS_LIMIT, Math.min(WATCH_TOGETHER_MAX_PARTICIPANTS_LIMIT, n));
+}
+
+/**
+ * Computes normalized RMS audio amplitude (0..1) from unsigned 8-bit PCM time-domain samples
+ * (as returned by AnalyserNode.getByteTimeDomainData, where 128 is silence).
+ */
+export function computeAudioRmsLevel(samples: ArrayLike<number>): number {
+  const len = samples?.length || 0;
+  if (len === 0) return 0;
+  let sumSq = 0;
+  for (let i = 0; i < len; i += 1) {
+    const normalized = (Number(samples[i]) - 128) / 128;
+    sumSq += normalized * normalized;
+  }
+  return Math.min(1, Math.sqrt(sumSq / len));
+}
+
+/**
+ * Computes the target movie volume when voice auto-ducking is active or inactive.
+ */
+export function computeDuckedVolume(baseVolume: number, isDucking: boolean, duckFactor = 0.35): number {
+  const safeBase = Number.isFinite(baseVolume) ? Math.max(0, Math.min(1, baseVolume)) : 0;
+  if (safeBase <= 0) return 0;
+  if (!isDucking) return safeBase;
+  const safeFactor = Number.isFinite(duckFactor) ? Math.max(0.05, Math.min(1, duckFactor)) : 0.35;
+  return Number((safeBase * safeFactor).toFixed(4));
+}
+
+/**
+ * Formats a KeyboardEvent.code (e.g. "KeyV", "Space", "Digit1") into a compact display label.
+ */
+export function formatPttKeyLabel(code: string): string {
+  const raw = String(code || '').trim();
+  if (!raw) return 'V';
+  if (raw.startsWith('Key') && raw.length === 4) return raw.slice(3).toUpperCase();
+  if (raw.startsWith('Digit') && raw.length === 6) return raw.slice(5);
+  if (raw === 'Space') return 'Space';
+  return raw;
 }

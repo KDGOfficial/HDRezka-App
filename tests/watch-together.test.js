@@ -262,7 +262,7 @@ test('WatchTogetherHub handles chat, reactions, delete permissions, queue voting
     gId,
     gTok,
     { mediaId: 'm2', title: 'Movie B', poster: '', type: 'films' },
-    1704
+    1800
   );
   const movieBId = q2.data.queue.find((x) => x.media.mediaId === 'm2').id;
   const voted = hub.toggleQueueVote(room.id, hId, hTok, movieBId, 1800);
@@ -583,4 +583,169 @@ test('Isomorphic WatchTogetherHub dispatchRpc handles join, playback, chat, queu
   );
   assert.equal(kickRes.ok, true);
   assert.equal(kickRes.data.participants.length, 1);
+});
+
+test('WatchTogetherHub host mute enforces server-side mute across setVoiceState, dispatchRpc, and HTTP', async () => {
+  const hub = new WatchTogetherHub();
+  const t0 = Date.now();
+  const created = hub.createRoom(
+    { name: 'Moderation Room', voiceEnabled: true, host: { id: 'h1', name: 'Host', platform: 'windows' } },
+    t0
+  );
+  const { snapshot, participantId: hId, token: hTok } = created.data;
+  const joined = hub.joinRoom(
+    { code: snapshot.code, participant: { id: 'g1', name: 'Guest', platform: 'android' } },
+    t0 + 10
+  );
+  const { participantId: gId, token: gTok } = joined.data;
+
+  // Guest joins voice unmuted
+  const vJoin = hub.setVoiceState(snapshot.id, gId, gTok, { voiceJoined: true, voiceMuted: false }, t0 + 20);
+  assert.equal(vJoin.ok, true);
+  assert.equal(vJoin.data.participants.find((p) => p.id === gId).voiceMuted, false);
+
+  // Guest cannot mute host
+  const guestTryMute = hub.setParticipantMuted(snapshot.id, gId, gTok, hId, true, t0 + 30);
+  assert.equal(guestTryMute.ok, false);
+  assert.equal(guestTryMute.status, 403);
+  assert.equal(guestTryMute.error, 'host_only');
+
+  // Host cannot mute self or nonexistent user
+  const selfMute = hub.setParticipantMuted(snapshot.id, hId, hTok, hId, true, t0 + 40);
+  assert.equal(selfMute.ok, false);
+  assert.equal(selfMute.error, 'cannot_mute_self');
+  const missingMute = hub.setParticipantMuted(snapshot.id, hId, hTok, 'nobody', true, t0 + 50);
+  assert.equal(missingMute.ok, false);
+  assert.equal(missingMute.status, 404);
+
+  // Host mutes guest via dispatchRpc (and duplicate mute is idempotent)
+  const mutedRes = hub.dispatchRpc(
+    snapshot.id,
+    'mute_participant',
+    { targetId: gId, muted: true },
+    { participantId: hId, token: hTok },
+    t0 + 60
+  );
+  assert.equal(mutedRes.ok, true);
+  const mutedGuest = mutedRes.data.participants.find((p) => p.id === gId);
+  assert.equal(mutedGuest.hostMuted, true);
+  assert.equal(mutedGuest.voiceMuted, true);
+  const muteMsgsBefore = mutedRes.data.messages.filter((m) => m.systemCode === 'muted').length;
+  assert.equal(muteMsgsBefore, 1);
+  const dupMuteRes = hub.setParticipantMuted(snapshot.id, hId, hTok, gId, true, t0 + 65);
+  assert.equal(dupMuteRes.ok, true);
+  assert.equal(dupMuteRes.data.messages.filter((m) => m.systemCode === 'muted').length, 1);
+
+  // Host-muted guest cannot self-unmute via setVoiceState
+  const bypassAttempt = hub.setVoiceState(snapshot.id, gId, gTok, { voiceJoined: true, voiceMuted: false }, t0 + 70);
+  assert.equal(bypassAttempt.ok, true);
+  const stillMuted = bypassAttempt.data.participants.find((p) => p.id === gId);
+  assert.equal(stillMuted.hostMuted, true);
+  assert.equal(stillMuted.voiceMuted, true);
+
+  // HTTP endpoint unmutes guest
+  const server = http.createServer((req, res) => {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (hub.handleHttpRequest(req, res, reqUrl.pathname, reqUrl)) return;
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const unmuteHttp = await fetch(`${base}/api/watch-together/rooms/${snapshot.id}/mute-participant`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-WT-Participant': hId,
+        'X-WT-Token': hTok,
+      },
+      body: JSON.stringify({ targetId: gId, muted: false }),
+    }).then((r) => r.json());
+    assert.equal(unmuteHttp.ok, true);
+    assert.equal(unmuteHttp.data.participants.find((p) => p.id === gId).hostMuted, false);
+    assert.ok(unmuteHttp.data.messages.some((m) => m.systemCode === 'unmuted'));
+
+    // After host unmutes, guest can unmute themselves normally
+    const unmutedSelf = hub.setVoiceState(snapshot.id, gId, gTok, { voiceJoined: true, voiceMuted: false }, Date.now());
+    assert.equal(unmutedSelf.data.participants.find((p) => p.id === gId).voiceMuted, false);
+
+    // Promoting a host-muted guest to host via transferHost clears hostMuted so new host is not locked muted
+    const reMute = hub.setParticipantMuted(snapshot.id, hId, hTok, gId, true, Date.now());
+    assert.equal(reMute.data.participants.find((p) => p.id === gId).hostMuted, true);
+    const promoted = hub.transferHost(snapshot.id, hId, hTok, gId, Date.now());
+    assert.equal(promoted.ok, true);
+    assert.equal(promoted.data.participants.find((p) => p.id === gId).isHost, true);
+    assert.equal(promoted.data.participants.find((p) => p.id === gId).hostMuted, false);
+    const newHostUnmute = hub.setVoiceState(snapshot.id, gId, gTok, { voiceJoined: true, voiceMuted: false }, Date.now());
+    assert.equal(newHostUnmute.data.participants.find((p) => p.id === gId).voiceMuted, false);
+
+    // Same when current host leaves and a host-muted participant is auto-promoted
+    const muteOldHost = hub.setParticipantMuted(snapshot.id, gId, gTok, hId, true, Date.now());
+    assert.equal(muteOldHost.data.participants.find((p) => p.id === hId).hostMuted, true);
+    const leftRes = hub.leaveRoom(snapshot.id, gId, gTok, Date.now());
+    assert.equal(leftRes.ok, true);
+    const snapAfterLeave = hub.getRoomSnapshot(snapshot.id, hId, hTok, Date.now());
+    assert.equal(snapAfterLeave.data.participants.find((p) => p.id === hId).isHost, true);
+    assert.equal(snapAfterLeave.data.participants.find((p) => p.id === hId).hostMuted, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Voice audio helpers compute RMS level, auto-ducked volume, and PTT key labels accurately', () => {
+  // Silence (all 128) -> 0
+  assert.equal(wt.computeAudioRmsLevel(new Uint8Array([128, 128, 128, 128])), 0);
+  assert.equal(wt.computeAudioRmsLevel([]), 0);
+  // Full-scale square wave (0 and 255) -> ~1
+  const loud = wt.computeAudioRmsLevel(new Uint8Array([0, 255, 0, 255]));
+  assert.ok(loud > 0.99 && loud <= 1);
+  // Moderate signal (~0.25)
+  const mid = wt.computeAudioRmsLevel(new Uint8Array([160, 96, 160, 96]));
+  assert.ok(Math.abs(mid - 0.25) < 0.01);
+
+  // Auto-ducking volume calculation & clamping
+  assert.equal(wt.computeDuckedVolume(0.8, false), 0.8);
+  assert.equal(wt.computeDuckedVolume(0.8, true, 0.35), 0.28);
+  assert.equal(wt.computeDuckedVolume(0, true, 0.35), 0);
+  assert.equal(wt.computeDuckedVolume(1.5, false), 1);
+  assert.equal(wt.computeDuckedVolume(-0.2, true), 0);
+
+  // PTT key labels
+  assert.equal(wt.formatPttKeyLabel('KeyV'), 'V');
+  assert.equal(wt.formatPttKeyLabel('Digit4'), '4');
+  assert.equal(wt.formatPttKeyLabel('Space'), 'Space');
+  assert.equal(wt.formatPttKeyLabel(''), 'V');
+});
+
+test('UI and store wire host mute, Push-to-Talk, per-user volume, in-player chat, and auto-ducking', () => {
+  const read = (rel) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
+  const storeSrc = read('src/renderer/stores/useWatchTogetherStore.ts');
+  const panelsSrc = read('src/renderer/components/WatchTogetherRoomPanels.tsx');
+  const overlaySrc = read('src/renderer/components/WatchTogetherPlayerOverlay.tsx');
+
+  assert.match(storeSrc, /muteParticipant:/);
+  assert.match(storeSrc, /voiceInputMode/);
+  assert.match(storeSrc, /setPttActive/);
+  assert.match(storeSrc, /speakingPeerIds/);
+  assert.match(storeSrc, /autoDuckingEnabled/);
+  assert.match(storeSrc, /createAnalyser/);
+  assert.match(storeSrc, /e\.ctrlKey \|\| e\.altKey \|\| e\.metaKey/);
+  assert.match(storeSrc, /e\.stopImmediatePropagation\(\)/);
+
+  assert.match(panelsSrc, /muteParticipant\(p\.id/);
+  assert.match(panelsSrc, /voiceModeAlways/);
+  assert.match(panelsSrc, /voiceModePtt/);
+  assert.match(panelsSrc, /pttHoldBtn/);
+  assert.match(panelsSrc, /autoDuckingLabel/);
+  assert.match(panelsSrc, /setPointerCapture/);
+  assert.match(panelsSrc, /e\.key\.startsWith\('Arrow'\) && e\.stopPropagation\(\)/);
+
+  assert.match(overlaySrc, /computeDuckedVolume/);
+  assert.match(overlaySrc, /floatingMessages/);
+  assert.match(overlaySrc, /openChatDrawer/);
+  assert.match(overlaySrc, /errorKicked/);
+  assert.match(overlaySrc, /seenRoomIdRef/);
+  assert.match(overlaySrc, /volumechange/);
+  assert.match(overlaySrc, /setPointerCapture/);
 });

@@ -9,8 +9,10 @@ import {
   WatchTogetherReactionBurst,
   WatchTogetherRoomSettings,
   WatchTogetherRoomSnapshot,
+  WatchTogetherVoiceInputMode,
   WatchTogetherVoiceSignal,
   buildWatchTogetherInviteLink,
+  computeAudioRmsLevel,
   computeClockOffset,
   getExpectedPlaybackPosition,
   normalizeRoomCode,
@@ -30,8 +32,14 @@ const STORAGE_SERVER_URL_KEY = 'hdrezka_wt_server_url';
 const STORAGE_MODE_KEY = 'hdrezka_wt_mode';
 const STORAGE_NICKNAME_KEY = 'hdrezka_wt_nickname';
 const STORAGE_NOTIF_MUTED_KEY = 'hdrezka_wt_notif_muted';
+const STORAGE_VOICE_MODE_KEY = 'hdrezka_wt_voice_mode';
+const STORAGE_PTT_KEY = 'hdrezka_wt_ptt_key';
+const STORAGE_AUTO_DUCKING_KEY = 'hdrezka_wt_auto_ducking';
+const STORAGE_PEER_VOLUMES_KEY = 'hdrezka_wt_peer_volumes';
 const CLOUD_TOPIC_PREFIX = 'hdrezka/wt/v1';
 const CLOUD_LOBBY_TTL_MS = 75_000;
+const VOICE_ACTIVITY_THRESHOLD = 0.025;
+const VOICE_ACTIVITY_HOLD_MS = 700;
 
 export type WatchTogetherConnectionMode = 'cloud' | 'custom';
 
@@ -47,6 +55,9 @@ interface PeerVoiceConnection {
   audioEl: HTMLAudioElement | null;
   gainNode: GainNode | null;
   sourceNode: MediaStreamAudioSourceNode | null;
+  analyserNode: AnalyserNode | null;
+  analyserBuffer: Uint8Array<ArrayBuffer> | null;
+  lastSpokeAt: number;
   pendingIceCandidates: RTCIceCandidateInit[];
 }
 
@@ -54,6 +65,7 @@ interface PeerVoiceConnection {
 let pollAbortController: AbortController | null = null;
 let pollLoopToken = 0;
 let clockSyncTimer: ReturnType<typeof setInterval> | null = null;
+let voiceActivityTimer: ReturnType<typeof setInterval> | null = null;
 let localMicStream: MediaStream | null = null;
 let voiceAudioCtx: AudioContext | null = null;
 const voicePeers = new Map<string, PeerVoiceConnection>();
@@ -101,6 +113,47 @@ function readSavedNotifMuted(): boolean {
   }
 }
 
+function readSavedVoiceMode(): WatchTogetherVoiceInputMode {
+  try {
+    return localStorage.getItem(STORAGE_VOICE_MODE_KEY) === 'ptt' ? 'ptt' : 'always';
+  } catch {
+    return 'always';
+  }
+}
+
+function readSavedPttKey(): string {
+  try {
+    return (localStorage.getItem(STORAGE_PTT_KEY) || '').trim() || 'KeyV';
+  } catch {
+    return 'KeyV';
+  }
+}
+
+function readSavedAutoDucking(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_AUTO_DUCKING_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function readSavedPeerVolumes(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(STORAGE_PEER_VOLUMES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const n = Number(v);
+      if (Number.isFinite(n)) clean[k] = Math.max(0, Math.min(2, n));
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
 function normalizeBaseUrl(raw: string): string {
   return normalizeWatchTogetherServerUrl(raw);
 }
@@ -142,7 +195,15 @@ function getParticipantIdentity() {
   };
 }
 
+function stopVoiceActivityMonitor(): void {
+  if (voiceActivityTimer) {
+    clearInterval(voiceActivityTimer);
+    voiceActivityTimer = null;
+  }
+}
+
 function cleanupVoiceResources(): void {
+  stopVoiceActivityMonitor();
   for (const [, conn] of voicePeers.entries()) {
     try {
       conn.pc.close();
@@ -156,6 +217,7 @@ function cleanupVoiceResources(): void {
     try {
       conn.sourceNode?.disconnect();
       conn.gainNode?.disconnect();
+      conn.analyserNode?.disconnect();
     } catch {}
   }
   voicePeers.clear();
@@ -215,6 +277,11 @@ export interface WatchTogetherStoreState {
   voiceDeafened: boolean;
   voiceError: string | null;
   peerVolumes: Record<string, number>; // participantId -> 0..2
+  voiceInputMode: WatchTogetherVoiceInputMode;
+  pttKey: string;
+  pttActive: boolean;
+  autoDuckingEnabled: boolean;
+  speakingPeerIds: string[];
 
   // Actions
   initServerInfo: () => Promise<void>;
@@ -273,6 +340,7 @@ export interface WatchTogetherStoreState {
   playFromQueue: (queueItemId?: string) => Promise<boolean>;
 
   kickParticipant: (targetId: string) => Promise<boolean>;
+  muteParticipant: (targetId: string, muted: boolean) => Promise<boolean>;
   transferHost: (targetId: string) => Promise<boolean>;
 
   // Voice chat actions
@@ -281,6 +349,10 @@ export interface WatchTogetherStoreState {
   toggleVoiceMute: () => Promise<void>;
   toggleVoiceDeafen: () => void;
   setPeerVolume: (peerId: string, volume: number) => void;
+  setVoiceInputMode: (mode: WatchTogetherVoiceInputMode) => Promise<void>;
+  setPttKey: (code: string) => void;
+  setPttActive: (active: boolean) => void;
+  setAutoDuckingEnabled: (enabled: boolean) => void;
 }
 
 export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) => {
@@ -314,9 +386,79 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     }
   };
 
+  const isSelfHostMuted = (): boolean => {
+    const { room, participantId } = get();
+    if (!room || !participantId) return false;
+    return Boolean(room.participants.find((p) => p.id === participantId)?.hostMuted);
+  };
+
+  const syncLocalMicTrack = (override?: {
+    voiceJoined?: boolean;
+    voiceMuted?: boolean;
+    voiceInputMode?: WatchTogetherVoiceInputMode;
+    pttActive?: boolean;
+    hostMuted?: boolean;
+  }): boolean => {
+    const st = get();
+    const joined = override?.voiceJoined ?? st.voiceJoined;
+    const muted = override?.voiceMuted ?? st.voiceMuted;
+    const mode = override?.voiceInputMode ?? st.voiceInputMode;
+    const ptt = override?.pttActive ?? st.pttActive;
+    const hostMuted = override?.hostMuted ?? isSelfHostMuted();
+    const shouldTransmit = joined && !hostMuted && (mode === 'always' ? !muted : ptt);
+    if (localMicStream) {
+      localMicStream.getAudioTracks().forEach((tr) => {
+        tr.enabled = shouldTransmit;
+      });
+    }
+    return shouldTransmit;
+  };
+
+  const startVoiceActivityMonitor = () => {
+    if (voiceActivityTimer) return;
+    voiceActivityTimer = setInterval(() => {
+      if (voicePeers.size === 0) {
+        stopVoiceActivityMonitor();
+        if (get().speakingPeerIds.length > 0) set({ speakingPeerIds: [] });
+        return;
+      }
+      const { voiceDeafened, room, speakingPeerIds: prevSpeaking } = get();
+      const now = Date.now();
+      const nextSpeaking: string[] = [];
+
+      for (const [peerId, conn] of voicePeers.entries()) {
+        if (voiceDeafened) continue;
+        const peer = room?.participants.find((p) => p.id === peerId);
+        if (peer?.hostMuted) continue;
+        if (conn.analyserNode && conn.analyserBuffer) {
+          conn.analyserNode.getByteTimeDomainData(conn.analyserBuffer);
+          const rms = computeAudioRmsLevel(conn.analyserBuffer);
+          if (rms >= VOICE_ACTIVITY_THRESHOLD) {
+            conn.lastSpokeAt = now;
+          }
+          if (now - conn.lastSpokeAt <= VOICE_ACTIVITY_HOLD_MS) {
+            nextSpeaking.push(peerId);
+          }
+        }
+      }
+
+      nextSpeaking.sort();
+      const changed =
+        nextSpeaking.length !== prevSpeaking.length ||
+        nextSpeaking.some((id, idx) => id !== prevSpeaking[idx]);
+      if (changed) {
+        set({ speakingPeerIds: nextSpeaking });
+      }
+    }, 100);
+  };
+
   const applyPeerAudioVolume = (peerId: string, conn: PeerVoiceConnection) => {
-    const { voiceDeafened, peerVolumes } = get();
-    const vol = voiceDeafened ? 0 : (peerVolumes[peerId] ?? 1);
+    const { voiceDeafened, peerVolumes, room } = get();
+    const peerHostMuted = Boolean(room?.participants.find((p) => p.id === peerId)?.hostMuted);
+    const vol = voiceDeafened || peerHostMuted ? 0 : (peerVolumes[peerId] ?? 1);
+    if (voiceAudioCtx && voiceAudioCtx.state === 'suspended' && vol > 0) {
+      voiceAudioCtx.resume().catch(() => {});
+    }
     if (conn.gainNode) {
       conn.gainNode.gain.value = Math.max(0, Math.min(2, vol));
     } else if (conn.audioEl) {
@@ -339,8 +481,15 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     try {
       conn.sourceNode?.disconnect();
       conn.gainNode?.disconnect();
+      conn.analyserNode?.disconnect();
     } catch {}
     voicePeers.delete(peerId);
+    if (voicePeers.size === 0) {
+      stopVoiceActivityMonitor();
+      if (get().speakingPeerIds.length > 0) set({ speakingPeerIds: [] });
+    } else if (get().speakingPeerIds.includes(peerId)) {
+      set((st) => ({ speakingPeerIds: st.speakingPeerIds.filter((id) => id !== peerId) }));
+    }
   };
 
   const ensureVoicePeer = (peerId: string): PeerVoiceConnection => {
@@ -353,6 +502,9 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
       audioEl: null,
       gainNode: null,
       sourceNode: null,
+      analyserNode: null,
+      analyserBuffer: null,
+      lastSpokeAt: 0,
       pendingIceCandidates: [],
     };
     voicePeers.set(peerId, conn);
@@ -376,6 +528,21 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
 
     pc.ontrack = (ev) => {
       const stream = ev.streams?.[0] || new MediaStream([ev.track]);
+      // Clean up any prior nodes if peer renegotiated tracks
+      try {
+        conn.sourceNode?.disconnect();
+        conn.gainNode?.disconnect();
+        conn.analyserNode?.disconnect();
+        if (conn.audioEl) {
+          conn.audioEl.srcObject = null;
+          conn.audioEl.pause();
+        }
+      } catch {}
+      conn.sourceNode = null;
+      conn.gainNode = null;
+      conn.analyserNode = null;
+      conn.analyserBuffer = null;
+
       try {
         if (!voiceAudioCtx && typeof AudioContext !== 'undefined') {
           voiceAudioCtx = new AudioContext();
@@ -386,10 +553,16 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
           }
           const src = voiceAudioCtx.createMediaStreamSource(stream);
           const gain = voiceAudioCtx.createGain();
+          const analyser = voiceAudioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          analyser.smoothingTimeConstant = 0.6;
           src.connect(gain);
           gain.connect(voiceAudioCtx.destination);
+          gain.connect(analyser);
           conn.sourceNode = src;
           conn.gainNode = gain;
+          conn.analyserNode = analyser;
+          conn.analyserBuffer = new Uint8Array(analyser.fftSize);
         }
       } catch {}
 
@@ -401,6 +574,7 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
       audioEl.play().catch(() => {});
       conn.audioEl = audioEl;
       applyPeerAudioVolume(peerId, conn);
+      startVoiceActivityMonitor();
     };
 
     pc.onconnectionstatechange = () => {
@@ -522,17 +696,31 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     const voiceAllowed = snapshot.settings.voiceEnabled;
     if (!voiceAllowed && get().voiceJoined) {
       cleanupVoiceResources();
-      set({ voiceJoined: false, voiceMuted: false });
+      set({ voiceJoined: false, voiceMuted: false, pttActive: false, speakingPeerIds: [] });
     }
 
+    const hostMutedSelf = Boolean(meInRoom?.hostMuted);
     set((st) => ({
       room: snapshot,
       connectionStatus: 'connected',
       unreadChatCount: st.unreadChatCount + addedUnread,
       activeBursts: prunedBursts,
       voiceJoined: voiceAllowed ? (meInRoom?.voiceJoined ?? st.voiceJoined) : false,
-      voiceMuted: voiceAllowed ? (meInRoom?.voiceMuted ?? st.voiceMuted) : false,
+      voiceMuted: voiceAllowed
+        ? hostMutedSelf
+          ? true
+          : st.voiceInputMode === 'ptt'
+            ? !st.pttActive
+            : (meInRoom?.voiceMuted ?? st.voiceMuted)
+        : false,
+      pttActive: hostMutedSelf || !voiceAllowed ? false : st.pttActive,
     }));
+
+    // Enforce hostMuted immediately on local mic track & remote peer audio gains
+    syncLocalMicTrack({ hostMuted: hostMutedSelf });
+    for (const [peerId, conn] of voicePeers.entries()) {
+      applyPeerAudioVolume(peerId, conn);
+    }
 
     if (bursts.length > 0) {
       setTimeout(() => {
@@ -642,6 +830,8 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
             connectionStatus: 'disconnected',
             voiceJoined: false,
             voiceMuted: false,
+            pttActive: false,
+            speakingPeerIds: [],
             error: res.error || 'disconnected',
           });
           break;
@@ -872,6 +1062,8 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
             connectionStatus: 'disconnected',
             voiceJoined: false,
             voiceMuted: false,
+            pttActive: false,
+            speakingPeerIds: [],
             error: 'room_closed',
           });
         }
@@ -896,6 +1088,8 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
             connectionStatus: 'disconnected',
             voiceJoined: false,
             voiceMuted: false,
+            pttActive: false,
+            speakingPeerIds: [],
             error: 'kicked',
           });
         }
@@ -1035,7 +1229,12 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     voiceMuted: false,
     voiceDeafened: false,
     voiceError: null,
-    peerVolumes: {},
+    peerVolumes: readSavedPeerVolumes(),
+    voiceInputMode: readSavedVoiceMode(),
+    pttKey: readSavedPttKey(),
+    pttActive: false,
+    autoDuckingEnabled: readSavedAutoDucking(),
+    speakingPeerIds: [],
 
     initServerInfo: async () => {
       const saved = readSavedServerUrl();
@@ -1443,6 +1642,8 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
         voiceJoined: false,
         voiceMuted: false,
         voiceDeafened: false,
+        pttActive: false,
+        speakingPeerIds: [],
         activeBursts: [],
         unreadChatCount: 0,
         localSpeedOverride: null,
@@ -1710,6 +1911,21 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
       return false;
     },
 
+    muteParticipant: async (targetId, muted) => {
+      const { room } = get();
+      if (!room) return false;
+      const res = await runRoomAction<WatchTogetherRoomSnapshot>(
+        `/api/watch-together/rooms/${encodeURIComponent(room.id)}/mute-participant`,
+        'mute_participant',
+        { targetId, muted }
+      );
+      if (res.ok && res.data) {
+        applyRoomSnapshot(res.data);
+        return true;
+      }
+      return false;
+    },
+
     transferHost: async (targetId) => {
       const { room } = get();
       if (!room) return false;
@@ -1770,10 +1986,13 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
         return false;
       }
 
+      const initialMuted = get().voiceInputMode === 'ptt' || isSelfHostMuted();
+      syncLocalMicTrack({ voiceJoined: true, voiceMuted: initialMuted, pttActive: false });
+
       const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-state`,
         'voice_state',
-        { voiceJoined: true, voiceMuted: false }
+        { voiceJoined: true, voiceMuted: initialMuted }
       );
       if (!res.ok || !res.data) {
         cleanupVoiceResources();
@@ -1781,7 +2000,8 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
         return false;
       }
 
-      set({ voiceJoined: true, voiceMuted: false, voiceError: null });
+      set({ voiceJoined: true, voiceMuted: initialMuted, pttActive: false, voiceError: null });
+      syncLocalMicTrack({ voiceJoined: true, voiceMuted: initialMuted, pttActive: false });
       applyRoomSnapshot(res.data);
       return true;
     },
@@ -1789,7 +2009,7 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     leaveVoice: async () => {
       const { room } = get();
       cleanupVoiceResources();
-      set({ voiceJoined: false, voiceMuted: false, voiceDeafened: false });
+      set({ voiceJoined: false, voiceMuted: false, voiceDeafened: false, pttActive: false, speakingPeerIds: [] });
       if (room) {
         const res = await runRoomAction<WatchTogetherRoomSnapshot>(
           `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-state`,
@@ -1801,14 +2021,12 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
     },
 
     toggleVoiceMute: async () => {
-      const { room, voiceJoined, voiceMuted } = get();
+      const { room, voiceJoined, voiceMuted, voiceInputMode } = get();
       if (!room || !voiceJoined) return;
+      if (isSelfHostMuted()) return;
+      if (voiceInputMode === 'ptt') return;
       const nextMuted = !voiceMuted;
-      if (localMicStream) {
-        localMicStream.getAudioTracks().forEach((tr) => {
-          tr.enabled = !nextMuted;
-        });
-      }
+      syncLocalMicTrack({ voiceMuted: nextMuted });
       set({ voiceMuted: nextMuted });
       const res = await runRoomAction<WatchTogetherRoomSnapshot>(
         `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-state`,
@@ -1820,7 +2038,7 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
 
     toggleVoiceDeafen: () => {
       const next = !get().voiceDeafened;
-      set({ voiceDeafened: next });
+      set({ voiceDeafened: next, ...(next ? { speakingPeerIds: [] } : {}) });
       for (const [peerId, conn] of voicePeers.entries()) {
         applyPeerAudioVolume(peerId, conn);
       }
@@ -1828,11 +2046,124 @@ export const useWatchTogetherStore = create<WatchTogetherStoreState>((set, get) 
 
     setPeerVolume: (peerId, volume) => {
       const clamped = Math.max(0, Math.min(2, Number(volume) || 0));
-      set((st) => ({
-        peerVolumes: { ...st.peerVolumes, [peerId]: clamped },
-      }));
+      set((st) => {
+        const nextVolumes = { ...st.peerVolumes, [peerId]: clamped };
+        try {
+          localStorage.setItem(STORAGE_PEER_VOLUMES_KEY, JSON.stringify(nextVolumes));
+        } catch {}
+        return { peerVolumes: nextVolumes };
+      });
       const conn = voicePeers.get(peerId);
       if (conn) applyPeerAudioVolume(peerId, conn);
     },
+
+    setVoiceInputMode: async (mode) => {
+      const nextMode: WatchTogetherVoiceInputMode = mode === 'ptt' ? 'ptt' : 'always';
+      try {
+        localStorage.setItem(STORAGE_VOICE_MODE_KEY, nextMode);
+      } catch {}
+      const { room, voiceJoined } = get();
+      const nextMuted = nextMode === 'ptt' ? true : isSelfHostMuted();
+      set({ voiceInputMode: nextMode, pttActive: false, voiceMuted: nextMuted });
+      syncLocalMicTrack({ voiceInputMode: nextMode, pttActive: false, voiceMuted: nextMuted });
+      if (room && voiceJoined) {
+        const res = await runRoomAction<WatchTogetherRoomSnapshot>(
+          `/api/watch-together/rooms/${encodeURIComponent(room.id)}/voice-state`,
+          'voice_state',
+          { voiceJoined: true, voiceMuted: nextMuted }
+        );
+        if (res.ok && res.data) applyRoomSnapshot(res.data);
+      }
+    },
+
+    setPttKey: (code) => {
+      const clean = String(code || '').trim() || 'KeyV';
+      try {
+        localStorage.setItem(STORAGE_PTT_KEY, clean);
+      } catch {}
+      if (get().pttActive) {
+        get().setPttActive(false);
+      }
+      set({ pttKey: clean, pttActive: false });
+      syncLocalMicTrack({ pttActive: false });
+    },
+
+    setPttActive: (active) => {
+      const st = get();
+      if (!st.voiceJoined || st.voiceInputMode !== 'ptt') return;
+      const nextActive = Boolean(active) && !isSelfHostMuted();
+      if (st.pttActive === nextActive) return;
+      if (nextActive && voiceAudioCtx && voiceAudioCtx.state === 'suspended') {
+        voiceAudioCtx.resume().catch(() => {});
+      }
+      const nextMuted = !nextActive;
+      set({ pttActive: nextActive, voiceMuted: nextMuted });
+      syncLocalMicTrack({ pttActive: nextActive, voiceMuted: nextMuted });
+      if (st.room) {
+        runRoomAction<WatchTogetherRoomSnapshot>(
+          `/api/watch-together/rooms/${encodeURIComponent(st.room.id)}/voice-state`,
+          'voice_state',
+          { voiceJoined: true, voiceMuted: nextMuted }
+        )
+          .then((res) => {
+            if (res.ok && res.data) applyRoomSnapshot(res.data);
+          })
+          .catch(() => {});
+      }
+    },
+
+    setAutoDuckingEnabled: (enabled) => {
+      const next = Boolean(enabled);
+      try {
+        localStorage.setItem(STORAGE_AUTO_DUCKING_KEY, next ? '1' : '0');
+      } catch {}
+      set({ autoDuckingEnabled: next });
+    },
   };
 });
+
+// Global Push-to-Talk keyboard listeners (active whenever user is in voice with PTT mode)
+if (typeof window !== 'undefined') {
+  const isTypingTarget = (target: EventTarget | null): boolean => {
+    const el = target as HTMLElement | null;
+    if (!el) return false;
+    return Boolean(
+      (el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range') ||
+        el.tagName === 'TEXTAREA' ||
+        el.isContentEditable
+    );
+  };
+
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (document.documentElement.dataset.recordingShortcut === 'true') return;
+      if (isTypingTarget(e.target)) return;
+      const st = useWatchTogetherStore.getState();
+      if (!st.voiceJoined || st.voiceInputMode !== 'ptt') return;
+      if (e.code === st.pttKey) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) {
+          st.setPttActive(true);
+        }
+      }
+    },
+    true
+  );
+
+  window.addEventListener('keyup', (e) => {
+    const st = useWatchTogetherStore.getState();
+    if (st.pttActive && e.code === st.pttKey) {
+      st.setPttActive(false);
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    const st = useWatchTogetherStore.getState();
+    if (st.pttActive) {
+      st.setPttActive(false);
+    }
+  });
+}

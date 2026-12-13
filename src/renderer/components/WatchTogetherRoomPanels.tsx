@@ -21,8 +21,10 @@ import {
   Shield,
   Film,
   Loader2,
+  Keyboard,
+  Radio,
 } from 'lucide-react';
-import { QUICK_REACTION_EMOJIS } from '../../shared/watchTogether';
+import { QUICK_REACTION_EMOJIS, formatPttKeyLabel } from '../../shared/watchTogether';
 import { useWatchTogetherStore } from '../stores/useWatchTogetherStore';
 import { useTranslation } from '../i18n';
 
@@ -34,7 +36,10 @@ function formatMessageTime(ts: number): string {
   }
 }
 
-export const WatchTogetherChatPanel: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+export const WatchTogetherChatPanel: React.FC<{ compact?: boolean; autoFocusInput?: boolean }> = ({
+  compact = false,
+  autoFocusInput = false,
+}) => {
   const { t } = useTranslation();
   const {
     room,
@@ -52,11 +57,18 @@ export const WatchTogetherChatPanel: React.FC<{ compact?: boolean }> = ({ compac
   const [sending, setSending] = useState(false);
   const [reactingMsgId, setReactingMsgId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     markChatRead();
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [room?.messages.length, markChatRead]);
+
+  useEffect(() => {
+    if (autoFocusInput) {
+      inputRef.current?.focus();
+    }
+  }, [autoFocusInput]);
 
   if (!room) return null;
 
@@ -235,9 +247,13 @@ export const WatchTogetherChatPanel: React.FC<{ compact?: boolean }> = ({ compac
       {/* Input */}
       <form onSubmit={handleSend} className="flex items-center gap-2 pt-2.5 mt-2 border-t border-white/[0.07]">
         <input
+          ref={inputRef}
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.code !== 'Escape') e.stopPropagation();
+          }}
           placeholder={t.watchTogether.chatPlaceholder}
           maxLength={1000}
           className="flex-1 min-w-0 px-3.5 py-2 rounded-2xl bg-black/45 border border-white/12 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-brand-ember/60"
@@ -266,18 +282,54 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
     voiceDeafened,
     voiceError,
     peerVolumes,
+    voiceInputMode,
+    pttKey,
+    pttActive,
+    autoDuckingEnabled,
+    speakingPeerIds,
     joinVoice,
     leaveVoice,
     toggleVoiceMute,
     toggleVoiceDeafen,
     setPeerVolume,
+    setVoiceInputMode,
+    setPttKey,
+    setPttActive,
+    setAutoDuckingEnabled,
     kickParticipant,
+    muteParticipant,
     transferHost,
   } = useWatchTogetherStore();
+
+  const [recordingPttKey, setRecordingPttKey] = useState(false);
+
+  useEffect(() => {
+    if (!recordingPttKey) return;
+    document.documentElement.dataset.recordingShortcut = 'true';
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        setRecordingPttKey(false);
+        return;
+      }
+      if (e.code && !['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'].includes(e.code)) {
+        setPttKey(e.code);
+        setRecordingPttKey(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      delete document.documentElement.dataset.recordingShortcut;
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [recordingPttKey, setPttKey]);
 
   if (!room) return null;
 
   const isHost = room.hostId === participantId;
+  const meInRoom = room.participants.find((p) => p.id === participantId);
+  const isSelfHostMuted = Boolean(meInRoom?.hostMuted);
   const voiceCount = room.participants.filter((p) => p.voiceJoined).length;
 
   return (
@@ -298,6 +350,13 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
           <p className="text-xs text-zinc-400">{t.watchTogether.voiceDisabledByHost}</p>
         ) : (
           <>
+            {isSelfHostMuted && (
+              <div className="px-2.5 py-1.5 rounded-xl bg-red-500/15 border border-red-500/35 text-[11px] font-semibold text-red-200 flex items-center gap-1.5">
+                <MicOff className="w-3.5 h-3.5 shrink-0 text-red-400" />
+                <span>{t.watchTogether.voiceHostMutedNotice}</span>
+              </div>
+            )}
+
             <div className="flex items-center flex-wrap gap-2">
               {!voiceJoined ? (
                 <button
@@ -318,18 +377,21 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
                     <PhoneOff className="w-3.5 h-3.5" />
                     <span>{t.watchTogether.voiceLeaveBtn}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleVoiceMute()}
-                    title={voiceMuted ? t.watchTogether.voiceUnmuteBtn : t.watchTogether.voiceMuteBtn}
-                    className={`p-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                      voiceMuted
-                        ? 'bg-amber-500/25 border-amber-400/40 text-amber-200'
-                        : 'bg-white/[0.07] border-white/12 text-white hover:bg-white/[0.14]'
-                    }`}
-                  >
-                    {voiceMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                  </button>
+                  {voiceInputMode === 'always' && (
+                    <button
+                      type="button"
+                      disabled={isSelfHostMuted}
+                      onClick={() => toggleVoiceMute()}
+                      title={voiceMuted ? t.watchTogether.voiceUnmuteBtn : t.watchTogether.voiceMuteBtn}
+                      className={`p-2 rounded-xl border text-xs font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        voiceMuted || isSelfHostMuted
+                          ? 'bg-amber-500/25 border-amber-400/40 text-amber-200'
+                          : 'bg-white/[0.07] border-white/12 text-white hover:bg-white/[0.14]'
+                      }`}
+                    >
+                      {voiceMuted || isSelfHostMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => toggleVoiceDeafen()}
@@ -345,6 +407,90 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
                 </>
               )}
             </div>
+
+            {/* Voice input mode toggle: Always On vs Push-to-Talk */}
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/40 border border-white/[0.07]">
+              <button
+                type="button"
+                onClick={() => setVoiceInputMode('always')}
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  voiceInputMode === 'always' ? 'btn-ember text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Radio className="w-3 h-3 shrink-0" />
+                <span className="truncate">{t.watchTogether.voiceModeAlways}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoiceInputMode('ptt')}
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  voiceInputMode === 'ptt' ? 'btn-ember text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Keyboard className="w-3 h-3 shrink-0" />
+                <span className="truncate">{t.watchTogether.voiceModePtt}</span>
+              </button>
+            </div>
+
+            {/* Push-to-Talk hold button + keybind selector */}
+            {voiceInputMode === 'ptt' && (
+              <div className="space-y-1.5">
+                {voiceJoined && (
+                  <button
+                    type="button"
+                    disabled={isSelfHostMuted}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      try {
+                        e.currentTarget.setPointerCapture?.(e.pointerId);
+                      } catch {}
+                      setPttActive(true);
+                    }}
+                    onPointerUp={() => setPttActive(false)}
+                    onPointerCancel={() => setPttActive(false)}
+                    onLostPointerCapture={() => setPttActive(false)}
+                    className={`w-full py-2.5 px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-2 touch-none select-none cursor-pointer transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
+                      pttActive
+                        ? 'bg-emerald-500/30 border-emerald-400/70 text-emerald-100 shadow-[0_0_16px_rgba(16,185,129,0.35)]'
+                        : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 text-zinc-100'
+                    }`}
+                  >
+                    <Mic className={`w-4 h-4 ${pttActive ? 'text-emerald-300 animate-pulse' : 'text-brand-orange'}`} />
+                    <span>{pttActive ? t.watchTogether.pttActiveBtn : t.watchTogether.pttHoldBtn}</span>
+                  </button>
+                )}
+                <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+                  <span>
+                    {recordingPttKey
+                      ? t.watchTogether.pttPressKeyPrompt
+                      : t.watchTogether.pttKeyLabel.replace('{key}', formatPttKeyLabel(pttKey))}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRecordingPttKey((v) => !v)}
+                    className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                      recordingPttKey
+                        ? 'bg-brand-ember/30 border-brand-ember/60 text-white'
+                        : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-zinc-200'
+                    }`}
+                  >
+                    {recordingPttKey ? '...' : formatPttKeyLabel(pttKey)}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Auto-ducking toggle */}
+            <label className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06] text-[11px] text-zinc-300 cursor-pointer select-none">
+              <span className="leading-snug">{t.watchTogether.autoDuckingLabel}</span>
+              <input
+                type="checkbox"
+                checked={autoDuckingEnabled}
+                onChange={(e) => setAutoDuckingEnabled(e.target.checked)}
+                className="w-3.5 h-3.5 accent-[#FF333D] shrink-0"
+              />
+            </label>
+
             {voiceError && <p className="text-[11px] text-amber-300">{voiceError}</p>}
           </>
         )}
@@ -355,25 +501,39 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
         {room.participants.map((p) => {
           const isMe = p.id === participantId;
           const vol = peerVolumes[p.id] ?? 1;
+          const isSpeaking = speakingPeerIds.includes(p.id) || (isMe && voiceJoined && !isSelfHostMuted && (voiceInputMode === 'ptt' ? pttActive : !voiceMuted));
+          const effectivelyMuted = Boolean(p.voiceMuted || p.hostMuted);
           return (
             <div
               key={p.id}
-              className="p-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.07] space-y-2"
+              className={`p-2.5 rounded-2xl border space-y-2 transition-colors ${
+                speakingPeerIds.includes(p.id)
+                  ? 'bg-emerald-500/[0.08] border-emerald-400/40'
+                  : 'bg-white/[0.04] border-white/[0.07]'
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold text-white shrink-0 relative"
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold text-white shrink-0 relative ${
+                      speakingPeerIds.includes(p.id) ? 'ring-2 ring-emerald-400 ring-offset-1 ring-offset-[#140E12]' : ''
+                    }`}
                     style={{ background: p.avatarColor || '#FF333D' }}
                   >
                     {p.avatarEmoji || p.name.slice(0, 1).toUpperCase()}
-                    {p.voiceJoined && (
+                    {(p.voiceJoined || p.hostMuted) && (
                       <span
                         className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full flex items-center justify-center border border-[#140E12] ${
-                          p.voiceMuted ? 'bg-amber-500' : 'bg-emerald-500'
+                          p.hostMuted
+                            ? 'bg-red-500'
+                            : effectivelyMuted
+                              ? 'bg-amber-500'
+                              : isSpeaking
+                                ? 'bg-emerald-400'
+                                : 'bg-emerald-500'
                         }`}
                       >
-                        {p.voiceMuted ? (
+                        {effectivelyMuted ? (
                           <MicOff className="w-2 h-2 text-black" />
                         ) : (
                           <Mic className="w-2 h-2 text-black" />
@@ -396,7 +556,7 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 text-[10px] text-zinc-400 mt-0.5">
+                    <div className="flex items-center flex-wrap gap-1.5 text-[10px] text-zinc-400 mt-0.5">
                       <span className="inline-flex items-center gap-1">
                         {p.platform === 'android' ? (
                           <Smartphone className="w-3 h-3" />
@@ -407,6 +567,17 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
                         )}
                         {p.platform}
                       </span>
+                      {p.hostMuted && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-300 text-[9px] font-bold">
+                          <MicOff className="w-2.5 h-2.5" />
+                          {t.watchTogether.hostMutedBadge}
+                        </span>
+                      )}
+                      {speakingPeerIds.includes(p.id) && !p.hostMuted && (
+                        <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                          {t.watchTogether.speakingLabel}
+                        </span>
+                      )}
                       {p.buffering && (
                         <span className="inline-flex items-center gap-1 text-amber-300">
                           <Loader2 className="w-2.5 h-2.5 animate-spin" />
@@ -419,6 +590,19 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
 
                 {isHost && !isMe && (
                   <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => muteParticipant(p.id, !p.hostMuted)}
+                      title={p.hostMuted ? t.watchTogether.unmuteParticipantBtn : t.watchTogether.muteParticipantBtn}
+                      aria-label={p.hostMuted ? t.watchTogether.unmuteParticipantBtn : t.watchTogether.muteParticipantBtn}
+                      className={`p-1.5 rounded-lg cursor-pointer ${
+                        p.hostMuted
+                          ? 'bg-red-500/25 text-red-300 hover:bg-red-500/40'
+                          : 'bg-white/[0.06] hover:bg-amber-500/25 text-zinc-400 hover:text-amber-300'
+                      }`}
+                    >
+                      {p.hostMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                    </button>
                     <button
                       type="button"
                       onClick={() => transferHost(p.id)}
@@ -441,10 +625,17 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
                 )}
               </div>
 
-              {/* Per-participant volume slider when both are in voice */}
+              {/* Per-participant volume slider (0%..200%) */}
               {voiceJoined && p.voiceJoined && !isMe && (
                 <div className="flex items-center gap-2 pt-1 border-t border-white/[0.06]">
-                  <Volume2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => setPeerVolume(p.id, vol > 0 ? 0 : 1)}
+                    title={t.watchTogether.voiceVolumeLabel}
+                    className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer shrink-0"
+                  >
+                    {vol <= 0 ? <VolumeX className="w-3.5 h-3.5 text-red-300" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  </button>
                   <input
                     type="range"
                     min={0}
@@ -452,6 +643,7 @@ export const WatchTogetherParticipantsVoicePanel: React.FC = () => {
                     step={0.05}
                     value={vol}
                     onChange={(e) => setPeerVolume(p.id, Number(e.target.value))}
+                    onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}
                     aria-label={t.watchTogether.voiceVolumeLabel}
                     className="ember-range flex-1 h-1.5"
                   />

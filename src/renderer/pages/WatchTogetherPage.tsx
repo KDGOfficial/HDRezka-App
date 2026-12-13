@@ -133,6 +133,7 @@ export const WatchTogetherPage: React.FC = () => {
     if (code === 'invalid_password') return t.watchTogether.errorInvalidPassword;
     if (code === 'room_full') return t.watchTogether.errorRoomFull;
     if (code === 'invites_disabled') return t.watchTogether.errorInvitesDisabled;
+    if (code === 'kicked') return t.watchTogether.errorKicked;
     if (
       code === 'network_error' ||
       code === 'no_server_url' ||
