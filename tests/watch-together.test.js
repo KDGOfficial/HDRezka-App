@@ -449,6 +449,10 @@ test('Watch Together is wired across syncServer, Electron deep links, AndroidMan
   assert.match(read('android/app/src/main/AndroidManifest.xml'), /android:scheme="hdrezka"/);
   assert.match(read('android/app/src/main/AndroidManifest.xml'), /RECORD_AUDIO/);
   assert.match(read('src/renderer/components/Sidebar.tsx'), /watchTogether/);
+  assert.match(
+    read('src/renderer/components/Sidebar.tsx'),
+    /id:\s*'erotica'[^}]*section:\s*'main'[\s\S]*?id:\s*'watchTogether'[^}]*section:\s*'main'[\s\S]*?id:\s*'collections'/
+  );
   assert.match(read('src/renderer/components/MobileNav.tsx'), /watchTogether/);
   assert.match(read('src/renderer/App.tsx'), /WatchTogetherPage/);
   assert.match(read('src/renderer/components/VideoPlayer.tsx'), /WatchTogetherPlayerOverlay/);

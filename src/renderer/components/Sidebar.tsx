@@ -35,13 +35,13 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'home', key: 'home', icon: Home, section: 'main' },
   { id: 'whatToWatch', key: 'whatToWatch', icon: Wand2, section: 'main' },
-  { id: 'watchTogether', key: 'watchTogether', icon: Users, section: 'main' },
   { id: 'catalog', key: 'catalog', icon: Compass, section: 'main' },
   { id: 'films', key: 'films', icon: Film, section: 'main' },
   { id: 'series', key: 'series', icon: Tv, section: 'main' },
   { id: 'cartoons', key: 'cartoons', icon: Smile, section: 'main' },
   { id: 'animation', key: 'animation', icon: Sparkles, section: 'main' },
   { id: 'erotica', key: 'erotica', icon: Flame, section: 'main' },
+  { id: 'watchTogether', key: 'watchTogether', icon: Users, section: 'main' },
 
   { id: 'collections', key: 'collections', icon: Layers, section: 'library' },
   { id: 'favorites', key: 'favorites', icon: Heart, section: 'library' },
