@@ -961,7 +961,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.19.0';
+  public version = '0.19.1';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -2499,6 +2499,22 @@ export class RezkaProvider implements IProvider {
     }
   }
 
+  public isPlayableYummyVideo(v: any): boolean {
+    const u = String(v?.iframe_url || '').trim();
+    const p = String(v?.data?.player || '').toLowerCase().trim();
+    return u.length > 4 && !/iframe(?:cvh|vk)/i.test(u) && p !== 'плеер cvh' && p !== 'плеер vk';
+  }
+
+  public rankYummyPlayer(v: any): number {
+    const p = String(v?.data?.player || '').toLowerCase();
+    const u = String(v?.iframe_url || '').toLowerCase();
+    if (p.includes('kodik') || u.includes('kodik') || u.includes('aniqit')) return 5;
+    if (p.includes('alloha') || u.includes('alloha')) return 3;
+    if (p.includes('aksor') || u.includes('aksor')) return 2;
+    if (p.includes('youtube') || u.includes('youtube')) return 1;
+    return 0;
+  }
+
   public async getYummyAnimeStream(params: {
     mediaId?: string;
     title?: string;
@@ -2570,11 +2586,7 @@ export class RezkaProvider implements IProvider {
       return null;
     }
 
-    const valid = vids.filter((v) => {
-      const u = String(v?.iframe_url || '').trim();
-      const p = String(v?.data?.player || '').toLowerCase();
-      return u.length > 4 && !/iframecvh/i.test(u) && p !== 'плеер cvh';
-    });
+    const valid = vids.filter((v) => this.isPlayableYummyVideo(v));
     if (valid.length === 0) {
       try {
         const ir = await appFetch(`https://api.yani.tv/anime/${animeId}`, {
@@ -2616,40 +2628,38 @@ export class RezkaProvider implements IProvider {
       }
     }
 
-    const playerRank = (v: any) => {
-      const p = String(v?.data?.player || '').toLowerCase();
-      const u = String(v?.iframe_url || '').toLowerCase();
-      if (p.includes('kodik') || u.includes('kodik') || u.includes('aniqit')) return 5;
-      if (p.includes('aksor') || u.includes('aksor')) return 3;
-      if (p.includes('alloha') || u.includes('alloha')) return 2;
-      if (p.includes('youtube') || u.includes('youtube')) return 1;
-      return 0;
-    };
+    const sortedDubPool = [...dubPool].sort((a, b) => this.rankYummyPlayer(b) - this.rankYummyPlayer(a));
 
-    const chosen = [...dubPool].sort((a, b) => playerRank(b) - playerRank(a))[0];
-    const embedUrl = this.normalizeYummyEmbedUrl(String(chosen?.iframe_url || ''));
-    if (!embedUrl) return null;
-
-    if (/(?:kodik|aniqit)/i.test(embedUrl)) {
-      const directStreams = await this.extractKodikDirectStreams(embedUrl, 'https://yummyani.me/');
-      if (directStreams.length > 0) {
-        return {
-          streams: directStreams,
-          subtitles: [],
-          isAlternative: true,
-          sourceName: 'Kodik (HD)',
-        };
+    for (const cand of sortedDubPool) {
+      const embedUrl = this.normalizeYummyEmbedUrl(String(cand?.iframe_url || ''));
+      if (!embedUrl) continue;
+      if (/(?:kodik|aniqit)/i.test(embedUrl)) {
+        const directStreams = await this.extractKodikDirectStreams(embedUrl, 'https://yummyani.me/');
+        if (directStreams.length > 0) {
+          return {
+            streams: directStreams,
+            subtitles: [],
+            isAlternative: true,
+            sourceName: 'Kodik (HD)',
+          };
+        }
       }
     }
 
-    return {
-      streams: [],
-      subtitles: [],
-      embedUrl,
-      embedReferer: 'https://yummyani.me/',
-      isAlternative: true,
-      sourceName: String(chosen?.data?.player || 'YummyAnime').trim(),
-    };
+    for (const cand of sortedDubPool) {
+      const embedUrl = this.normalizeYummyEmbedUrl(String(cand?.iframe_url || ''));
+      if (!embedUrl) continue;
+      return {
+        streams: [],
+        subtitles: [],
+        embedUrl,
+        embedReferer: 'https://yummyani.me/',
+        isAlternative: true,
+        sourceName: String(cand?.data?.player || 'YummyAnime').trim(),
+      };
+    }
+
+    return null;
   }
 
   public parseYummyAnimeItems(list: any[]): MediaItem[] {
@@ -3195,14 +3205,24 @@ export class RezkaProvider implements IProvider {
 
         const mediaKey = `yani-${animeId}`;
         const translators: Translator[] = [];
-        const seenDubs = new Set<string>();
+        const dubBestRank = new Map<string, { name: string; rank: number; isSub: boolean; order: number }>();
+        let dubOrder = 0;
         const collectVids = (vids: any[], sNum: number) => {
           const epMap = new Map<number, { id: number; episodeId: number; seasonId: number; title: string }>();
           for (const v of vids) {
-            const dub = String(v?.data?.dubbing || v?.data?.player || 'Озвучка').trim();
-            if (dub && !seenDubs.has(dub.toLowerCase())) {
-              seenDubs.add(dub.toLowerCase());
-              translators.push({ id: translators.length + 1, name: dub, premium: false });
+            if (this.isPlayableYummyVideo(v)) {
+              const dub = String(v?.data?.dubbing || v?.data?.player || 'Озвучка').trim();
+              const key = dub.toLowerCase();
+              const rank = this.rankYummyPlayer(v);
+              const isSub = /(?:субтитр|sub)/i.test(dub);
+              if (dub) {
+                const prev = dubBestRank.get(key);
+                if (!prev) {
+                  dubBestRank.set(key, { name: dub, rank, isSub, order: dubOrder++ });
+                } else if (rank > prev.rank) {
+                  prev.rank = rank;
+                }
+              }
             }
             const epNum = parseInt(String(v?.number || '0'), 10);
             if (epNum > 0 && !epMap.has(epNum)) {
@@ -3255,6 +3275,12 @@ export class RezkaProvider implements IProvider {
           this.recordAnimeSeasonLink(mediaKey, 1, { yummyId: String(animeId) });
           const episodes = collectVids(baseVids, 1);
           seasons = episodes.length > 0 ? [{ id: 1, title: 'Сезон 1', episodes }] : undefined;
+        }
+        const sortedDubs = Array.from(dubBestRank.values()).sort(
+          (a, b) => b.rank - a.rank || Number(a.isSub) - Number(b.isSub) || a.order - b.order
+        );
+        for (const d of sortedDubs) {
+          translators.push({ id: translators.length + 1, name: d.name, premium: false });
         }
         if (translators.length === 0) {
           translators.push({ id: 1, name: 'Озвучка / Субтитры', premium: false });

@@ -462,5 +462,5 @@ test('VideoPlayer imports ListVideo from lucide-react and avoids nonexistent t.p
   const fs = require('node:fs');
   const vpSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/VideoPlayer.tsx'), 'utf8');
   assert.match(vpSrc, /\bListVideo\b[\s\S]*from 'lucide-react'/);
-  assert.doesNotMatch(vpSrc, /t\.player\.voiceover/);
+  assert.doesNotMatch(vpSrc, /t\.player\.voiceover\b/);
 });

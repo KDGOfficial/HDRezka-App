@@ -644,6 +644,11 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
               <div className="text-xs text-zinc-500 py-2">{t.details.voiceoverNotFound}</div>
             )}
           </div>
+          {translators.length > 1 && (
+            <p className="text-[11px] text-zinc-400 mt-2.5 leading-relaxed">
+              {t.player.voiceoverFallbackHint}
+            </p>
+          )}
         </div>
       )}
 

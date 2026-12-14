@@ -203,6 +203,7 @@ export const VideoPlayer: React.FC = () => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const webviewRef = useRef<any>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -1748,6 +1749,21 @@ export const VideoPlayer: React.FC = () => {
     }
   }, [isOpen, currentEmbedUrl, isLoading, error, mediaDetails?.id, seasonId, episodeId, translatorId]);
 
+  // Surface embedded webview load failures into the Error State so users can switch voiceover
+  useEffect(() => {
+    const wv = webviewRef.current;
+    if (!wv || !currentEmbedUrl || !isElectronPlatform()) return;
+    const onFailLoad = (e: any) => {
+      if (e?.isMainFrame && e?.errorCode !== -3) {
+        usePlayerStore.setState({ error: t.player.errorLoadStream });
+      }
+    };
+    wv.addEventListener('did-fail-load', onFailLoad);
+    return () => {
+      wv.removeEventListener('did-fail-load', onFailLoad);
+    };
+  }, [currentEmbedUrl, t.player.errorLoadStream]);
+
   // Keyboard controls (customizable via Settings)
   useEffect(() => {
     if (!isOpen) return;
@@ -2302,6 +2318,11 @@ export const VideoPlayer: React.FC = () => {
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                {mediaDetails.translators.length > 1 && (
+                  <p className="text-[11px] text-zinc-400 px-1 pb-1 leading-snug">
+                    {t.player.voiceoverFallbackHint}
+                  </p>
+                )}
                 {mediaDetails.translators.map((tr) => (
                   <button
                     key={tr.id}
@@ -2387,6 +2408,7 @@ export const VideoPlayer: React.FC = () => {
             {isElectronPlatform() ? (
               /* @ts-ignore Electron webview element */
               <webview
+                ref={webviewRef}
                 key={currentEmbedUrl}
                 src={currentEmbedUrl}
                 httpreferrer={currentEmbedReferer || 'https://yummyani.me/'}
@@ -2636,6 +2658,9 @@ export const VideoPlayer: React.FC = () => {
               <span className="block w-full text-center text-xs font-bold text-zinc-400 uppercase tracking-wider">
                 {t.player.tryAnotherVoiceover.replace('{count}', String(mediaDetails.translators.length))}
               </span>
+              <p className="text-[11px] text-zinc-400 text-center max-w-md mx-auto leading-relaxed">
+                {t.player.voiceoverFallbackHint}
+              </p>
               <HorizontalSlider
                 ariaLabel={t.player.selectVoiceover}
                 compact
@@ -3413,6 +3438,11 @@ export const VideoPlayer: React.FC = () => {
                 <span>{t.player.selectVoiceover}</span>
                 <span className="font-mono text-zinc-400 tabular-nums">{mediaDetails.translators.length}</span>
               </div>
+              {mediaDetails.translators.length > 1 && (
+                <p className="text-[11px] text-zinc-400 px-1 leading-snug">
+                  {t.player.voiceoverFallbackHint}
+                </p>
+              )}
               {mediaDetails.translators.length > 6 && (
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
