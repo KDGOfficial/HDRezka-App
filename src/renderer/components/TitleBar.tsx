@@ -103,7 +103,14 @@ export const TitleBar: React.FC = () => {
       setIsMax((prev) => !prev);
     }
   };
-  const handleClose = () => window.api?.close();
+  const handleClose = () => {
+    const playerState = usePlayerStore.getState();
+    if (playerState.isOpen) {
+      playerState.closePlayer();
+      return;
+    }
+    window.api?.close();
+  };
 
   const handleTogglePin = async () => {
     if (window.api?.setAlwaysOnTop) {

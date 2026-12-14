@@ -2044,8 +2044,7 @@ export const VideoPlayer: React.FC = () => {
   };
 
   const handleWindowClose = () => {
-    persistProgress();
-    window.api?.close?.();
+    handleClose();
   };
 
   const renderDesktopWindowControls = () => {

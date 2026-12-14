@@ -270,7 +270,7 @@ test('WatchTogetherHub handles chat, reactions, delete permissions, queue voting
   assert.equal(voted.data.queue[0].votes.length, 2);
 
   // Play top-voted item from queue
-  const played = hub.playFromQueue(room.id, hId, hTok, undefined, 1901);
+  const played = hub.playFromQueue(room.id, hId, hTok, undefined, 1902);
   assert.equal(played.data.media.mediaId, 'm2');
   assert.equal(played.data.queue.length, 1);
 
