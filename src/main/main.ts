@@ -1,5 +1,5 @@
 import { app, BrowserWindow, net, session, webContents, webFrameMain } from 'electron';
-import { createMainWindow, getMainWindow } from './window';
+import { createMainWindow, getMainWindow, handleFullscreenEscapeInput } from './window';
 import { registerIpcHandlers, runPendingUpdateOnExit } from './ipc';
 import { AppDatabase } from './database';
 import { ProviderManager } from '../core/providers/manager';
@@ -376,6 +376,7 @@ if (!gotTheLock) {
           } catch {}
         });
         contents.on('before-input-event', (_event, input) => {
+          if (handleFullscreenEscapeInput(getMainWindow(), _event, input)) return;
           if (input.type !== 'keyDown' || input.isAutoRepeat || input.meta) return;
           if (input.code === 'Escape' && !input.control && !input.alt && !input.shift) {
             getMainWindow()?.webContents.send(IPC_CHANNELS.BROWSER_WEBVIEW_KEY, 'Escape');

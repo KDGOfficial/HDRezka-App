@@ -278,6 +278,7 @@ export const VideoPlayer: React.FC = () => {
   const seekRippleTimerRef = useRef<any>(null);
   const lastSeekbarCommitRef = useRef(0);
   const isFullscreenRef = useRef(isFullscreen);
+  const lastFullscreenExitAtRef = useRef(0);
   const playbackSpeedRef = useRef(playbackSpeed);
   const seekStepSecRef = useRef(seekStepSec);
   const durationRef = useRef(duration);
@@ -412,6 +413,9 @@ export const VideoPlayer: React.FC = () => {
     if (isOpen) syncWinMax();
     const onFsChange = () => {
       const fs = Boolean(document.fullscreenElement);
+      if (!fs && isFullscreenRef.current) {
+        lastFullscreenExitAtRef.current = Date.now();
+      }
       setIsFullscreen(fs);
       syncWinMax();
       if (!fs) {
@@ -1758,14 +1762,18 @@ export const VideoPlayer: React.FC = () => {
 
       if (e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
         e.preventDefault();
-        if (isUiLocked) {
+        if (e.repeat) return;
+        if (document.fullscreenElement || isFullscreenRef.current) {
+          lastFullscreenExitAtRef.current = Date.now();
+          exitFullscreen();
+        } else if (Date.now() - lastFullscreenExitAtRef.current < 400) {
+          // Native/Chromium fullscreen just exited on this Escape keypress — keep video open
+        } else if (isUiLocked) {
           setIsUiLocked(false);
           setShowControls(true);
           showToast(t.player.uiUnlocked);
         } else if (activeMenu !== 'none') {
           setActiveMenu('none');
-        } else if (document.fullscreenElement) {
-          document.exitFullscreen();
         } else {
           handleClose();
         }

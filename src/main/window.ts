@@ -141,6 +141,39 @@ export function attachPipNativeHooks(win: BrowserWindow): () => void {
   return cleanup;
 }
 
+export function handleFullscreenEscapeInput(
+  win: Pick<BrowserWindow, 'isDestroyed' | 'isFullScreen' | 'setFullScreen'> | null | undefined,
+  event: { preventDefault: () => void },
+  input: {
+    type?: string;
+    code?: string;
+    control?: boolean;
+    alt?: boolean;
+    shift?: boolean;
+    meta?: boolean;
+    isAutoRepeat?: boolean;
+  },
+): boolean {
+  if (
+    input.type !== 'keyDown' ||
+    input.code !== 'Escape' ||
+    input.control ||
+    input.alt ||
+    input.shift ||
+    input.meta ||
+    !win ||
+    win.isDestroyed() ||
+    !win.isFullScreen()
+  ) {
+    return false;
+  }
+  event.preventDefault();
+  if (!input.isAutoRepeat) {
+    win.setFullScreen(false);
+  }
+  return true;
+}
+
 export function restoreDefaultWindowBounds(win: BrowserWindow): { x: number; y: number; width: number; height: number } | null {
   if (!win || win.isDestroyed() || win.isMaximized()) return null;
   if (win.isFullScreen()) {
@@ -365,6 +398,10 @@ export function createMainWindow(): BrowserWindow {
       mainWindow.show();
     }
   }, 3000);
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    handleFullscreenEscapeInput(mainWindow, event, input);
+  });
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
     console.error(`[MainWindow] Failed to load ${validatedURL}: ${errorDescription} (${errorCode})`);

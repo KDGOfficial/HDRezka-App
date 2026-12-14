@@ -51,6 +51,8 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
   const [volume, setVolume] = useState(0.9);
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const isFullscreenRef = useRef(false);
+  const lastFullscreenExitAtRef = useRef(0);
   const [playbackError, setPlaybackError] = useState(false);
 
   const streamUrl = trailer?.streamUrl || '';
@@ -132,7 +134,12 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
 
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const fs = Boolean(document.fullscreenElement);
+      if (!fs && isFullscreenRef.current) {
+        lastFullscreenExitAtRef.current = Date.now();
+      }
+      isFullscreenRef.current = fs;
+      setIsFullscreen(fs);
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
@@ -173,8 +180,12 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (document.fullscreenElement) {
+        if (e.repeat) return;
+        if (document.fullscreenElement || isFullscreenRef.current) {
+          lastFullscreenExitAtRef.current = Date.now();
           document.exitFullscreen().catch(() => {});
+        } else if (Date.now() - lastFullscreenExitAtRef.current < 400) {
+          // Native/Chromium fullscreen just exited on this Escape keypress — keep trailer open
         } else {
           onClose();
         }
