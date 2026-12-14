@@ -188,6 +188,8 @@ export const VideoPlayer: React.FC = () => {
   const customHotkeys = useSettingsStore((s) => s.settings.hotkeys);
   const autoPlayNextEpisode = useSettingsStore((s) => s.settings.player.autoPlayNextEpisode);
   const seekStepSec = normalizeSeekStepSec(useSettingsStore((s) => s.settings.player.seekStepSec));
+  const playerMenuPosition = useSettingsStore((s) => s.settings.player.menuPosition) === 'top' ? 'top' : 'bottom';
+  const isMenuTop = playerMenuPosition === 'top';
   const isSearchingMirrors = useSettingsStore((s) => s.isFindingMirrors || s.isCheckingMirrors);
   const hotkeys = { ...DEFAULT_HOTKEYS, ...(customHotkeys || {}) };
   const {
@@ -2069,6 +2071,7 @@ export const VideoPlayer: React.FC = () => {
     <div
       ref={containerRef}
       data-pinned={isPinned ? 'true' : undefined}
+      data-menu-pos={playerMenuPosition}
       onMouseMove={handlePlayerMouseMove}
       onMouseLeave={handlePlayerMouseLeave}
       className={`cinema-player-surface cinema-player-stage fixed inset-0 z-50 bg-black flex items-center justify-center select-none overflow-hidden ${
@@ -2179,8 +2182,8 @@ export const VideoPlayer: React.FC = () => {
 
       {/* Embedded Anime / YouTube / Kodik Player (with built-in AdBlock partition) */}
       {currentEmbedUrl && !isLoading && !error ? (
-        <div className="w-full h-full flex flex-col bg-[#070507] z-10">
-          <div className="h-14 px-4 flex items-center justify-between gap-3 bg-[#0B070A] border-b border-white/[0.08] flex-shrink-0 drag-region">
+        <div className={`w-full h-full flex ${isMenuTop ? 'flex-col' : 'flex-col-reverse'} bg-[#070507] z-10`}>
+          <div className={`h-14 px-4 flex items-center justify-between gap-3 bg-[#0B070A] ${isMenuTop ? 'border-b' : 'border-t'} border-white/[0.08] flex-shrink-0 drag-region`}>
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -2288,7 +2291,7 @@ export const VideoPlayer: React.FC = () => {
 
           <div className="flex-1 w-full h-full bg-black relative">
             {activeMenu === 'translator' && mediaDetails?.translators && mediaDetails.translators.length > 0 && (
-              <div className="absolute top-3 right-3 z-40 w-72 max-h-[70vh] overflow-y-auto rounded-2xl cinema-panel border border-white/15 p-3 shadow-2xl space-y-1.5">
+              <div className={`absolute ${isMenuTop ? 'top-3' : 'bottom-3'} right-3 z-40 w-72 max-h-[70vh] overflow-y-auto rounded-2xl cinema-panel border border-white/15 p-3 shadow-2xl space-y-1.5`}>
                 <div className="flex items-center justify-between px-1 pb-1.5 border-b border-white/10">
                   <span className="text-xs font-extrabold text-white">{t.player.audio}</span>
                   <button
@@ -2321,7 +2324,7 @@ export const VideoPlayer: React.FC = () => {
             )}
 
             {activeMenu === 'episodes' && mediaDetails?.seasons && mediaDetails.seasons.length > 0 && (
-              <div className="absolute top-3 right-3 z-40 w-80 max-h-[75vh] overflow-y-auto rounded-2xl cinema-panel border border-white/15 p-3 shadow-2xl space-y-2.5">
+              <div className={`absolute ${isMenuTop ? 'top-3' : 'bottom-3'} right-3 z-40 w-80 max-h-[75vh] overflow-y-auto rounded-2xl cinema-panel border border-white/15 p-3 shadow-2xl space-y-2.5`}>
                 <div className="flex items-center justify-between px-1 pb-1.5 border-b border-white/10">
                   <span className="text-xs font-extrabold text-white">{t.player.episodes}</span>
                   <button
@@ -2753,12 +2756,12 @@ export const VideoPlayer: React.FC = () => {
       {/* Cinema OSD Controls Overlay (visibility:hidden when faded out prevents software compositor overdraw) */}
       {!currentEmbedUrl && (
       <div
-        className={`player-osd absolute inset-0 z-30 flex flex-col justify-between p-6 pointer-events-none transition-[opacity,visibility] duration-300 ${
+        className={`player-osd absolute inset-0 z-30 flex ${isMenuTop ? 'flex-col-reverse' : 'flex-col'} justify-between p-6 pointer-events-none transition-[opacity,visibility] duration-300 ${
           showControls && !error ? 'opacity-100 visible' : 'opacity-0 invisible'
         }`}
       >
         {/* Top Floating Glass Bar */}
-        <div className="player-top-bar relative flex items-center justify-between gap-2 pointer-events-auto bg-gradient-to-b from-[#070507]/90 via-[#070507]/50 to-transparent p-5 -m-6 mb-0 drag-region">
+        <div className={`player-top-bar relative flex items-center justify-between gap-2 pointer-events-auto ${isMenuTop ? 'bg-gradient-to-t from-[#070507]/90 via-[#070507]/50 to-transparent p-5 -m-6 mt-0' : 'bg-gradient-to-b from-[#070507]/90 via-[#070507]/50 to-transparent p-5 -m-6 mb-0'} drag-region`}>
           {isPinned && (
             <div
               className="player-drag-grip absolute top-1.5 left-1/2 -translate-x-1/2 w-10 h-1 rounded-full bg-white/35 pointer-events-none"
@@ -2818,7 +2821,7 @@ export const VideoPlayer: React.FC = () => {
                   </button>
 
                   {showScaleMenu && (
-                    <div className="player-scale-popup no-drag pointer-events-auto absolute right-0 top-full mt-2 w-44 rounded-2xl cinema-glass p-1.5 shadow-elevated z-50 animate-fadeIn space-y-1">
+                    <div className={`player-scale-popup no-drag pointer-events-auto absolute right-0 ${isMenuTop ? 'bottom-full mb-2' : 'top-full mt-2'} w-44 rounded-2xl cinema-glass p-1.5 shadow-elevated z-50 animate-fadeIn space-y-1`}>
                       <div className="px-2.5 py-1 text-[10px] font-extrabold text-zinc-400 uppercase tracking-wider">
                         {t.player.pinnedPresets}
                       </div>
@@ -2895,12 +2898,12 @@ export const VideoPlayer: React.FC = () => {
         )}
 
         {/* Bottom Cinema Controls Dock */}
-        <div className="player-bottom-dock no-drag pointer-events-auto bg-gradient-to-t from-[#070507]/95 via-[#070507]/65 to-transparent px-6 pb-5 pt-10 -m-6 mt-0 flex flex-col gap-3">
+        <div className={`player-bottom-dock no-drag pointer-events-auto ${isMenuTop ? 'bg-gradient-to-b from-[#070507]/95 via-[#070507]/65 to-transparent px-6 pt-5 pb-10 -m-6 mb-0' : 'bg-gradient-to-t from-[#070507]/95 via-[#070507]/65 to-transparent px-6 pb-5 pt-10 -m-6 mt-0'} flex flex-col gap-3`}>
           {/* Ember Gradient Seekbar */}
           <div className="player-seek-bar relative group w-full flex items-center py-2.5 min-h-[36px]">
             {seekbarDragTime !== null && (
               <div
-                className="pointer-events-none absolute -top-9 -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#140E12]/95 border border-brand-ember/60 text-white font-mono text-[11px] font-black tabular-nums shadow-elevated whitespace-nowrap z-20"
+                className={`pointer-events-none absolute ${isMenuTop ? 'top-9' : '-top-9'} -translate-x-1/2 px-2.5 py-1 rounded-lg bg-[#140E12]/95 border border-brand-ember/60 text-white font-mono text-[11px] font-black tabular-nums shadow-elevated whitespace-nowrap z-20`}
                 style={{ left: `clamp(2.5rem, ${progressPercent}%, calc(100% - 2.5rem))` }}
               >
                 {formatDuration(seekbarDragTime)}
@@ -3210,7 +3213,7 @@ export const VideoPlayer: React.FC = () => {
 
         {/* Quality Menu Popup */}
         {activeMenu === 'quality' && streamData?.streams && (
-          <div className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[155px] space-y-1">
+          <div className={`player-popup no-drag absolute ${isMenuTop ? 'top-24' : 'bottom-24'} right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[155px] space-y-1`}>
             <div className="text-[10px] uppercase font-extrabold tracking-wider text-zinc-400 px-2.5 py-1">
               {t.player.quality}
             </div>
@@ -3234,7 +3237,7 @@ export const VideoPlayer: React.FC = () => {
 
         {/* Speed Menu Popup */}
         {activeMenu === 'speed' && (
-          <div className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[140px] max-h-[calc(100%-6rem)] overflow-y-auto overscroll-contain space-y-1">
+          <div className={`player-popup no-drag absolute ${isMenuTop ? 'top-24' : 'bottom-24'} right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto min-w-[140px] max-h-[calc(100%-6rem)] overflow-y-auto overscroll-contain space-y-1`}>
             <div className="text-[10px] uppercase font-extrabold tracking-wider text-zinc-400 px-2.5 py-1">
               {t.player.speed}
             </div>
@@ -3262,7 +3265,7 @@ export const VideoPlayer: React.FC = () => {
 
         {/* Subtitles Menu Popup (universal RU/UK/EN on any voiceover + extra embedded tracks) */}
         {activeMenu === 'subtitles' && (
-          <div className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto w-[250px] max-h-[calc(100%-8rem)] overflow-y-auto overscroll-contain space-y-1">
+          <div className={`player-popup no-drag absolute ${isMenuTop ? 'top-24' : 'bottom-24'} right-6 cinema-glass rounded-2xl p-2 shadow-elevated pointer-events-auto w-[250px] max-h-[calc(100%-8rem)] overflow-y-auto overscroll-contain space-y-1`}>
             <div className="text-[10px] uppercase font-extrabold tracking-wider text-zinc-400 px-2.5 py-1 flex items-center justify-between gap-2">
               <span>{t.player.subtitles}</span>
               {isLoadingSubtitle && (
@@ -3403,7 +3406,7 @@ export const VideoPlayer: React.FC = () => {
             : mediaDetails.translators;
           return (
             <div
-              className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-3 shadow-elevated pointer-events-auto w-[min(340px,calc(100%-1.5rem))] space-y-2"
+              className={`player-popup no-drag absolute ${isMenuTop ? 'top-24' : 'bottom-24'} right-6 cinema-glass rounded-2xl p-3 shadow-elevated pointer-events-auto w-[min(340px,calc(100%-1.5rem))] space-y-2`}
               onKeyDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between text-[10px] uppercase font-extrabold tracking-wider text-zinc-400 px-1">
@@ -3486,7 +3489,7 @@ export const VideoPlayer: React.FC = () => {
 
           return (
             <div
-              className="player-popup no-drag absolute bottom-24 right-6 cinema-glass rounded-2xl p-3.5 shadow-elevated pointer-events-auto w-[min(420px,calc(100%-1.5rem))] space-y-2.5"
+              className={`player-popup no-drag absolute ${isMenuTop ? 'top-24' : 'bottom-24'} right-6 cinema-glass rounded-2xl p-3.5 shadow-elevated pointer-events-auto w-[min(420px,calc(100%-1.5rem))] space-y-2.5`}
               onKeyDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-2">

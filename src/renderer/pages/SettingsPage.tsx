@@ -960,6 +960,40 @@ export const SettingsPage: React.FC = () => {
                 ))}
               </select>
             </div>
+
+            <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-white/[0.04] border border-white/[0.07]">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white">{t.settings.playerMenuPosition}</div>
+                <div className="text-[11px] text-zinc-400 mt-0.5">{t.settings.playerMenuPositionDesc}</div>
+              </div>
+              <div className="flex items-center bg-[#0B070A] p-1 rounded-full border border-white/[0.08] self-start sm:self-auto flex-shrink-0">
+                {(
+                  [
+                    { id: 'bottom', label: t.settings.playerMenuBottom },
+                    { id: 'top', label: t.settings.playerMenuTop },
+                  ] as const
+                ).map((opt) => {
+                  const active = (settings.player.menuPosition === 'top' ? 'top' : 'bottom') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        updateSettings({
+                          player: { ...settings.player, menuPosition: opt.id },
+                        })
+                      }
+                      className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
+                        active ? 'btn-ember text-white' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </section>
 

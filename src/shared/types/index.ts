@@ -308,6 +308,7 @@ export interface UserSettings {
     volume: number;
     fullscreenOnPlay: boolean;
     seekStepSec?: number;
+    menuPosition?: 'bottom' | 'top';
   };
   hotkeys: HotkeysConfig;
   subtitleStyle?: SubtitleStyle;
