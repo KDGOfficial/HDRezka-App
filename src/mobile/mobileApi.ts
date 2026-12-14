@@ -1,6 +1,7 @@
 import { ProviderManager } from '../core/providers/manager';
 import { appFetch, createTimeoutSignal } from '../core/providers/rezka/provider';
 import { translateTitlesBatch, fetchSubtitleTrack } from '../core/providers/rezka/localization';
+import { areSameWatchHistoryMedia, deduplicateWatchHistory } from '../shared/utils';
 import {
   APP_VERSION,
   ANIME_MIRROR_SEEDS,
@@ -650,32 +651,39 @@ export function createMobileApi() {
 
     // Watch History
     getWatchHistory: async (limit = 100) => {
-      return [...store.watchHistory]
-        .sort((a, b) => (b.lastWatchedAt || 0) - (a.lastWatchedAt || 0))
-        .slice(0, limit);
+      return deduplicateWatchHistory(store.watchHistory).slice(0, limit);
     },
     saveWatchHistory: async (entry: WatchHistoryEntry) => {
-      const idx = store.watchHistory.findIndex((h) => h.id === entry.id);
-      const prev = idx >= 0 ? store.watchHistory[idx] : undefined;
+      const matching = store.watchHistory
+        .filter((h) => areSameWatchHistoryMedia(h, entry))
+        .sort((a, b) => (b.lastWatchedAt || 0) - (a.lastWatchedAt || 0));
+      const prev = matching[0];
       const hasTrId = typeof entry.translatorId === 'number' && Number.isFinite(entry.translatorId);
       const nextEntry: WatchHistoryEntry = {
         ...prev,
         ...entry,
+        url: entry.url || prev?.url,
+        origTitle: entry.origTitle || prev?.origTitle,
+        poster: entry.poster || prev?.poster || '',
         translatorId: hasTrId ? entry.translatorId : prev?.translatorId,
         translatorName: hasTrId ? entry.translatorName : (entry.translatorName || prev?.translatorName),
       };
-      if (idx >= 0) {
-        store.watchHistory[idx] = nextEntry;
-      } else {
-        store.watchHistory.unshift(nextEntry);
-      }
-      store.watchHistory = store.watchHistory.slice(0, 500);
+      store.watchHistory = [
+        nextEntry,
+        ...store.watchHistory.filter((h) => !areSameWatchHistoryMedia(h, entry)),
+      ].slice(0, 500);
       persistStore();
       scheduleAutoSync();
     },
     deleteWatchHistory: async (id: string) => {
-      store.watchHistory = store.watchHistory.filter((h) => h.id !== id);
-      store.deletedHistory[id] = Date.now();
+      const now = Date.now();
+      const target = store.watchHistory.find((h) => h.id === id || h.mediaId === id);
+      store.deletedHistory[id] = now;
+      store.watchHistory = store.watchHistory.filter((h) => {
+        const isMatch = h.id === id || h.mediaId === id || (target ? areSameWatchHistoryMedia(h, target) : false);
+        if (isMatch && h.id) store.deletedHistory[h.id] = now;
+        return !isMatch;
+      });
       persistStore();
       scheduleAutoSync();
     },

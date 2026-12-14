@@ -1680,7 +1680,7 @@ export const VideoPlayer: React.FC = () => {
       const percent = (time / dur) * 100;
       window.api.saveProgress(mediaDetails.id, seasonId || 0, episodeId || 0, time, dur);
       window.api.saveWatchHistory({
-        id: `${mediaDetails.id}_${seasonId || 0}_${episodeId || 0}`,
+        id: mediaDetails.id,
         mediaId: mediaDetails.id,
         title: mediaDetails.title,
         origTitle: mediaDetails.origTitle,
@@ -1706,7 +1706,7 @@ export const VideoPlayer: React.FC = () => {
         (existing.season || 0) === (seasonId || 0) &&
         (existing.episode || 0) === (episodeId || 0);
       window.api.saveWatchHistory({
-        id: `${mediaDetails.id}_${seasonId || 0}_${episodeId || 0}`,
+        id: mediaDetails.id,
         mediaId: mediaDetails.id,
         title: mediaDetails.title,
         origTitle: mediaDetails.origTitle,

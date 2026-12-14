@@ -14,6 +14,7 @@ import {
 } from '../../shared/types';
 import { DEFAULT_USER_SETTINGS, DEFAULT_HOTKEYS, DEFAULT_USER_INTERESTS, DEFAULT_SUBTITLE_STYLE } from '../../shared/constants';
 import { createDefaultGoogleDriveConfig, createDefaultSyncConfig, SyncPayload, SyncProgressEntry } from '../../shared/sync';
+import { areSameWatchHistoryMedia, deduplicateWatchHistory } from '../../shared/utils';
 
 let DatabaseSync: any = null;
 try {
@@ -511,7 +512,7 @@ export class AppDatabase {
     }
 
     return {
-      watchHistory: Array.from(histMap.values()),
+      watchHistory: deduplicateWatchHistory(Array.from(histMap.values())),
       playbackProgress: progress,
       favorites: Array.from(favMap.values()),
       collections: Array.from(colMap.values()),
@@ -640,9 +641,10 @@ export class AppDatabase {
   // --- Watch History ---
   public getWatchHistory(limit = 100): WatchHistoryEntry[] {
     if (this.db) {
+      const fetchLimit = Math.max(limit * 4, 500);
       const stmt = this.db.prepare('SELECT * FROM watch_history ORDER BY last_watched_at DESC LIMIT ?');
-      const rows = stmt.all(limit);
-      return rows.map((r: any) => ({
+      const rows = stmt.all(fetchLimit);
+      const mapped: WatchHistoryEntry[] = rows.map((r: any) => ({
         id: r.id,
         mediaId: r.media_id,
         title: r.title,
@@ -658,11 +660,9 @@ export class AppDatabase {
         percent: r.percent,
         lastWatchedAt: r.last_watched_at,
       }));
+      return deduplicateWatchHistory(mapped).slice(0, limit);
     }
-    return (this.storage.watchHistory || [])
-      .slice()
-      .sort((a, b) => (b.lastWatchedAt || 0) - (a.lastWatchedAt || 0))
-      .slice(0, limit);
+    return deduplicateWatchHistory(this.storage.watchHistory || []).slice(0, limit);
   }
 
   public saveWatchHistory(entry: WatchHistoryEntry): void {
@@ -672,10 +672,46 @@ export class AppDatabase {
     const hasTrId = typeof entry.translatorId === 'number' && Number.isFinite(entry.translatorId);
 
     if (this.db) {
+      const existingRows = this.db
+        .prepare('SELECT * FROM watch_history ORDER BY last_watched_at DESC')
+        .all() as any[];
+      const matchingRows = existingRows.filter((r) =>
+        areSameWatchHistoryMedia(
+          {
+            id: r.id,
+            mediaId: r.media_id,
+            title: r.title,
+            origTitle: r.orig_title,
+            type: r.type,
+          },
+          entry
+        )
+      );
+      const prevRow = matchingRows[0];
+      const effectiveTrId = hasTrId
+        ? entry.translatorId
+        : typeof prevRow?.translator_id === 'number'
+        ? prevRow.translator_id
+        : null;
+      const effectiveTrName = hasTrId
+        ? entry.translatorName || null
+        : entry.translatorName || prevRow?.translator_name || null;
+
+      for (const row of matchingRows) {
+        if (row.id !== entry.id) {
+          this.db.prepare('DELETE FROM watch_history WHERE id = ?').run(row.id);
+        }
+      }
+
       const stmt = this.db.prepare(`
         INSERT INTO watch_history (id, media_id, title, orig_title, poster, type, season, episode, translator_id, translator_name, current_time, duration, percent, last_watched_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
+          media_id = excluded.media_id,
+          title = excluded.title,
+          orig_title = COALESCE(excluded.orig_title, watch_history.orig_title),
+          poster = COALESCE(NULLIF(excluded.poster, ''), watch_history.poster),
+          type = excluded.type,
           current_time = excluded.current_time,
           duration = excluded.duration,
           percent = excluded.percent,
@@ -689,13 +725,13 @@ export class AppDatabase {
         entry.id,
         entry.mediaId,
         entry.title,
-        entry.origTitle || null,
-        entry.poster,
+        entry.origTitle || prevRow?.orig_title || null,
+        entry.poster || prevRow?.poster || '',
         entry.type,
         entry.season || null,
         entry.episode || null,
-        hasTrId ? entry.translatorId : null,
-        entry.translatorName || null,
+        effectiveTrId,
+        effectiveTrName,
         entry.currentTime,
         entry.duration,
         entry.percent,
@@ -705,21 +741,23 @@ export class AppDatabase {
     }
 
     const list = this.storage.watchHistory || [];
-    const idx = list.findIndex((w) => w.id === entry.id || w.mediaId === entry.mediaId);
-    const prev = idx >= 0 ? list[idx] : undefined;
+    const matching = list
+      .filter((w) => areSameWatchHistoryMedia(w, entry))
+      .sort((a, b) => (b.lastWatchedAt || 0) - (a.lastWatchedAt || 0));
+    const prev = matching[0];
     const updated: WatchHistoryEntry = {
+      ...prev,
       ...entry,
       url: entry.url || prev?.url,
+      origTitle: entry.origTitle || prev?.origTitle,
+      poster: entry.poster || prev?.poster || '',
       translatorId: hasTrId ? entry.translatorId : prev?.translatorId,
       translatorName: hasTrId ? entry.translatorName : (entry.translatorName || prev?.translatorName),
       lastWatchedAt: entry.lastWatchedAt || Date.now(),
     };
-    if (idx >= 0) {
-      list[idx] = { ...list[idx], ...updated };
-    } else {
-      list.unshift(updated);
-    }
-    this.storage.watchHistory = list;
+    const filtered = list.filter((w) => !areSameWatchHistoryMedia(w, entry));
+    filtered.unshift(updated);
+    this.storage.watchHistory = filtered;
     this.saveStorage();
   }
 
@@ -800,16 +838,59 @@ export class AppDatabase {
   }
 
   public deleteWatchHistory(id: string, recordTombstone = true): void {
-    if (recordTombstone) {
-      const t = this.getSyncTombstones();
-      t.deletedHistory[id] = Date.now();
-      this.saveSyncTombstones(t);
-    }
+    const now = Date.now();
     if (this.db) {
-      this.db.prepare('DELETE FROM watch_history WHERE id = ?').run(id);
+      const rows = this.db.prepare('SELECT id, media_id, title, orig_title, type FROM watch_history').all() as any[];
+      const target = rows.find((r) => r.id === id || r.media_id === id);
+      const idsToRemove = new Set<string>([id]);
+      if (target) {
+        const targetObj = {
+          id: target.id,
+          mediaId: target.media_id,
+          title: target.title,
+          origTitle: target.orig_title,
+          type: target.type,
+        };
+        for (const r of rows) {
+          if (
+            areSameWatchHistoryMedia(
+              { id: r.id, mediaId: r.media_id, title: r.title, origTitle: r.orig_title, type: r.type },
+              targetObj
+            )
+          ) {
+            idsToRemove.add(r.id);
+          }
+        }
+      }
+      if (recordTombstone) {
+        const t = this.getSyncTombstones();
+        for (const remId of idsToRemove) {
+          t.deletedHistory[remId] = now;
+        }
+        this.saveSyncTombstones(t);
+      }
+      const delStmt = this.db.prepare('DELETE FROM watch_history WHERE id = ?');
+      for (const remId of idsToRemove) {
+        delStmt.run(remId);
+      }
       return;
     }
-    this.storage.watchHistory = (this.storage.watchHistory || []).filter((w) => w.id !== id && w.mediaId !== id);
+
+    const list = this.storage.watchHistory || [];
+    const target = list.find((w) => w.id === id || w.mediaId === id);
+    const idsToRemove = new Set<string>([id]);
+    this.storage.watchHistory = list.filter((w) => {
+      const isMatch = w.id === id || w.mediaId === id || (target ? areSameWatchHistoryMedia(w, target) : false);
+      if (isMatch && w.id) idsToRemove.add(w.id);
+      return !isMatch;
+    });
+    if (recordTombstone) {
+      const t = this.getSyncTombstones();
+      for (const remId of idsToRemove) {
+        t.deletedHistory[remId] = now;
+      }
+      this.saveSyncTombstones(t);
+    }
     this.saveStorage();
   }
 

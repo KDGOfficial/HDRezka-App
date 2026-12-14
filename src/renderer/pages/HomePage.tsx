@@ -13,6 +13,7 @@ import {
 import { useMediaStore } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
+import { deduplicateWatchHistory } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
 export const HomePage: React.FC = () => {
@@ -134,7 +135,9 @@ export const HomePage: React.FC = () => {
     }
   };
 
-  const continueWatchingItems: MediaItem[] = watchHistory.slice(0, 24).map((h) => ({
+  const deduplicatedHistory = useMemo(() => deduplicateWatchHistory(watchHistory), [watchHistory]);
+
+  const continueWatchingItems: MediaItem[] = deduplicatedHistory.slice(0, 24).map((h) => ({
     id: h.mediaId,
     historyId: h.id,
     title: h.title,

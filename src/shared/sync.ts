@@ -10,6 +10,7 @@ import {
   SyncConfig,
 } from './types';
 import { AppPlatform } from './platform';
+import { deduplicateWatchHistory } from './utils';
 
 export interface SyncProgressEntry {
   currentTime: number;
@@ -265,9 +266,12 @@ export function mergeSyncPayloads(local: SyncPayload, remote: SyncPayload): Sync
     }
   }
 
-  const mergedWatchHistory = Array.from(mergedHistMap.values())
-    .sort((a, b) => (b.lastWatchedAt || 0) - (a.lastWatchedAt || 0))
-    .slice(0, 500);
+  const preDedupCount = mergedHistMap.size;
+  const mergedWatchHistory = deduplicateWatchHistory(Array.from(mergedHistMap.values())).slice(0, 500);
+  if (mergedWatchHistory.length < preDedupCount) {
+    if ((local.watchHistory || []).length > mergedWatchHistory.length) localChanged = true;
+    if ((remote.watchHistory || []).length > mergedWatchHistory.length) remoteChanged = true;
+  }
 
   // 3. Merge playbackProgress by key (latest updatedAt wins; tie-breaker: further currentTime)
   const localProg = local.playbackProgress || {};

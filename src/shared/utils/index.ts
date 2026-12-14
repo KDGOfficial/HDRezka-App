@@ -1054,8 +1054,15 @@ function normalizeHistoryTitle(raw?: string): string {
   if (!raw || typeof raw !== 'string') return '';
   return raw
     .toLowerCase()
-    .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ')
-    .replace(/\b(?:сезон|season)\s*\d+\b/gi, ' ')
+    .replace(/\(\s*(?:19|20)\d{2}(?:\s*[-–—]\s*(?:(?:19|20)\d{2}|\.\.\.|наст\.?\s*вр\.?))?\s*\)/gi, ' ')
+    .replace(
+      /\(\s*(?:(?:все\s+сезоны|all\s+seasons)|(?:сезон(?:ы|ов)?|seasons?)\s*\d+(?:\s*[-–—,]\s*\d+)*|\d+(?:\s*[-–—]\s*\d+)?\s*(?:сезон(?:а|ы|ов)?|seasons?))\s*\)/gi,
+      ' '
+    )
+    .replace(
+      /(?:^|[\s([\-–—])(?:(?:все\s+сезоны|all\s+seasons)|(?:сезон(?:ы|ов)?|seasons?)\s*\d+(?:\s*[-–—]\s*\d+)?|\d+(?:\s*[-–—]\s*\d+)?\s*(?:сезон(?:а|ы|ов)?|seasons?))(?=$|[\s)\]\-–—,.])/gi,
+      ' '
+    )
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1131,6 +1138,74 @@ export function findMatchingWatchHistory<
     }
   }
   return best;
+}
+
+/** Checks whether two watch history entries refer to the same title across episodes and mirrors. */
+export function areSameWatchHistoryMedia(
+  a: { id?: string; mediaId: string; url?: string; title?: string; origTitle?: string; type?: string },
+  b: { id?: string; mediaId: string; url?: string; title?: string; origTitle?: string; type?: string }
+): boolean {
+  if (!a || !b) return false;
+  if (a.id && b.id && a.id === b.id) return true;
+  if (a.mediaId && b.mediaId && a.mediaId === b.mediaId) return true;
+  return (
+    matchesMediaHistory(a, { id: b.mediaId, url: b.url, title: b.title, origTitle: b.origTitle, type: b.type }) ||
+    matchesMediaHistory(b, { id: a.mediaId, url: a.url, title: a.title, origTitle: a.origTitle, type: a.type })
+  );
+}
+
+/** Collapses duplicate watch history entries (per-episode or cross-mirror) keeping the most recent one. */
+export function deduplicateWatchHistory<
+  T extends {
+    id?: string;
+    mediaId: string;
+    url?: string;
+    title?: string;
+    origTitle?: string;
+    poster?: string;
+    type?: string;
+    season?: number;
+    episode?: number;
+    translatorId?: number;
+    translatorName?: string;
+    currentTime?: number;
+    lastWatchedAt?: number;
+  }
+>(entries: T[]): T[] {
+  if (!Array.isArray(entries) || entries.length === 0) return [];
+  const sorted = [...entries].sort((a, b) => {
+    const timeDiff = (b.lastWatchedAt || 0) - (a.lastWatchedAt || 0);
+    if (timeDiff !== 0) return timeDiff;
+    const seasonDiff = (b.season || 0) - (a.season || 0);
+    if (seasonDiff !== 0) return seasonDiff;
+    const epDiff = (b.episode || 0) - (a.episode || 0);
+    if (epDiff !== 0) return epDiff;
+    return (b.currentTime || 0) - (a.currentTime || 0);
+  });
+
+  const result: T[] = [];
+  for (const entry of sorted) {
+    if (!entry || (!entry.mediaId && !entry.id)) continue;
+    const existingIdx = result.findIndex((kept) => areSameWatchHistoryMedia(kept, entry));
+    if (existingIdx < 0) {
+      result.push({ ...entry });
+      continue;
+    }
+    // Backfill missing optional metadata from older duplicate without altering episode/progress/timestamp
+    const kept = result[existingIdx];
+    if (!kept.origTitle && entry.origTitle) kept.origTitle = entry.origTitle;
+    if (!kept.poster && entry.poster) kept.poster = entry.poster;
+    if (!kept.url && entry.url) kept.url = entry.url;
+    if (!kept.translatorName && entry.translatorName) kept.translatorName = entry.translatorName;
+    if (
+      typeof kept.translatorId !== 'number' &&
+      typeof entry.translatorId === 'number' &&
+      kept.mediaId === entry.mediaId
+    ) {
+      kept.translatorId = entry.translatorId;
+    }
+  }
+  return result;
 }
 
 const VOICEOVER_PREFS_STORAGE_KEY = 'hdrezka_voiceover_prefs_v1';
