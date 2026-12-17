@@ -2469,8 +2469,9 @@ html[data-theme="light"] .winter-splash.cinema-player-surface {
   filter: drop-shadow(0 0 16px rgba(255, 184, 48, 0.92)) drop-shadow(0 4px 12px rgba(255, 18, 79, 0.55));
 }
 
-.winter-goat-bubble {
-  background: linear-gradient(135deg, rgba(20, 12, 18, 0.94) 0%, rgba(45, 18, 28, 0.94) 100%);
+.winter-goat-bubble,
+html[data-theme="light"] .winter-goat-bubble.cinema-player-surface {
+  background: linear-gradient(135deg, rgba(10, 24, 46, 0.95) 0%, rgba(36, 22, 34, 0.95) 100%);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
@@ -2506,15 +2507,91 @@ html[data-theme="light"] .winter-splash.cinema-player-surface {
   }
 }
 
+@keyframes goatEyeBlink {
+  0%, 91%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.1); }
+}
+
+@keyframes goatHatBounce {
+  0%, 100% { transform: rotate(-4deg) translateY(0); }
+  50% { transform: rotate(7deg) translateY(-1.8px); }
+}
+
+@keyframes goatEarTwitch {
+  0%, 84%, 100% { transform: rotate(0deg); }
+  88% { transform: rotate(-16deg); }
+  93% { transform: rotate(8deg); }
+}
+
+@keyframes goatScarfWave {
+  0%, 100% { transform: rotate(-5deg) scaleX(1); }
+  50% { transform: rotate(10deg) scaleX(1.08); }
+}
+
+@keyframes goatBellSwing {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(14deg); }
+}
+
+@keyframes goatTrickFlip {
+  0% { transform: rotate(0deg) scale(1); }
+  35% { transform: rotate(-140deg) scale(1.1); }
+  75% { transform: rotate(-330deg) scale(1.06); }
+  100% { transform: rotate(-360deg) scale(1); }
+}
+
+@keyframes goatTrailFade {
+  0% {
+    opacity: 0.9;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(0.2);
+  }
+}
+
+@keyframes winterHeroStarTwinkle {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
 .winter-goat-spark {
   position: absolute;
   border-radius: 9999px;
   pointer-events: none;
+  text-shadow: 0 0 8px currentColor;
   box-shadow: 0 0 8px currentColor;
-  animation: goatSparkBurst 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: goatSparkBurst 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.winter-goat-trail {
+  box-shadow: 0 0 10px currentColor;
+  animation: goatTrailFade 0.5s ease-out forwards;
+}
+
+.winter-wish-toast,
+html[data-theme="light"] .winter-wish-toast.cinema-player-surface {
+  background: linear-gradient(135deg, rgba(10, 26, 50, 0.94) 0%, rgba(18, 36, 66, 0.94) 60%, rgba(44, 28, 18, 0.92) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-theme="light"] [data-winter-hero="true"].cinema-player-surface {
+  background-color: #071222;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .winter-hero-star {
+    animation: winterHeroStarTwinkle 3.2s ease-in-out infinite;
+  }
+
   .winter-goat-trot .goat-leg-front-near,
   .winter-goat-trot .goat-leg-back-far {
     animation: goatLegForward 0.44s ease-in-out infinite;
@@ -2526,23 +2603,63 @@ html[data-theme="light"] .winter-splash.cinema-player-surface {
   }
 
   .winter-goat-sprint .goat-leg-front-near,
-  .winter-goat-sprint .goat-leg-back-far {
+  .winter-goat-sprint .goat-leg-back-far,
+  .winter-goat-trick .goat-leg-front-near,
+  .winter-goat-trick .goat-leg-back-far {
     animation: goatLegForward 0.22s ease-in-out infinite;
   }
 
   .winter-goat-sprint .goat-leg-front-far,
-  .winter-goat-sprint .goat-leg-back-near {
+  .winter-goat-sprint .goat-leg-back-near,
+  .winter-goat-trick .goat-leg-front-far,
+  .winter-goat-trick .goat-leg-back-near {
     animation: goatLegBackward 0.22s ease-in-out infinite;
   }
 
   .winter-goat-trot .goat-tail,
   .winter-goat-sprint .goat-tail,
-  .winter-goat-idle .goat-tail {
+  .winter-goat-idle .goat-tail,
+  .winter-goat-trick .goat-tail {
     animation: goatTailFlicker 0.6s ease-in-out infinite;
   }
 
+  .winter-goat-happy .goat-tail {
+    animation: goatTailFlicker 0.24s ease-in-out infinite;
+  }
+
   .winter-goat-trot .goat-head,
-  .winter-goat-sprint .goat-head {
+  .winter-goat-sprint .goat-head,
+  .winter-goat-happy .goat-head {
     animation: goatHeadBob 0.38s ease-in-out infinite;
+  }
+
+  .winter-goat-trot .goat-hat,
+  .winter-goat-sprint .goat-hat,
+  .winter-goat-happy .goat-hat {
+    animation: goatHatBounce 0.42s ease-in-out infinite;
+  }
+
+  .winter-goat-trot .goat-scarf-tail,
+  .winter-goat-sprint .goat-scarf-tail,
+  .winter-goat-trick .goat-scarf-tail {
+    animation: goatScarfWave 0.48s ease-in-out infinite;
+  }
+
+  .winter-goat-trot .goat-bell,
+  .winter-goat-sprint .goat-bell,
+  .winter-goat-happy .goat-bell {
+    animation: goatBellSwing 0.52s ease-in-out infinite;
+  }
+
+  .goat-eye-blink {
+    animation: goatEyeBlink 4.2s ease-in-out infinite;
+  }
+
+  .goat-ear {
+    animation: goatEarTwitch 5.4s ease-in-out infinite;
+  }
+
+  .winter-goat-trick .goat-flip-stage {
+    animation: goatTrickFlip 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
 }

@@ -20,7 +20,7 @@ function loadTsModule(relPath) {
   return mod.exports;
 }
 
-test('v0.21.1 seasonal winter theme activates in winter months and respects manual overrides', () => {
+test('v0.22.0 seasonal winter theme activates in winter months and respects manual overrides', () => {
   const { isWinterSeason, isWinterThemeActive } = loadTsModule('src/shared/winterTheme.ts');
 
   assert.equal(isWinterSeason(new Date('2026-12-17T12:00:00Z')), true);
@@ -39,7 +39,7 @@ test('v0.21.1 seasonal winter theme activates in winter months and respects manu
   assert.equal(isWinterThemeActive('on', summerDate), true);
 });
 
-test('v0.21.1 WinterThemeOverlay wires snowfall, garlands, interactive Fire Goat 2027, and player pause', () => {
+test('v0.22.0 WinterThemeOverlay wires snowfall, garlands, interactive Fire Goat 2027, and player pause', () => {
   const overlaySrc = fs.readFileSync(
     path.join(__dirname, '..', 'src/renderer/components/WinterThemeOverlay.tsx'),
     'utf8'
@@ -53,7 +53,7 @@ test('v0.21.1 WinterThemeOverlay wires snowfall, garlands, interactive Fire Goat
   assert.match(overlaySrc, /winter-goat-btn/);
 });
 
-test('v0.21.1 App, Header, Settings, CSS, and translations wire temporary winter theme', () => {
+test('v0.22.0 App, Header, Settings, CSS, and translations wire temporary winter theme', () => {
   const appSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/App.tsx'), 'utf8');
   const headerSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/Header.tsx'), 'utf8');
   const settingsSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/pages/SettingsPage.tsx'), 'utf8');
@@ -68,18 +68,18 @@ test('v0.21.1 App, Header, Settings, CSS, and translations wire temporary winter
   assert.match(cssSrc, /winter-goat-sprint/);
 
   const { APP_VERSION } = loadTsModule('src/shared/constants/index.ts');
-  assert.equal(APP_VERSION, '0.21.1');
+  assert.equal(APP_VERSION, '0.22.0');
 
   const { translations } = loadTsModule('src/renderer/i18n/translations.ts');
   for (const loc of ['ru', 'uk', 'en']) {
     assert.ok(translations[loc].winter.settingsTitle.length > 0);
     assert.ok(translations[loc].winter.splashBadge.includes('2027'));
     assert.ok(translations[loc].winter.goatPhrase1.includes('2027'));
-    assert.match(translations[loc].whatsNew.f5_title, /0\.21\.1/);
+    assert.match(translations[loc].whatsNew.f5_title, /0\.22\.0/);
   }
 });
 
-test('v0.21.1 winter theme localStorage cache handles auto/on/off/boolean and safe fallback', () => {
+test('v0.22.0 winter theme localStorage cache handles auto/on/off/boolean and safe fallback', () => {
   const {
     WINTER_THEME_STORAGE_KEY,
     getCachedWinterThemeMode,
@@ -119,7 +119,7 @@ test('v0.21.1 winter theme localStorage cache handles auto/on/off/boolean and sa
   }
 });
 
-test('v0.21.1 full winter UI redesign, winter StartupSplash, and instant winter boot placeholder are wired', () => {
+test('v0.22.0 full winter UI redesign, winter StartupSplash, and instant winter boot placeholder are wired', () => {
   const splashSrc = fs.readFileSync(
     path.join(__dirname, '..', 'src/renderer/components/StartupSplash.tsx'),
     'utf8'
@@ -174,7 +174,7 @@ test('v0.21.1 full winter UI redesign, winter StartupSplash, and instant winter 
   assert.match(overlaySrc, /FrostCornerOrnaments/);
 });
 
-test('v0.21.1 Light+Winter contrast, garland TitleBar offset, classic splash color, and eager localStorage cache', () => {
+test('v0.22.0 Light+Winter contrast, garland TitleBar offset, classic splash color, and eager localStorage cache', () => {
   const splashSrc = fs.readFileSync(
     path.join(__dirname, '..', 'src/renderer/components/StartupSplash.tsx'),
     'utf8'
@@ -221,4 +221,97 @@ test('v0.21.1 Light+Winter contrast, garland TitleBar offset, classic splash col
 
   // 6. useSettingsStore eagerly caches winterTheme to localStorage before async IPC finishes
   assert.match(storeSrc, /cacheWinterThemeMode\(newSettings\.winterTheme\)/);
+});
+
+test('v0.22.0 random New Year wish helpers handle edge cases, session stability, and non-repeating shuffle', () => {
+  const {
+    isWinterSeason,
+    pickRandomWishIndex,
+    getSessionNewYearWishIndex,
+    pickNextRandomWishIndex,
+    resetSessionNewYearWish,
+  } = loadTsModule('src/shared/winterTheme.ts');
+
+  // Active through end of winter including leap day, off on March 1 (local calendar dates)
+  assert.equal(isWinterSeason(new Date(2026, 11, 1, 0, 0, 0)), true);
+  assert.equal(isWinterSeason(new Date(2027, 1, 28, 23, 59, 59)), true);
+  assert.equal(isWinterSeason(new Date(2028, 1, 29, 12, 0, 0)), true);
+  assert.equal(isWinterSeason(new Date(2027, 2, 1, 0, 0, 0)), false);
+
+  // Boundary counts & out-of-range rng values
+  assert.equal(pickRandomWishIndex(0, () => 0.5), 0);
+  assert.equal(pickRandomWishIndex(-3, () => 0.5), 0);
+  assert.equal(pickRandomWishIndex(1, () => 0.9), 0);
+  assert.equal(pickRandomWishIndex(12, () => 0), 0);
+  assert.equal(pickRandomWishIndex(12, () => 0.9999), 11);
+  assert.equal(pickRandomWishIndex(12, () => 1.5), 11);
+  assert.equal(pickRandomWishIndex(12, () => -0.5), 0);
+
+  // Session stability: same launch returns same index until reset
+  resetSessionNewYearWish();
+  const first = getSessionNewYearWishIndex(12, () => 0.5);
+  assert.equal(first, 6);
+  const second = getSessionNewYearWishIndex(12, () => 0.1);
+  assert.equal(second, 6);
+  resetSessionNewYearWish();
+  const afterReset = getSessionNewYearWishIndex(12, () => 0.1);
+  assert.equal(afterReset, 1);
+
+  // Shuffle never repeats current index when count > 1
+  for (let cur = 0; cur < 12; cur++) {
+    const next0 = pickNextRandomWishIndex(12, cur, () => 0);
+    const next9 = pickNextRandomWishIndex(12, cur, () => 0.99);
+    assert.notEqual(next0, cur);
+    assert.notEqual(next9, cur);
+    assert.ok(next0 >= 0 && next0 < 12);
+    assert.ok(next9 >= 0 && next9 < 12);
+  }
+  assert.equal(pickNextRandomWishIndex(1, 0, () => 0.5), 0);
+});
+
+test('v0.22.0 New Year HeroBanner, upgraded Fire Goat 2027, and launch wish toast/splash are wired', () => {
+  const heroSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/HeroBanner.tsx'), 'utf8');
+  const overlaySrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/WinterThemeOverlay.tsx'), 'utf8');
+  const splashSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/StartupSplash.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/styles/globals.css'), 'utf8');
+
+  // 1. Festive New Year HeroBanner
+  assert.match(heroSrc, /data-winter-hero/);
+  assert.match(heroSrc, /winter-hero-poster-snow/);
+  assert.match(heroSrc, /winter-hero-ornaments/);
+  assert.match(heroSrc, /from-sky-500 via-sky-300 to-amber-300/);
+  assert.match(heroSrc, /text-sky-300/);
+  assert.match(heroSrc, /#071222/);
+
+  // 2. Upgraded Fire Goat 2027 (hat, blink, scarf, bell, hover pet, double-click trick, trails)
+  assert.match(overlaySrc, /goat-hat/);
+  assert.match(overlaySrc, /goat-eye-blink/);
+  assert.match(overlaySrc, /goat-scarf-tail/);
+  assert.match(overlaySrc, /goat-bell/);
+  assert.match(overlaySrc, /handleGoatDoubleClick/);
+  assert.match(overlaySrc, /handleGoatMouseEnter/);
+  assert.match(overlaySrc, /winter-goat-trick/);
+  assert.match(overlaySrc, /winter-goat-trail/);
+  assert.match(overlaySrc, /NewYearWishToast/);
+
+  // 3. StartupSplash random New Year wish
+  assert.match(splashSrc, /getSessionNewYearWishIndex/);
+  assert.match(splashSrc, /winter-splash__wish/);
+  assert.match(splashSrc, /t\.winter\.wishTitle/);
+
+  // 4. CSS animations & Light Mode safe surfaces
+  assert.match(cssSrc, /@keyframes goatTrickFlip/);
+  assert.match(cssSrc, /@keyframes goatEyeBlink/);
+  assert.match(cssSrc, /\.winter-wish-toast/);
+  assert.match(cssSrc, /html\[data-theme="light"\]\s+\[data-winter-hero="true"\]\.cinema-player-surface/);
+
+  // 5. Translations have 12 localized wishes and new goat/wish strings
+  const { translations } = loadTsModule('src/renderer/i18n/translations.ts');
+  for (const loc of ['ru', 'uk', 'en']) {
+    assert.ok(Array.isArray(translations[loc].winter.wishes));
+    assert.equal(translations[loc].winter.wishes.length, 12);
+    assert.ok(translations[loc].winter.wishTitle.length > 0);
+    assert.ok(translations[loc].winter.goatTrickPhrase.length > 0);
+    assert.ok(translations[loc].winter.goatPetPhrase.length > 0);
+  }
 });

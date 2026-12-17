@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { Sparkles, X, RefreshCw } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useMediaStore } from '../stores/useMediaStore';
 import { useTranslation } from '../i18n';
+import { getSessionNewYearWishIndex, pickNextRandomWishIndex } from '../../shared/winterTheme';
 
 interface WinterThemeOverlayProps {
   active: boolean;
@@ -30,7 +32,20 @@ interface Spark {
   dy: number;
   color: string;
   size: number;
+  shape: 'dot' | 'star' | 'heart';
 }
+
+interface TrailPuff {
+  id: number;
+  x: number;
+  y: number;
+  color: string;
+  size: number;
+}
+
+type GoatMode = 'idle' | 'trot' | 'sprint' | 'happy' | 'trick';
+
+let launchWishDismissedThisSession = false;
 
 const GARLAND_COLORS = [
   { fill: '#FF124F', glow: 'rgba(255, 18, 79, 0.85)' },   // Neon Crimson
@@ -254,157 +269,241 @@ const WinterGarland: React.FC<{ isDesktop: boolean }> = ({ isDesktop }) => {
   );
 };
 
-const FireGoatSvg: React.FC<{ isSprinting: boolean; isMoving: boolean }> = ({ isSprinting, isMoving }) => {
-  const animClass = isSprinting
-    ? 'winter-goat-sprint'
-    : isMoving
-      ? 'winter-goat-trot'
-      : 'winter-goat-idle';
+const FireGoatSvg: React.FC<{ mode: GoatMode; isHovered: boolean }> = ({ mode, isHovered }) => {
+  const animClass =
+    mode === 'trick'
+      ? 'winter-goat-trick'
+      : mode === 'sprint'
+        ? 'winter-goat-sprint'
+        : mode === 'happy'
+          ? 'winter-goat-happy'
+          : mode === 'trot'
+            ? 'winter-goat-trot'
+            : 'winter-goat-idle';
+
+  const isHappyFace = mode === 'happy' || (isHovered && mode !== 'trick');
+  const isExcitedFace = mode === 'trick' || mode === 'sprint';
+  const hoofGlow = isExcitedFace ? '#FFB830' : '#2A1218';
 
   return (
     <svg
-      viewBox="0 0 128 98"
-      className={`w-[88px] h-[68px] sm:w-[106px] sm:h-[82px] block overflow-visible ${animClass}`}
+      viewBox="0 0 132 104"
+      className={`w-[92px] h-[72px] sm:w-[112px] sm:h-[88px] block overflow-visible ${animClass}`}
       aria-hidden="true"
     >
       <defs>
         <linearGradient id="goatBodyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FF9E1B" />
-          <stop offset="48%" stopColor="#FF4D1F" />
+          <stop offset="0%" stopColor="#FFB32C" />
+          <stop offset="46%" stopColor="#FF521B" />
           <stop offset="100%" stopColor="#C8103E" />
         </linearGradient>
         <linearGradient id="goatFlameGrad" x1="0%" y1="100%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#FF124F" />
-          <stop offset="52%" stopColor="#FF7A00" />
+          <stop offset="50%" stopColor="#FF7A00" />
           <stop offset="100%" stopColor="#FFF08A" />
         </linearGradient>
         <linearGradient id="goatHornGrad" x1="0%" y1="100%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#FF6A00" />
-          <stop offset="60%" stopColor="#FFD15C" />
+          <stop offset="58%" stopColor="#FFD15C" />
           <stop offset="100%" stopColor="#FFF7C2" />
         </linearGradient>
         <linearGradient id="goatScarfGrad" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#38BDF8" />
           <stop offset="100%" stopColor="#0284C7" />
         </linearGradient>
+        <linearGradient id="goatHatGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#F43F5E" />
+          <stop offset="100%" stopColor="#9F1239" />
+        </linearGradient>
       </defs>
 
-      {/* Soft ground shadow */}
-      <ellipse cx="64" cy="91" rx="34" ry="5" fill="rgba(0, 0, 0, 0.38)" />
+      {/* Soft ground shadow (shrinks slightly during trick leap) */}
+      <ellipse
+        cx="66"
+        cy="97"
+        rx={mode === 'trick' ? 24 : 35}
+        ry="5"
+        fill="rgba(0, 0, 0, 0.36)"
+      />
 
-      {/* Fiery tail wisps */}
-      <g className="goat-tail" style={{ transformOrigin: '26px 46px' }}>
-        <path
-          d="M 27 46 C 14 42, 8 30, 14 21 C 17 28, 22 28, 20 20 C 27 25, 29 36, 30 45 Z"
-          fill="url(#goatFlameGrad)"
-        />
-        <path
-          d="M 24 44 C 17 40, 14 33, 18 27 C 21 32, 24 36, 26 43 Z"
-          fill="#FFF3A1"
-          opacity="0.85"
-        />
-      </g>
-
-      {/* Far back leg */}
-      <g className="goat-leg-back-far" style={{ transformOrigin: '38px 62px' }}>
-        <path d="M 35 60 L 31 78 L 28 87" stroke="#A60F35" strokeWidth="6.5" strokeLinecap="round" fill="none" />
-        <rect x="24" y="84" width="7.5" height="4.5" rx="2" fill="#2A1218" />
-      </g>
-
-      {/* Far front leg */}
-      <g className="goat-leg-front-far" style={{ transformOrigin: '78px 60px' }}>
-        <path d="M 77 58 L 80 76 L 84 87" stroke="#A60F35" strokeWidth="6.5" strokeLinecap="round" fill="none" />
-        <rect x="81" y="84" width="7.5" height="4.5" rx="2" fill="#2A1218" />
-      </g>
-
-      {/* Main body */}
-      <g className="goat-body" style={{ transformOrigin: '60px 56px' }}>
-        {/* Fiery mane along back & neck */}
-        <path
-          d="M 32 45 C 40 34, 52 38, 60 36 C 67 34, 74 26, 82 28 C 79 36, 85 40, 82 48 L 34 52 Z"
-          fill="url(#goatFlameGrad)"
-        />
-        {/* Torso */}
-        <path
-          d="M 28 52 C 28 40, 42 36, 62 37 C 76 38, 86 43, 86 55 C 86 65, 76 69, 60 69 C 40 69, 28 64, 28 52 Z"
-          fill="url(#goatBodyGrad)"
-        />
-        {/* Glowing ember chest/belly highlight */}
-        <path
-          d="M 40 61 C 50 65, 68 65, 78 58 C 74 66, 56 68, 40 61 Z"
-          fill="#FFD15C"
-          opacity="0.55"
-        />
-
-        {/* Cozy winter scarf with fluttering end */}
-        <path
-          d="M 74 42 C 80 46, 87 46, 91 42 L 89 49 C 83 52, 76 51, 72 47 Z"
-          fill="url(#goatScarfGrad)"
-        />
-        <path
-          d="M 76 47 C 70 53, 66 57, 62 56 C 66 51, 70 48, 74 45 Z"
-          fill="#7DD3FC"
-        />
-        {/* Golden 2027 bell */}
-        <circle cx="85" cy="50" r="3.4" fill="#FFD15C" stroke="#B45309" strokeWidth="0.9" />
-        <circle cx="84.3" cy="49.2" r="1" fill="#FFFBEB" />
-
-        {/* Neck & Head */}
-        <g className="goat-head" style={{ transformOrigin: '86px 42px' }}>
-          {/* Sweeping back horn */}
+      <g className="goat-flip-stage" style={{ transformOrigin: '66px 56px' }}>
+        {/* Fiery tail wisps */}
+        <g className="goat-tail" style={{ transformOrigin: '27px 50px' }}>
           <path
-            d="M 88 26 C 84 14, 72 8, 62 12 C 70 15, 78 19, 82 28 Z"
-            fill="#FF7A00"
-          />
-          {/* Main glowing fiery horn */}
-          <path
-            d="M 92 25 C 89 10, 74 3, 60 7 C 72 10, 81 16, 86 27 Z"
-            fill="url(#goatHornGrad)"
-          />
-          {/* Flame tip on horn */}
-          <path
-            d="M 60 7 C 55 4, 54 1, 59 2 C 62 2, 64 5, 62 8 Z"
-            fill="#FFF08A"
-          />
-
-          {/* Perky ear */}
-          <path d="M 83 31 C 75 28, 72 33, 77 37 C 81 38, 84 36, 85 33 Z" fill="#E11D48" />
-          <path d="M 82 32 C 78 31, 76 33, 79 35 Z" fill="#FDBA74" />
-
-          {/* Head shape */}
-          <path
-            d="M 82 34 C 84 25, 95 23, 104 28 C 111 32, 117 37, 116 42 C 115 47, 108 49, 100 48 C 92 48, 82 44, 82 34 Z"
-            fill="url(#goatBodyGrad)"
-          />
-          {/* Forehead flame tuft */}
-          <path
-            d="M 90 25 C 94 19, 101 20, 102 26 C 98 25, 94 26, 90 25 Z"
-            fill="#FFF08A"
-          />
-          {/* Fiery goatee beard */}
-          <path
-            d="M 103 47 C 107 53, 105 58, 100 60 C 101 55, 99 52, 96 48 Z"
+            d="M 28 50 C 14 45, 7 32, 14 22 C 17 29, 22 29, 21 20 C 28 26, 30 39, 31 49 Z"
             fill="url(#goatFlameGrad)"
           />
-          {/* Expressive eye */}
-          <circle cx="99" cy="34" r="3.4" fill="#1C0A10" />
-          <circle cx="100.2" cy="32.9" r="1.2" fill="#FFFBEB" />
-          {/* Cute nose & smile */}
-          <ellipse cx="114.2" cy="39.5" rx="2.1" ry="1.6" fill="#2A0F17" />
-          <path d="M 108 44 Q 111 45.5 113.5 43.5" stroke="#2A0F17" strokeWidth="1.2" strokeLinecap="round" fill="none" />
+          <path
+            d="M 25 48 C 18 44, 15 36, 19 29 C 22 34, 25 39, 27 47 Z"
+            fill="#FFF3A1"
+            opacity="0.9"
+          />
         </g>
-      </g>
 
-      {/* Near back leg */}
-      <g className="goat-leg-back-near" style={{ transformOrigin: '42px 62px' }}>
-        <path d="M 41 60 L 38 77 L 36 88" stroke="#FF4D1F" strokeWidth="7" strokeLinecap="round" fill="none" />
-        <rect x="33" y="85" width="8" height="4.8" rx="2" fill="#2A1218" />
-      </g>
+        {/* Far back leg */}
+        <g className="goat-leg-back-far" style={{ transformOrigin: '39px 66px' }}>
+          <path d="M 36 64 L 32 82 L 29 92" stroke="#A60F35" strokeWidth="6.5" strokeLinecap="round" fill="none" />
+          <rect x="25" y="89" width="7.5" height="4.8" rx="2" fill={hoofGlow} />
+        </g>
 
-      {/* Near front leg */}
-      <g className="goat-leg-front-near" style={{ transformOrigin: '76px 60px' }}>
-        <path d="M 75 58 L 78 76 L 80 88" stroke="#FF6B1A" strokeWidth="7" strokeLinecap="round" fill="none" />
-        <rect x="77" y="85" width="8" height="4.8" rx="2" fill="#2A1218" />
+        {/* Far front leg */}
+        <g className="goat-leg-front-far" style={{ transformOrigin: '79px 64px' }}>
+          <path d="M 78 62 L 81 80 L 85 92" stroke="#A60F35" strokeWidth="6.5" strokeLinecap="round" fill="none" />
+          <rect x="82" y="89" width="7.5" height="4.8" rx="2" fill={hoofGlow} />
+        </g>
+
+        {/* Main body */}
+        <g className="goat-body" style={{ transformOrigin: '62px 60px' }}>
+          {/* Fiery flickering mane along back & neck */}
+          <path
+            className="goat-mane"
+            style={{ transformOrigin: '58px 46px' }}
+            d="M 33 49 C 40 36, 51 41, 59 38 C 66 36, 73 28, 83 30 C 80 39, 86 43, 83 52 L 35 56 Z"
+            fill="url(#goatFlameGrad)"
+          />
+          {/* Torso */}
+          <path
+            d="M 29 56 C 29 44, 43 40, 63 41 C 77 42, 87 47, 87 59 C 87 69, 77 73, 61 73 C 41 73, 29 68, 29 56 Z"
+            fill="url(#goatBodyGrad)"
+          />
+          {/* Glowing ember chest/belly highlight */}
+          <path
+            d="M 41 65 C 51 69, 69 69, 79 62 C 75 70, 57 72, 41 65 Z"
+            fill="#FFD15C"
+            opacity="0.62"
+          />
+
+          {/* Cozy New Year winter scarf with animated fluttering end & snowflake dots */}
+          <path
+            d="M 75 46 C 81 50, 88 50, 92 46 L 90 53 C 84 56, 77 55, 73 51 Z"
+            fill="url(#goatScarfGrad)"
+          />
+          <g className="goat-scarf-tail" style={{ transformOrigin: '75px 50px' }}>
+            <path
+              d="M 76 51 C 69 57, 63 62, 57 60 C 62 54, 68 51, 74 49 Z"
+              fill="#7DD3FC"
+            />
+            <circle cx="67" cy="55.5" r="1.2" fill="#FFFFFF" opacity="0.9" />
+            <circle cx="62" cy="58" r="1" fill="#E0F2FE" opacity="0.85" />
+          </g>
+          {/* Swinging golden 2027 jingle bell */}
+          <g className="goat-bell" style={{ transformOrigin: '86px 52px' }}>
+            <circle cx="86" cy="55" r="3.8" fill="#FFD15C" stroke="#B45309" strokeWidth="0.9" />
+            <circle cx="85" cy="54" r="1.1" fill="#FFFBEB" />
+            <path d="M 84.3 56.5 H 87.7" stroke="#B45309" strokeWidth="0.7" strokeLinecap="round" />
+          </g>
+
+          {/* Neck & Head */}
+          <g className="goat-head" style={{ transformOrigin: '87px 46px' }}>
+            {/* Sweeping back horn */}
+            <path
+              d="M 89 30 C 85 18, 73 12, 63 16 C 71 19, 79 23, 83 32 Z"
+              fill="#FF7A00"
+            />
+            {/* Main glowing fiery horn */}
+            <path
+              d="M 93 29 C 90 14, 75 7, 61 11 C 73 14, 82 20, 87 31 Z"
+              fill="url(#goatHornGrad)"
+            />
+            {/* Flame tip on horn */}
+            <path
+              d="M 61 11 C 56 8, 55 5, 60 6 C 63 6, 65 9, 63 12 Z"
+              fill="#FFF08A"
+            />
+
+            {/* Festive New Year Santa Hat tucked between horns */}
+            <g className="goat-hat" style={{ transformOrigin: '94px 27px' }}>
+              <path
+                d="M 86 28 C 88 14, 98 8, 108 12 C 113 14, 115 19, 112 22 C 107 18, 103 20, 101 27 Z"
+                fill="url(#goatHatGrad)"
+              />
+              {/* White fluffy brim */}
+              <rect x="84.5" y="25" width="18" height="4.8" rx="2.4" fill="#F8FAFC" />
+              {/* Bouncing white pom-pom */}
+              <circle className="goat-pom" cx="113" cy="19.5" r="3.4" fill="#FFFFFF" />
+            </g>
+
+            {/* Perky twitching ear */}
+            <g className="goat-ear" style={{ transformOrigin: '85px 36px' }}>
+              <path d="M 84 35 C 76 32, 73 37, 78 41 C 82 42, 85 40, 86 37 Z" fill="#E11D48" />
+              <path d="M 83 36 C 79 35, 77 37, 80 39 Z" fill="#FDBA74" />
+            </g>
+
+            {/* Head shape */}
+            <path
+              d="M 83 38 C 85 29, 96 27, 105 32 C 112 36, 118 41, 117 46 C 116 51, 109 53, 101 52 C 93 52, 83 48, 83 38 Z"
+              fill="url(#goatBodyGrad)"
+            />
+            {/* Forehead flame tuft */}
+            <path
+              d="M 91 29 C 95 23, 102 24, 103 30 C 99 29, 95 30, 91 29 Z"
+              fill="#FFF08A"
+            />
+            {/* Fiery goatee beard */}
+            <path
+              d="M 104 51 C 108 57, 106 62, 101 64 C 102 59, 100 56, 97 52 Z"
+              fill="url(#goatFlameGrad)"
+            />
+
+            {/* Rosy warm cheek */}
+            <ellipse
+              cx="104.5"
+              cy="43.5"
+              rx="3.4"
+              ry="2.1"
+              fill="#FDA4AF"
+              opacity={isHappyFace ? 0.78 : 0.35}
+            />
+
+            {/* Expressive eye: happy squint, excited star-glint, or natural blinking eye */}
+            {isHappyFace ? (
+              <path
+                d="M 96.5 39 Q 100 35 103.5 39"
+                stroke="#1C0A10"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                fill="none"
+              />
+            ) : (
+              <g className="goat-eye-blink" style={{ transformOrigin: '100px 38px' }}>
+                <circle cx="100" cy="38" r={isExcitedFace ? 3.8 : 3.4} fill="#1C0A10" />
+                <circle cx="101.2" cy="36.8" r={isExcitedFace ? 1.5 : 1.2} fill="#FFFBEB" />
+                {isExcitedFace && <circle cx="98.7" cy="39.3" r="0.8" fill="#FDE68A" />}
+              </g>
+            )}
+
+            {/* Cute nose & expressive smile */}
+            <ellipse cx="115.2" cy="43.5" rx="2.1" ry="1.6" fill="#2A0F17" />
+            {isExcitedFace ? (
+              <path
+                d="M 108 47.5 Q 111.5 51 114.5 47.2 Z"
+                fill="#7F1D1D"
+                stroke="#2A0F17"
+                strokeWidth="0.9"
+              />
+            ) : (
+              <path
+                d="M 108.5 47.8 Q 111.5 49.8 114.2 47.2"
+                stroke="#2A0F17"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                fill="none"
+              />
+            )}
+          </g>
+        </g>
+
+        {/* Near back leg */}
+        <g className="goat-leg-back-near" style={{ transformOrigin: '43px 66px' }}>
+          <path d="M 42 64 L 39 81 L 37 93" stroke="#FF4D1F" strokeWidth="7" strokeLinecap="round" fill="none" />
+          <rect x="34" y="90" width="8" height="4.8" rx="2" fill={hoofGlow} />
+        </g>
+
+        {/* Near front leg */}
+        <g className="goat-leg-front-near" style={{ transformOrigin: '77px 64px' }}>
+          <path d="M 76 62 L 79 80 L 81 93" stroke="#FF6B1A" strokeWidth="7" strokeLinecap="round" fill="none" />
+          <rect x="78" y="90" width="8" height="4.8" rx="2" fill={hoofGlow} />
+        </g>
       </g>
     </svg>
   );
@@ -418,24 +517,31 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
   const [x, setX] = useState(-130);
   const [hopY, setHopY] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
-  const [isSprinting, setIsSprinting] = useState(false);
-  const [isMoving, setIsMoving] = useState(true);
+  const [mode, setMode] = useState<GoatMode>('trot');
+  const [isHovered, setIsHovered] = useState(false);
   const [bubbleText, setBubbleText] = useState<string | null>(null);
   const [sparks, setSparks] = useState<Spark[]>([]);
+  const [trails, setTrails] = useState<TrailPuff[]>([]);
 
   const stateRef = useRef({
     visible: false,
     x: -130,
     dir: 1 as 1 | -1,
-    speed: 1.5,
-    sprinting: false,
+    speed: 1.55,
+    mode: 'trot' as GoatMode,
     sprintUntil: 0,
+    trickUntil: 0,
     leaveAt: 0,
     leaving: false,
     pauseUntil: 0,
+    hovered: false,
     hopPhase: 0,
     phraseIdx: 0,
+    clickCombo: 0,
+    lastClickAt: 0,
+    lastTrailAt: 0,
     sparkSeq: 0,
+    trailSeq: 0,
   });
 
   const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -447,29 +553,53 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
       t.winter.goatPhrase2,
       t.winter.goatPhrase3,
       t.winter.goatPhrase4,
+      t.winter.goatPhrase5,
+      t.winter.goatPhrase6,
     ],
     [t.winter]
   );
 
-  const emitSparks = useCallback((count: number) => {
-    const colors = ['#FF124F', '#FF7A00', '#FFD15C', '#FFF7C2', '#7DD3FC'];
+  const showBubble = useCallback((text: string, durationMs = 3400) => {
+    setBubbleText(text);
+    if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
+    bubbleTimerRef.current = setTimeout(() => setBubbleText(null), durationMs);
+  }, []);
+
+  const emitSparks = useCallback((count: number, festive = false) => {
+    const colors = ['#FF124F', '#FF7A00', '#FFD15C', '#FFF7C2', '#38BDF8', '#F472B6'];
+    const shapes: Array<Spark['shape']> = festive ? ['star', 'dot', 'heart'] : ['dot', 'star'];
     const created: Spark[] = Array.from({ length: count }, (_, i) => {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-      const dist = 26 + Math.random() * 34;
+      const dist = (festive ? 38 : 26) + Math.random() * (festive ? 42 : 34);
       return {
         id: ++stateRef.current.sparkSeq,
-        x: 52 + (Math.random() - 0.5) * 18,
+        x: 54 + (Math.random() - 0.5) * 18,
         y: 38 + (Math.random() - 0.5) * 16,
         dx: Math.cos(angle) * dist,
-        dy: Math.sin(angle) * dist - 14,
+        dy: Math.sin(angle) * dist - (festive ? 22 : 14),
         color: colors[i % colors.length],
-        size: 5 + Math.random() * 4,
+        size: (festive ? 7 : 5) + Math.random() * 4,
+        shape: shapes[i % shapes.length],
       };
     });
-    setSparks(created);
+    setSparks((prev) => [...prev.slice(-16), ...created]);
     setTimeout(() => {
       setSparks((prev) => prev.filter((s) => !created.some((c) => c.id === s.id)));
-    }, 680);
+    }, 760);
+  }, []);
+
+  const emitTrailPuff = useCallback((goatX: number, dir: 1 | -1) => {
+    const puff: TrailPuff = {
+      id: ++stateRef.current.trailSeq,
+      x: dir === 1 ? goatX + 20 : goatX + 76,
+      y: 8 + Math.random() * 10,
+      color: Math.random() > 0.45 ? '#FBBF24' : '#7DD3FC',
+      size: 4 + Math.random() * 3.5,
+    };
+    setTrails((prev) => [...prev.slice(-10), puff]);
+    setTimeout(() => {
+      setTrails((prev) => prev.filter((p) => p.id !== puff.id));
+    }, 520);
   }, []);
 
   const scheduleNextAppearance = useCallback((delayMs: number) => {
@@ -480,17 +610,17 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
       const now = Date.now();
       stateRef.current.visible = true;
       stateRef.current.dir = startLeft ? 1 : -1;
-      stateRef.current.x = startLeft ? -115 : vw + 15;
+      stateRef.current.x = startLeft ? -120 : vw + 18;
       stateRef.current.speed = 1.55;
-      stateRef.current.sprinting = false;
+      stateRef.current.mode = 'trot';
       stateRef.current.sprintUntil = 0;
+      stateRef.current.trickUntil = 0;
       stateRef.current.leaving = false;
       stateRef.current.pauseUntil = 0;
-      stateRef.current.leaveAt = now + 18000 + Math.random() * 8000;
+      stateRef.current.leaveAt = now + 22000 + Math.random() * 10000;
       setDirection(stateRef.current.dir);
       setX(stateRef.current.x);
-      setIsSprinting(false);
-      setIsMoving(true);
+      setMode('trot');
       setVisible(true);
     }, delayMs);
   }, []);
@@ -498,15 +628,14 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
   // Schedule periodic visits once splash is done
   useEffect(() => {
     if (!splashDone || paused) return;
-    // Initial appearance soon after boot so user can greet the 2027 Fire Goat
-    scheduleNextAppearance(4500);
+    scheduleNextAppearance(4200);
     return () => {
       if (spawnTimerRef.current) clearTimeout(spawnTimerRef.current);
       if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
     };
   }, [splashDone, paused, scheduleNextAppearance]);
 
-  // Animation loop for trotting, pausing, sprinting, and leaving
+  // Animation loop for trotting, pausing, happy petting, sprinting, tricks, and leaving
   useEffect(() => {
     if (!visible || paused) return;
 
@@ -518,63 +647,81 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
     let lastTs = performance.now();
 
     const step = (ts: number) => {
-      const dt = Math.min(40, ts - lastTs) / 16.67; // normalize to ~60fps
+      const dt = Math.min(40, ts - lastTs) / 16.67;
       lastTs = ts;
       const st = stateRef.current;
       const now = Date.now();
       const vw = window.innerWidth || 1200;
 
-      if (!st.leaving && now >= st.leaveAt) {
+      if (!st.leaving && !st.hovered && now >= st.leaveAt) {
         st.leaving = true;
         st.pauseUntil = 0;
       }
 
-      if (st.sprinting && now >= st.sprintUntil) {
-        st.sprinting = false;
-        st.speed = 1.65;
-        setIsSprinting(false);
+      const inTrick = now < st.trickUntil;
+      const inSprint = !inTrick && now < st.sprintUntil;
+      const isPetted = !inTrick && !inSprint && st.hovered && !st.leaving;
+
+      let nextMode: GoatMode = 'trot';
+      if (inTrick) nextMode = 'trick';
+      else if (inSprint) nextMode = 'sprint';
+      else if (isPetted) nextMode = 'happy';
+      else if (prefersReducedMotion || now < st.pauseUntil) nextMode = 'idle';
+
+      if (st.mode !== nextMode) {
+        st.mode = nextMode;
+        setMode(nextMode);
       }
 
-      const movingNow = !prefersReducedMotion && now >= st.pauseUntil;
-      setIsMoving(movingNow);
+      const movingNow = !prefersReducedMotion && (inTrick || inSprint || (!isPetted && now >= st.pauseUntil));
 
       if (movingNow) {
-        const currentSpeed = st.sprinting ? 6.2 : st.leaving ? 2.4 : st.speed;
+        const currentSpeed = inTrick ? 4.4 : inSprint ? 6.4 : st.leaving ? 2.5 : st.speed;
         st.x += st.dir * currentSpeed * dt;
 
-        // Bounce inside viewport while visiting; allow exiting when leaving
+        // Emit glowing ember & snowflake hoof trails during sprint or trick
+        if ((inSprint || inTrick) && now - st.lastTrailAt > 95) {
+          st.lastTrailAt = now;
+          emitTrailPuff(st.x, st.dir);
+        }
+
         if (!st.leaving) {
           const minX = 16;
-          const maxX = Math.max(80, vw - 120);
+          const maxX = Math.max(80, vw - 126);
           if (st.dir === 1 && st.x >= maxX) {
             st.dir = -1;
             setDirection(-1);
-            if (!st.sprinting && Math.random() > 0.5) {
-              st.pauseUntil = now + 1200;
+            if (!inSprint && !inTrick && Math.random() > 0.45) {
+              st.pauseUntil = now + 1300;
             }
           } else if (st.dir === -1 && st.x <= minX) {
             st.dir = 1;
             setDirection(1);
-            if (!st.sprinting && Math.random() > 0.5) {
-              st.pauseUntil = now + 1200;
+            if (!inSprint && !inTrick && Math.random() > 0.45) {
+              st.pauseUntil = now + 1300;
             }
           }
-        } else {
-          if ((st.dir === 1 && st.x > vw + 130) || (st.dir === -1 && st.x < -140)) {
-            st.visible = false;
-            setVisible(false);
-            setBubbleText(null);
-            // Reappear again after 45–80 seconds
-            scheduleNextAppearance(45000 + Math.random() * 35000);
-            return;
-          }
+        } else if ((st.dir === 1 && st.x > vw + 140) || (st.dir === -1 && st.x < -145)) {
+          st.visible = false;
+          setVisible(false);
+          setBubbleText(null);
+          scheduleNextAppearance(42000 + Math.random() * 32000);
+          return;
         }
 
-        // Subtle bouncy gait (higher leap when sprinting)
-        st.hopPhase += (st.sprinting ? 0.34 : 0.16) * dt;
-        const hopHeight = st.sprinting ? Math.abs(Math.sin(st.hopPhase)) * 18 : Math.abs(Math.sin(st.hopPhase)) * 4;
+        // Expressive gait: high festive leap for trick, energetic gallop for sprint, bouncy trot normally
+        st.hopPhase += (inTrick ? 0.24 : inSprint ? 0.34 : 0.16) * dt;
+        const hopHeight = inTrick
+          ? Math.abs(Math.sin(st.hopPhase)) * 34
+          : inSprint
+            ? Math.abs(Math.sin(st.hopPhase)) * 18
+            : Math.abs(Math.sin(st.hopPhase)) * 4.5;
         setHopY(hopHeight);
         setX(st.x);
+      } else if (isPetted && !prefersReducedMotion) {
+        // Gentle happy bounce while being petted
+        st.hopPhase += 0.14 * dt;
+        setHopY(Math.abs(Math.sin(st.hopPhase)) * 3);
       } else {
         setHopY(0);
       }
@@ -584,90 +731,255 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [visible, paused, scheduleNextAppearance]);
+  }, [visible, paused, scheduleNextAppearance, emitTrailPuff]);
+
+  const triggerTrick = useCallback(() => {
+    const st = stateRef.current;
+    const now = Date.now();
+    st.leaving = false;
+    st.pauseUntil = 0;
+    st.trickUntil = now + 1250;
+    st.sprintUntil = now + 4200;
+    st.leaveAt = Math.max(st.leaveAt, now + 18000);
+    st.hopPhase = Math.PI / 2;
+    st.mode = 'trick';
+    setMode('trick');
+    showBubble(t.winter.goatTrickPhrase, 3600);
+    emitSparks(16, true);
+  }, [emitSparks, showBubble, t.winter.goatTrickPhrase]);
 
   const handleGoatClick = () => {
     const st = stateRef.current;
     const now = Date.now();
-    // Flip direction if already sprinting for playful zig-zag running!
-    if (st.sprinting) {
+    st.clickCombo = now - st.lastClickAt < 4500 ? st.clickCombo + 1 : 1;
+    st.lastClickAt = now;
+
+    if (st.clickCombo % 3 === 0) {
+      triggerTrick();
+      return;
+    }
+
+    if (now < st.sprintUntil) {
       st.dir = st.dir === 1 ? -1 : 1;
       setDirection(st.dir);
     }
-    st.sprinting = true;
     st.leaving = false;
     st.pauseUntil = 0;
-    st.sprintUntil = now + 4500;
-    st.leaveAt = Math.max(st.leaveAt, now + 14000);
-    st.hopPhase = Math.PI / 2; // immediate joyful jump
-    setIsSprinting(true);
-    setIsMoving(true);
+    st.sprintUntil = now + 4400;
+    st.leaveAt = Math.max(st.leaveAt, now + 15000);
+    st.hopPhase = Math.PI / 2;
+    st.mode = 'sprint';
+    setMode('sprint');
 
     const phrase = phrases[st.phraseIdx % phrases.length];
     st.phraseIdx += 1;
-    setBubbleText(phrase);
-    if (bubbleTimerRef.current) clearTimeout(bubbleTimerRef.current);
-    bubbleTimerRef.current = setTimeout(() => setBubbleText(null), 3200);
+    showBubble(phrase, 3200);
+    emitSparks(10, false);
+  };
 
-    emitSparks(10);
+  const handleGoatDoubleClick = () => {
+    triggerTrick();
+  };
+
+  const handleGoatMouseEnter = () => {
+    const st = stateRef.current;
+    st.hovered = true;
+    setIsHovered(true);
+    const now = Date.now();
+    if (now >= st.sprintUntil && now >= st.trickUntil) {
+      st.leaveAt = Math.max(st.leaveAt, now + 8000);
+      emitSparks(5, true);
+      if (!bubbleText) {
+        showBubble(t.winter.goatPetPhrase, 2400);
+      }
+    }
+  };
+
+  const handleGoatMouseLeave = () => {
+    stateRef.current.hovered = false;
+    setIsHovered(false);
   };
 
   if (!visible || paused) return null;
 
-  return (
-    <div
-      className="fixed left-0 z-30 pointer-events-none select-none"
-      style={{
-        bottom: isPhone ? '4.75rem' : '0.45rem',
-        transform: `translate3d(${x.toFixed(1)}px, ${(-hopY).toFixed(1)}px, 0)`,
-        willChange: 'transform',
-      }}
-    >
-      {/* Festive speech bubble when clicked */}
-      {bubbleText && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="winter-goat-bubble absolute -top-11 left-1/2 -translate-x-1/2 whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-extrabold text-white shadow-elevated border border-brand-gold/50 pointer-events-none"
-        >
-          {bubbleText}
-        </div>
-      )}
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const bubbleAlignClass =
+    x < 120
+      ? 'left-0 translate-x-0'
+      : x > vw - 220
+        ? 'right-0 translate-x-0'
+        : 'left-1/2 -translate-x-1/2';
 
-      {/* Firework ember & snow sparks on click */}
-      {sparks.map((s) => (
+  return (
+    <>
+      {/* Glowing ember & snowflake hoof-trail puffs */}
+      {trails.map((p) => (
         <span
-          key={s.id}
+          key={p.id}
           aria-hidden="true"
-          className="winter-goat-spark"
-          style={
-            {
-              left: `${s.x}px`,
-              top: `${s.y}px`,
-              width: `${s.size}px`,
-              height: `${s.size}px`,
-              backgroundColor: s.color,
-              '--spark-dx': `${s.dx.toFixed(1)}px`,
-              '--spark-dy': `${s.dy.toFixed(1)}px`,
-            } as React.CSSProperties
-          }
+          className="winter-goat-trail fixed pointer-events-none z-20 rounded-full"
+          style={{
+            left: `${p.x.toFixed(1)}px`,
+            bottom: isPhone ? `calc(4.75rem + ${p.y.toFixed(1)}px)` : `${(p.y + 8).toFixed(1)}px`,
+            width: `${p.size}px`,
+            height: `${p.size}px`,
+            backgroundColor: p.color,
+          }}
         />
       ))}
 
-      {/* Clickable Fire Goat 2027 character */}
-      <button
-        type="button"
-        onClick={handleGoatClick}
-        title={t.winter.goatTooltip}
-        aria-label={t.winter.goatAriaLabel}
-        className="winter-goat-btn pointer-events-auto cursor-pointer bg-transparent border-0 p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold rounded-2xl"
+      <div
+        className="fixed left-0 z-30 pointer-events-none select-none"
         style={{
-          transform: `scaleX(${direction})`,
+          bottom: isPhone ? '4.75rem' : '0.45rem',
+          transform: `translate3d(${x.toFixed(1)}px, ${(-hopY).toFixed(1)}px, 0)`,
+          willChange: 'transform',
         }}
       >
-        <FireGoatSvg isSprinting={isSprinting} isMoving={isMoving} />
-      </button>
-    </div>
+        {/* Viewport-safe festive speech bubble */}
+        {bubbleText && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`winter-goat-bubble cinema-player-surface absolute -top-11 ${bubbleAlignClass} whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-extrabold text-white shadow-elevated border border-amber-300/55 pointer-events-none`}
+          >
+            {bubbleText}
+          </div>
+        )}
+
+        {/* Firework ember, star & heart sparks on click/pet/trick */}
+        {sparks.map((s) => (
+          <span
+            key={s.id}
+            aria-hidden="true"
+            className="winter-goat-spark"
+            style={
+              {
+                left: `${s.x}px`,
+                top: `${s.y}px`,
+                width: s.shape === 'dot' ? `${s.size}px` : 'auto',
+                height: s.shape === 'dot' ? `${s.size}px` : 'auto',
+                backgroundColor: s.shape === 'dot' ? s.color : 'transparent',
+                color: s.color,
+                fontSize: s.shape === 'dot' ? undefined : `${Math.round(s.size + 4)}px`,
+                lineHeight: 1,
+                '--spark-dx': `${s.dx.toFixed(1)}px`,
+                '--spark-dy': `${s.dy.toFixed(1)}px`,
+              } as React.CSSProperties
+            }
+          >
+            {s.shape === 'star' ? '✦' : s.shape === 'heart' ? '♥' : null}
+          </span>
+        ))}
+
+        {/* Interactive Fire Goat 2027 character */}
+        <button
+          type="button"
+          onClick={handleGoatClick}
+          onDoubleClick={handleGoatDoubleClick}
+          onMouseEnter={handleGoatMouseEnter}
+          onMouseLeave={handleGoatMouseLeave}
+          title={t.winter.goatTooltip}
+          aria-label={t.winter.goatAriaLabel}
+          className="winter-goat-btn pointer-events-auto cursor-pointer bg-transparent border-0 p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-gold rounded-2xl"
+          style={{
+            transform: `scaleX(${direction})`,
+          }}
+        >
+          <FireGoatSvg mode={mode} isHovered={isHovered} />
+        </button>
+      </div>
+    </>
+  );
+};
+
+const NewYearWishToast: React.FC<{ paused: boolean; isPhone: boolean }> = ({ paused, isPhone }) => {
+  const { t } = useTranslation();
+  const splashDone = useMediaStore((s) => s.splashDone);
+  const wishes = t.winter.wishes || [];
+
+  const [wishIdx, setWishIdx] = useState(() => getSessionNewYearWishIndex(wishes.length));
+  const [visible, setVisible] = useState(false);
+  const [hovered, setHovered] = useState(false);
+
+  useEffect(() => {
+    if (!splashDone || paused || launchWishDismissedThisSession || wishes.length === 0) return;
+    const showTimer = setTimeout(() => setVisible(true), 350);
+    return () => clearTimeout(showTimer);
+  }, [splashDone, paused, wishes.length]);
+
+  useEffect(() => {
+    if (!visible || hovered) return;
+    const hideTimer = setTimeout(() => {
+      launchWishDismissedThisSession = true;
+      setVisible(false);
+    }, 9500);
+    return () => clearTimeout(hideTimer);
+  }, [visible, hovered, wishIdx]);
+
+  if (!visible || paused || wishes.length === 0) return null;
+
+  const currentWish = wishes[wishIdx % wishes.length] || wishes[0];
+
+  const handleClose = () => {
+    launchWishDismissedThisSession = true;
+    setVisible(false);
+  };
+
+  const handleNextWish = () => {
+    setWishIdx((prev) => pickNextRandomWishIndex(wishes.length, prev));
+  };
+
+  return (
+    <aside
+      role="status"
+      aria-live="polite"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      className="winter-wish-toast cinema-player-surface toast-enter fixed right-4 z-40 w-[min(92vw,360px)] rounded-2xl p-3.5 border border-amber-300/35 shadow-[0_18px_42px_rgba(2,10,24,0.78)]"
+      style={{
+        bottom: isPhone ? '5.25rem' : '1.25rem',
+      }}
+    >
+      <div className="flex items-start gap-2.5">
+        <span
+          aria-hidden="true"
+          className="mt-0.5 w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400/25 to-amber-400/30 border border-amber-200/40 flex items-center justify-center text-amber-300 flex-shrink-0"
+        >
+          <Sparkles className="w-4 h-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="text-[11px] font-display font-black uppercase tracking-[0.12em] text-amber-200">
+              {t.winter.wishTitle}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleNextWish}
+                title={t.winter.wishNext}
+                aria-label={t.winter.wishNext}
+                className="w-6 h-6 rounded-full bg-sky-400/15 hover:bg-sky-400/25 border border-sky-200/25 text-sky-100 flex items-center justify-center cursor-pointer active:scale-95"
+              >
+                <RefreshCw className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={handleClose}
+                title={t.winter.wishClose}
+                aria-label={t.winter.wishClose}
+                className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-sky-100 flex items-center justify-center cursor-pointer active:scale-95"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          <p className="text-xs font-medium text-sky-50/95 leading-relaxed">
+            {currentWish}
+          </p>
+        </div>
+      </div>
+    </aside>
   );
 };
 
@@ -721,6 +1033,7 @@ export const WinterThemeOverlay: React.FC<WinterThemeOverlayProps> = ({
       <SnowfallCanvas paused={isPlayerOpen} />
       <WinterGarland isDesktop={isDesktop} />
       <FireGoatMascot paused={isPlayerOpen} isPhone={isPhone} />
+      <NewYearWishToast paused={isPlayerOpen} isPhone={isPhone} />
     </>
   );
 };

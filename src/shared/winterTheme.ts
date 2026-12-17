@@ -41,3 +41,38 @@ export function cacheWinterThemeMode(mode?: WinterThemeMode | boolean): void {
     localStorage.setItem(WINTER_THEME_STORAGE_KEY, normalized);
   } catch {}
 }
+
+let sessionWishIndex: number | null = null;
+
+export function pickRandomWishIndex(count: number, rng: () => number = Math.random): number {
+  if (!Number.isFinite(count) || count <= 1) return 0;
+  const raw = Math.floor(rng() * count);
+  if (!Number.isFinite(raw) || raw < 0) return 0;
+  return Math.min(count - 1, raw);
+}
+
+export function getSessionNewYearWishIndex(
+  count: number,
+  rng: () => number = Math.random
+): number {
+  if (!Number.isFinite(count) || count <= 1) return 0;
+  if (sessionWishIndex === null || sessionWishIndex < 0 || sessionWishIndex >= count) {
+    sessionWishIndex = pickRandomWishIndex(count, rng);
+  }
+  return sessionWishIndex;
+}
+
+export function pickNextRandomWishIndex(
+  count: number,
+  currentIndex: number,
+  rng: () => number = Math.random
+): number {
+  if (!Number.isFinite(count) || count <= 1) return 0;
+  const safeCurrent = ((Math.floor(currentIndex) % count) + count) % count;
+  const offset = 1 + pickRandomWishIndex(count - 1, rng);
+  return (safeCurrent + offset) % count;
+}
+
+export function resetSessionNewYearWish(): void {
+  sessionWishIndex = null;
+}

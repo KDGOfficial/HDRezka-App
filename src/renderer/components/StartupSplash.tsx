@@ -2,7 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Radio, Snowflake, Sparkles } from 'lucide-react';
 import appLogo from '../assets/logo.png';
 import { APP_VERSION } from '../../shared/constants';
-import { isWinterThemeActive, getCachedWinterThemeMode } from '../../shared/winterTheme';
+import {
+  isWinterThemeActive,
+  getCachedWinterThemeMode,
+  getSessionNewYearWishIndex,
+} from '../../shared/winterTheme';
 import { useTranslation } from '../i18n';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useMediaStore } from '../stores/useMediaStore';
@@ -208,6 +212,11 @@ export const StartupSplash: React.FC = () => {
   const winterActive = isWinterThemeActive(
     settingsLoaded ? settings.winterTheme : getCachedWinterThemeMode()
   );
+  const launchWish = useMemo(() => {
+    const wishes = t.winter.wishes || [];
+    if (wishes.length === 0) return '';
+    return wishes[getSessionNewYearWishIndex(wishes.length)] || wishes[0];
+  }, [t.winter.wishes]);
 
   return (
     <div
@@ -400,6 +409,18 @@ export const StartupSplash: React.FC = () => {
           <div className="startup-splash__subtitle mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-400/15 border border-sky-200/30 text-[11px] font-bold text-sky-100 shadow-[0_0_18px_rgba(56,189,248,0.28)]">
             <Snowflake className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" aria-hidden="true" />
             <span>{t.winter.splashBadge}</span>
+          </div>
+        )}
+
+        {winterActive && launchWish && (
+          <div className="winter-splash__wish startup-splash__subtitle mt-3 max-w-[min(90vw,420px)] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-sky-400/12 via-amber-300/12 to-sky-400/12 border border-amber-200/30 text-center shadow-[0_10px_28px_rgba(2,10,24,0.55)]">
+            <p className="text-[10px] font-display font-extrabold uppercase tracking-[0.16em] text-amber-200/90 mb-1 flex items-center justify-center gap-1.5">
+              <Sparkles className="w-3 h-3 text-amber-300" aria-hidden="true" />
+              <span>{t.winter.wishTitle}</span>
+            </p>
+            <p className="text-xs sm:text-[13px] font-semibold text-sky-50/95 leading-snug">
+              {launchWish}
+            </p>
           </div>
         )}
 
