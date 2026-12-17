@@ -2230,8 +2230,26 @@ html[data-winter="true"] .logo-pill:not(.cinema-player-surface):not(.cinema-play
   border-color: rgba(186, 230, 253, 0.36);
 }
 
+html[data-winter="true"][data-theme="light"] .logo-pill:not(.cinema-player-surface):not(.cinema-player-surface *) {
+  background: rgba(14, 116, 144, 0.10);
+  border-color: rgba(14, 116, 144, 0.24);
+  color: #0B1B30;
+  box-shadow: none;
+}
+
+html[data-winter="true"][data-theme="light"] .logo-pill:not(.cinema-player-surface):not(.cinema-player-surface *) svg {
+  color: #0B1B30;
+}
+
 html[data-winter="true"] .text-ember-gradient {
   background: linear-gradient(135deg, #7DD3FC 0%, #E0F2FE 48%, #FBBF24 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+html[data-winter="true"][data-theme="light"] .text-ember-gradient {
+  background: linear-gradient(135deg, #0369A1 0%, #0284C7 52%, #B45309 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -2268,7 +2286,8 @@ html[data-winter="true"][data-theme="light"] dialog[open]::backdrop {
 /* ==========================================================================
    Winter & New Year Startup Splash Screen (Arctic Aurora, Garland & Snow)
    ========================================================================== */
-.winter-splash {
+.winter-splash,
+html[data-theme="light"] .winter-splash.cinema-player-surface {
   color-scheme: only dark;
   color: #ffffff;
   background:

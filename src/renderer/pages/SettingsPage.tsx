@@ -424,7 +424,7 @@ export const SettingsPage: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-display text-sm font-black text-white">{t.winter.settingsTitle}</h3>
-                      <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-brand-crimson/80 to-brand-orange/80 text-[10px] font-extrabold text-white uppercase tracking-wider">
+                      <span className="btn-ember px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white uppercase tracking-wider">
                         {t.winter.seasonalBadge}
                       </span>
                     </div>

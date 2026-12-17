@@ -9,6 +9,7 @@ import {
   UserProfile,
 } from '../../shared/types';
 import { DEFAULT_USER_SETTINGS, ANIME_MIRROR_SEEDS, OPEN_MIRROR_SEEDS } from '../../shared/constants';
+import { cacheWinterThemeMode } from '../../shared/winterTheme';
 import { getTranslation } from '../i18n';
 import {
   InteractionKind,
@@ -254,6 +255,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   updateSettings: async (newSettings) => {
+    if (newSettings.winterTheme !== undefined) {
+      cacheWinterThemeMode(newSettings.winterTheme);
+    }
     if (typeof window !== 'undefined' && typeof window.api?.saveSettings === 'function') {
       try {
         const saved = await window.api.saveSettings(newSettings);

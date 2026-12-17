@@ -391,8 +391,8 @@ export const Header: React.FC = () => {
           title={winterActive ? t.winter.disableTooltip : t.winter.enableTooltip}
           className={`p-2.5 rounded-full border cursor-pointer ${
             winterActive
-              ? 'bg-sky-400/20 border-sky-300/45 text-sky-200 hover:bg-sky-400/30 shadow-[0_0_14px_rgba(56,189,248,0.35)]'
-              : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.06] text-zinc-300 hover:text-sky-300'
+              ? 'bg-sky-500/15 dark:bg-sky-400/20 border-sky-500/40 dark:border-sky-300/45 text-sky-700 dark:text-sky-200 hover:bg-sky-500/25 dark:hover:bg-sky-400/30 shadow-[0_0_14px_rgba(56,189,248,0.35)]'
+              : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.06] text-zinc-300 hover:text-sky-500 dark:hover:text-sky-300'
           }`}
         >
           <Snowflake className="w-4 h-4" />

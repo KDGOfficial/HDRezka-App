@@ -215,8 +215,8 @@ export const StartupSplash: React.FC = () => {
       aria-live="polite"
       aria-label={currentStatusText}
       data-winter-splash={winterActive ? 'true' : 'false'}
-      className={`startup-splash ${
-        winterActive ? 'winter-splash' : 'cinema-player-surface bg-[#070507]'
+      className={`startup-splash cinema-player-surface ${
+        winterActive ? 'winter-splash' : 'bg-[#070507]'
       } fixed inset-0 z-[100] flex flex-col items-center justify-center select-none overflow-hidden ${
         phase === 'exit' ? 'startup-splash--exit' : ''
       }`}
@@ -474,7 +474,9 @@ export const StartupSplash: React.FC = () => {
                 key={stage.id}
                 className={`flex items-center justify-between text-[11px] font-semibold transition-colors duration-200 ${
                   stage.done
-                    ? 'text-sky-100'
+                    ? winterActive
+                      ? 'text-sky-100'
+                      : 'text-zinc-200'
                     : stage.active
                       ? 'text-white'
                       : winterActive

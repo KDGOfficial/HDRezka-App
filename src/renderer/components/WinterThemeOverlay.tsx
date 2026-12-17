@@ -101,6 +101,7 @@ const SnowfallCanvas: React.FC<{ paused: boolean }> = ({ paused }) => {
     });
 
     const renderFrame = (animate: boolean) => {
+      const isLight = document.documentElement.dataset.theme === 'light';
       ctx.clearRect(0, 0, width, height);
       for (let i = 0; i < flakes.length; i++) {
         const f = flakes[i];
@@ -117,7 +118,11 @@ const SnowfallCanvas: React.FC<{ paused: boolean }> = ({ paused }) => {
           else if (f.x < -f.radius * 2) f.x = width + f.radius * 2;
         }
 
-        const color = `${f.tint} ${f.opacity.toFixed(2)})`;
+        const tint = isLight
+          ? (f.crystal ? 'rgba(2, 132, 199,' : 'rgba(56, 189, 248,')
+          : f.tint;
+        const opacity = isLight ? Math.min(0.75, f.opacity * 0.9) : f.opacity;
+        const color = `${tint} ${opacity.toFixed(2)})`;
         if (f.crystal) {
           ctx.strokeStyle = color;
           ctx.lineWidth = 1;
@@ -188,7 +193,7 @@ const WinterGarland: React.FC<{ isDesktop: boolean }> = ({ isDesktop }) => {
     <div
       aria-hidden="true"
       className="winter-garland fixed left-0 right-0 pointer-events-none z-30 overflow-hidden select-none"
-      style={{ top: isDesktop ? '32px' : '0px', height: '46px' }}
+      style={{ top: isDesktop ? '40px' : '0px', height: '46px' }}
     >
       <svg
         viewBox="0 0 1200 46"
