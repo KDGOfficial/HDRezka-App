@@ -18,6 +18,7 @@ import {
   Sun,
   Moon,
   Monitor,
+  Snowflake,
   ChevronRight,
   Play,
   Code2,
@@ -40,6 +41,7 @@ import {
 } from '../../shared/constants';
 import { HotkeyAction } from '../../shared/types';
 import { SEEK_STEP_OPTIONS, normalizeSeekStepSec } from '../../shared/playerGestures';
+import { isWinterThemeActive } from '../../shared/winterTheme';
 import { buildShortcutFromEvent, formatShortcutLabel } from '../../shared/utils';
 import { useTranslation } from '../i18n';
 import { SyncSettingsCard } from '../components/SyncSettingsCard';
@@ -363,50 +365,94 @@ export const SettingsPage: React.FC = () => {
         {/* Section: PC <-> Android Watch Auto-Sync, Google Drive & Wi-Fi Audio Transfer */}
         <SyncSettingsCard />
 
-        {/* Section: Theme (Light / Dark / System) */}
-        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-2xl bg-brand-crimson/15 border border-brand-ember/30 flex items-center justify-center text-brand-orange">
-              {settings.theme === 'light' ? (
-                <Sun className="w-5 h-5" />
-              ) : settings.theme === 'system' ? (
-                <Monitor className="w-5 h-5" />
-              ) : (
-                <Moon className="w-5 h-5" />
-              )}
+        {/* Section: Theme (Light / Dark / System) + Temporary Winter Theme 2027 */}
+        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-2xl bg-brand-crimson/15 border border-brand-ember/30 flex items-center justify-center text-brand-orange">
+                {settings.theme === 'light' ? (
+                  <Sun className="w-5 h-5" />
+                ) : settings.theme === 'system' ? (
+                  <Monitor className="w-5 h-5" />
+                ) : (
+                  <Moon className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <h2 className="font-display text-sm font-black text-white">{t.settings.theme}</h2>
+                <p className="text-xs text-zinc-400 mt-0.5">{t.settings.themeDesc}</p>
+              </div>
             </div>
-            <div>
-              <h2 className="font-display text-sm font-black text-white">{t.settings.theme}</h2>
-              <p className="text-xs text-zinc-400 mt-0.5">{t.settings.themeDesc}</p>
+
+            <div className="theme-input-bg flex items-center bg-[#0B070A] p-1 rounded-full border border-white/[0.08]">
+              {(
+                [
+                  { id: 'dark', label: t.settings.themeDark, icon: Moon },
+                  { id: 'light', label: t.settings.themeLight, icon: Sun },
+                  { id: 'system', label: t.settings.themeSystem, icon: Monitor },
+                ] as const
+              ).map((opt) => {
+                const Icon = opt.icon;
+                const active = (settings.theme || 'dark') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => updateSettings({ theme: opt.id })}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
+                      active ? 'btn-ember text-white' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="theme-input-bg flex items-center bg-[#0B070A] p-1 rounded-full border border-white/[0.08]">
-            {(
-              [
-                { id: 'dark', label: t.settings.themeDark, icon: Moon },
-                { id: 'light', label: t.settings.themeLight, icon: Sun },
-                { id: 'system', label: t.settings.themeSystem, icon: Monitor },
-              ] as const
-            ).map((opt) => {
-              const Icon = opt.icon;
-              const active = (settings.theme || 'dark') === opt.id;
-              return (
+          {/* Temporary Seasonal Winter Theme 2027 */}
+          {(() => {
+            const winterEnabled = isWinterThemeActive(settings.winterTheme);
+            return (
+              <div className="pt-4 border-t border-white/[0.06] flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-sky-300 flex-shrink-0">
+                    <Snowflake className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-display text-sm font-black text-white">{t.winter.settingsTitle}</h3>
+                      <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-brand-crimson/80 to-brand-orange/80 text-[10px] font-extrabold text-white uppercase tracking-wider">
+                        {t.winter.seasonalBadge}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-400 mt-0.5">{t.winter.settingsDesc}</p>
+                  </div>
+                </div>
+
                 <button
-                  key={opt.id}
                   type="button"
-                  aria-pressed={active}
-                  onClick={() => updateSettings({ theme: opt.id })}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
-                    active ? 'btn-ember text-white' : 'text-zinc-400 hover:text-white'
+                  role="switch"
+                  aria-checked={winterEnabled}
+                  aria-label={t.winter.settingsTitle}
+                  onClick={() => updateSettings({ winterTheme: winterEnabled ? 'off' : 'on' })}
+                  className={`relative inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    winterEnabled
+                      ? 'bg-gradient-to-r from-sky-500 to-brand-ember border-sky-300/50'
+                      : 'bg-white/[0.08] border-white/[0.12]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{opt.label}</span>
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
+                      winterEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
                 </button>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })()}
         </section>
 
         {/* Section: Language */}

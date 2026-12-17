@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Search, Bell, Sparkles, X, Star, Settings, Globe, ArrowLeft, ArrowRight, Film, Sun, Moon, Wand2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Search, Bell, Sparkles, X, Star, Settings, Globe, ArrowLeft, ArrowRight, Film, Sun, Moon, Snowflake, Wand2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { isWinterThemeActive } from '../../shared/winterTheme';
 import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
@@ -63,6 +64,12 @@ export const Header: React.FC = () => {
     (settings.theme === 'system' &&
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-color-scheme: light)').matches);
+
+  const winterActive = isWinterThemeActive(settings.winterTheme);
+
+  const handleToggleWinterTheme = () => {
+    updateSettings({ winterTheme: winterActive ? 'off' : 'on' });
+  };
 
   const handleToggleTheme = () => {
     const prefersLight = window.matchMedia?.('(prefers-color-scheme: light)').matches;
@@ -376,6 +383,21 @@ export const Header: React.FC = () => {
 
       {/* Right Action Cluster */}
       <div className="flex items-center gap-2.5 flex-shrink-0">
+        {/* Quick Temporary Winter Theme 2027 Switcher */}
+        <button
+          type="button"
+          onClick={handleToggleWinterTheme}
+          aria-label={winterActive ? t.winter.disableTooltip : t.winter.enableTooltip}
+          title={winterActive ? t.winter.disableTooltip : t.winter.enableTooltip}
+          className={`p-2.5 rounded-full border cursor-pointer ${
+            winterActive
+              ? 'bg-sky-400/20 border-sky-300/45 text-sky-200 hover:bg-sky-400/30 shadow-[0_0_14px_rgba(56,189,248,0.35)]'
+              : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.06] text-zinc-300 hover:text-sky-300'
+          }`}
+        >
+          <Snowflake className="w-4 h-4" />
+        </button>
+
         {/* Quick Light/Dark Theme Switcher */}
         <button
           type="button"

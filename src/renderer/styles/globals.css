@@ -2019,3 +2019,164 @@ html[data-platform="android"] .cinema-player-stage[data-menu-pos="top"] .player-
 .platform-mobile .cinema-card:active .cinema-card-inner {
   transform: scale(0.97);
 }
+
+/* ==========================================================================
+   Temporary Winter Theme 2027 — Snowy Aurora, Festive Garlands & Fire Goat
+   ========================================================================== */
+html[data-winter="true"] .cinema-canvas {
+  background:
+    radial-gradient(ellipse 68% 44% at 84% -6%, rgba(56, 189, 248, 0.2), transparent 64%),
+    radial-gradient(ellipse 58% 40% at 16% 6%, rgba(255, 18, 79, 0.14), transparent 62%),
+    radial-gradient(ellipse 52% 40% at 50% 106%, rgba(125, 211, 252, 0.12), transparent 65%),
+    var(--surface-canvas);
+}
+
+html[data-winter="true"][data-theme="light"] .cinema-canvas {
+  background:
+    radial-gradient(ellipse 68% 44% at 84% -6%, rgba(56, 189, 248, 0.22), transparent 64%),
+    radial-gradient(ellipse 58% 40% at 16% 6%, rgba(186, 230, 253, 0.34), transparent 62%),
+    var(--surface-canvas);
+}
+
+html[data-winter="true"] .cinema-panel,
+html[data-winter="true"] .cinema-glass {
+  border-color: rgba(186, 230, 253, 0.16);
+  box-shadow:
+    0 14px 34px -12px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(224, 242, 254, 0.18);
+}
+
+html[data-winter="true"] .cinema-rail {
+  box-shadow: inset -1px 0 0 rgba(186, 230, 253, 0.14);
+}
+
+/* Gentle festive bulb breathing (always well below 3Hz flash limit) */
+@keyframes winterBulbTwinkle {
+  0%, 100% {
+    opacity: 0.78;
+    filter: brightness(0.95);
+  }
+  50% {
+    opacity: 1;
+    filter: brightness(1.3);
+  }
+}
+
+@keyframes winterHaloPulse {
+  0%, 100% {
+    opacity: 0.22;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+
+.winter-bulb {
+  opacity: 0.92;
+}
+
+.winter-bulb-halo {
+  opacity: 0.38;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .winter-bulb {
+    animation-name: winterBulbTwinkle;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+
+  .winter-bulb-halo {
+    animation-name: winterHaloPulse;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+}
+
+/* Interactive Fire Goat 2027 mascot animations */
+.winter-goat-btn {
+  filter: drop-shadow(0 0 10px rgba(255, 85, 26, 0.65)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5));
+  transition: filter 0.2s ease;
+}
+
+.winter-goat-btn:hover {
+  filter: drop-shadow(0 0 16px rgba(255, 184, 48, 0.92)) drop-shadow(0 4px 12px rgba(255, 18, 79, 0.55));
+}
+
+.winter-goat-bubble {
+  background: linear-gradient(135deg, rgba(20, 12, 18, 0.94) 0%, rgba(45, 18, 28, 0.94) 100%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+@keyframes goatLegForward {
+  0%, 100% { transform: rotate(-22deg); }
+  50% { transform: rotate(24deg); }
+}
+
+@keyframes goatLegBackward {
+  0%, 100% { transform: rotate(24deg); }
+  50% { transform: rotate(-22deg); }
+}
+
+@keyframes goatTailFlicker {
+  0%, 100% { transform: rotate(-6deg) scale(1); }
+  50% { transform: rotate(9deg) scale(1.08); }
+}
+
+@keyframes goatHeadBob {
+  0%, 100% { transform: rotate(-2deg) translateY(0); }
+  50% { transform: rotate(4deg) translateY(-1.5px); }
+}
+
+@keyframes goatSparkBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--spark-dx, 20px), var(--spark-dy, -20px), 0) scale(0.2);
+  }
+}
+
+.winter-goat-spark {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  box-shadow: 0 0 8px currentColor;
+  animation: goatSparkBurst 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .winter-goat-trot .goat-leg-front-near,
+  .winter-goat-trot .goat-leg-back-far {
+    animation: goatLegForward 0.44s ease-in-out infinite;
+  }
+
+  .winter-goat-trot .goat-leg-front-far,
+  .winter-goat-trot .goat-leg-back-near {
+    animation: goatLegBackward 0.44s ease-in-out infinite;
+  }
+
+  .winter-goat-sprint .goat-leg-front-near,
+  .winter-goat-sprint .goat-leg-back-far {
+    animation: goatLegForward 0.22s ease-in-out infinite;
+  }
+
+  .winter-goat-sprint .goat-leg-front-far,
+  .winter-goat-sprint .goat-leg-back-near {
+    animation: goatLegBackward 0.22s ease-in-out infinite;
+  }
+
+  .winter-goat-trot .goat-tail,
+  .winter-goat-sprint .goat-tail,
+  .winter-goat-idle .goat-tail {
+    animation: goatTailFlicker 0.6s ease-in-out infinite;
+  }
+
+  .winter-goat-trot .goat-head,
+  .winter-goat-sprint .goat-head {
+    animation: goatHeadBob 0.38s ease-in-out infinite;
+  }
+}

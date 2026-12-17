@@ -961,7 +961,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.19.2';
+  public version = '0.20.0';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,

@@ -1,4 +1,4 @@
-const test = require('node:test');
+﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,11 +19,11 @@ function loadTsModule(relPath) {
   return mod.exports;
 }
 
-test('v0.19.2 StartupSplash loading menu, instant boot placeholder, and animations are wired', () => {
+test('v0.20.0 StartupSplash loading menu, instant boot placeholder, and animations are wired', () => {
   const { APP_VERSION } = loadTsModule('src/shared/constants/index.ts');
   const { translations } = loadTsModule('src/renderer/i18n/translations.ts');
 
-  assert.equal(APP_VERSION, '0.19.2');
+  assert.equal(APP_VERSION, '0.20.0');
 
   for (const loc of ['ru', 'uk', 'en']) {
     const sp = translations[loc].splash;

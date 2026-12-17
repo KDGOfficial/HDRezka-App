@@ -13,6 +13,8 @@ import { ProfileModal } from './components/ProfileModal';
 import { GoogleDriveReminderModal } from './components/GoogleDriveReminderModal';
 import { AudioTransferBanner } from './components/AudioTransferBanner';
 import { StartupSplash } from './components/StartupSplash';
+import { WinterThemeOverlay } from './components/WinterThemeOverlay';
+import { isWinterThemeActive } from '../shared/winterTheme';
 import { useMediaStore, AppPage } from './stores/useMediaStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { useSettingsStore } from './stores/useSettingsStore';
@@ -81,6 +83,7 @@ export const App: React.FC = () => {
   const [layoutMode, setLayoutMode] = React.useState<LayoutMode>(() => getLayoutMode());
   const isPhone = layoutMode === 'phone';
   const isDesktop = layoutMode === 'desktop';
+  const winterActive = isWinterThemeActive(settings.winterTheme);
   const [isSyncingNow, setIsSyncingNow] = React.useState(false);
   const promptedInterestsRef = React.useRef(false);
   const promptedGDriveRef = React.useRef(false);
@@ -369,6 +372,11 @@ export const App: React.FC = () => {
       const resolved = mode === 'system' ? (prefersLight ? 'light' : 'dark') : mode;
       document.documentElement.dataset.theme = resolved;
       document.documentElement.classList.toggle('dark', resolved === 'dark');
+      if (winterActive) {
+        document.documentElement.dataset.winter = 'true';
+      } else {
+        delete document.documentElement.dataset.winter;
+      }
     };
 
     applyTheme();
@@ -378,7 +386,7 @@ export const App: React.FC = () => {
     };
     mql?.addEventListener?.('change', onSystemChange);
     return () => mql?.removeEventListener?.('change', onSystemChange);
-  }, [settings.theme]);
+  }, [settings.theme, winterActive]);
 
   useEffect(() => {
     const isAndroid = isAndroidPlatform();
@@ -631,6 +639,9 @@ export const App: React.FC = () => {
 
       {/* Mobile Bottom Navigation Bar (Android / Phone) */}
       {isPhone && <MobileBottomNav />}
+
+      {/* Seasonal Animated Winter Theme Overlay (Snowfall, Garlands & Fire Goat 2027) */}
+      <WinterThemeOverlay active={winterActive} isDesktop={isDesktop} isPhone={isPhone} />
 
       {/* Overlays & Native Modal Dialogs */}
       <StartupSplash />
