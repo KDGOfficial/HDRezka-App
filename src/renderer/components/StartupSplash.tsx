@@ -176,6 +176,12 @@ export const StartupSplash: React.FC = () => {
 
   useEffect(() => () => clearSplashTimers(), []);
 
+  const launchWish = useMemo(() => {
+    const wishes = t.winter.wishes || [];
+    if (wishes.length === 0) return '';
+    return wishes[getSessionNewYearWishIndex(wishes.length)] || wishes[0];
+  }, [t.winter.wishes]);
+
   if (phase === 'done') return null;
 
   const currentStatusText =
@@ -212,11 +218,6 @@ export const StartupSplash: React.FC = () => {
   const winterActive = isWinterThemeActive(
     settingsLoaded ? settings.winterTheme : getCachedWinterThemeMode()
   );
-  const launchWish = useMemo(() => {
-    const wishes = t.winter.wishes || [];
-    if (wishes.length === 0) return '';
-    return wishes[getSessionNewYearWishIndex(wishes.length)] || wishes[0];
-  }, [t.winter.wishes]);
 
   return (
     <div

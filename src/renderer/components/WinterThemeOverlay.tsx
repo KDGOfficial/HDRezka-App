@@ -269,7 +269,11 @@ const WinterGarland: React.FC<{ isDesktop: boolean }> = ({ isDesktop }) => {
   );
 };
 
-const FireGoatSvg: React.FC<{ mode: GoatMode; isHovered: boolean }> = ({ mode, isHovered }) => {
+const FireGoatSvg: React.FC<{ mode: GoatMode; isHovered: boolean; trickSeq: number }> = ({
+  mode,
+  isHovered,
+  trickSeq,
+}) => {
   const animClass =
     mode === 'trick'
       ? 'winter-goat-trick'
@@ -326,7 +330,11 @@ const FireGoatSvg: React.FC<{ mode: GoatMode; isHovered: boolean }> = ({ mode, i
         fill="rgba(0, 0, 0, 0.36)"
       />
 
-      <g className="goat-flip-stage" style={{ transformOrigin: '66px 56px' }}>
+      <g
+        key={mode === 'trick' ? `trick-${trickSeq}` : 'normal'}
+        className="goat-flip-stage"
+        style={{ transformOrigin: '66px 56px' }}
+      >
         {/* Fiery tail wisps */}
         <g className="goat-tail" style={{ transformOrigin: '27px 50px' }}>
           <path
@@ -518,6 +526,7 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
   const [hopY, setHopY] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [mode, setMode] = useState<GoatMode>('trot');
+  const [trickSeq, setTrickSeq] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const [bubbleText, setBubbleText] = useState<string | null>(null);
   const [sparks, setSparks] = useState<Spark[]>([]);
@@ -539,6 +548,7 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
     phraseIdx: 0,
     clickCombo: 0,
     lastClickAt: 0,
+    lastTrickAt: 0,
     lastTrailAt: 0,
     sparkSeq: 0,
     trailSeq: 0,
@@ -736,6 +746,8 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
   const triggerTrick = useCallback(() => {
     const st = stateRef.current;
     const now = Date.now();
+    if (now - st.lastTrickAt < 250) return;
+    st.lastTrickAt = now;
     st.leaving = false;
     st.pauseUntil = 0;
     st.trickUntil = now + 1250;
@@ -744,13 +756,18 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
     st.hopPhase = Math.PI / 2;
     st.mode = 'trick';
     setMode('trick');
+    setTrickSeq((n) => n + 1);
     showBubble(t.winter.goatTrickPhrase, 3600);
     emitSparks(16, true);
   }, [emitSparks, showBubble, t.winter.goatTrickPhrase]);
 
-  const handleGoatClick = () => {
+  const handleGoatClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     const st = stateRef.current;
     const now = Date.now();
+    if (e.detail >= 2) {
+      triggerTrick();
+      return;
+    }
     st.clickCombo = now - st.lastClickAt < 4500 ? st.clickCombo + 1 : 1;
     st.lastClickAt = now;
 
@@ -841,7 +858,7 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
           <div
             role="status"
             aria-live="polite"
-            className={`winter-goat-bubble cinema-player-surface absolute -top-11 ${bubbleAlignClass} whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-extrabold text-white shadow-elevated border border-amber-300/55 pointer-events-none`}
+            className={`winter-goat-bubble cinema-player-surface absolute -top-11 ${bubbleAlignClass} w-max max-w-[min(88vw,310px)] text-center sm:whitespace-nowrap leading-tight px-3 py-1 rounded-full text-[11px] font-extrabold text-white shadow-elevated border border-amber-300/55 pointer-events-none`}
           >
             {bubbleText}
           </div>
@@ -886,7 +903,7 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
             transform: `scaleX(${direction})`,
           }}
         >
-          <FireGoatSvg mode={mode} isHovered={isHovered} />
+          <FireGoatSvg mode={mode} isHovered={isHovered} trickSeq={trickSeq} />
         </button>
       </div>
     </>
@@ -938,7 +955,7 @@ const NewYearWishToast: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pau
       onMouseLeave={() => setHovered(false)}
       className="winter-wish-toast cinema-player-surface toast-enter fixed right-4 z-40 w-[min(92vw,360px)] rounded-2xl p-3.5 border border-amber-300/35 shadow-[0_18px_42px_rgba(2,10,24,0.78)]"
       style={{
-        bottom: isPhone ? '5.25rem' : '1.25rem',
+        bottom: isPhone ? '5.75rem' : '6.25rem',
       }}
     >
       <div className="flex items-start gap-2.5">

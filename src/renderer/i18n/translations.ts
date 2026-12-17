@@ -621,8 +621,8 @@ export const translations = {
       f3_desc: 'При запуске приложения на зимнем экране загрузки и в праздничном уведомлении появляется тёплое случайное пожелание на Новый 2027 год с возможностью вытянуть ещё одно.',
       f4_title: 'Сезонная активность до конца зимы',
       f4_desc: 'Зимний дизайн, новогодний баннер, пожелания при старте и Огненная Коза 2027 работают автоматически до конца февраля и плавно отключаются 1 марта (или в любой момент в Настройках).',
-      f5_title: 'Синхронное обновление ПК и Android v0.22.0',
-      f5_desc: 'Обновлены Windows-сборки и HDREZKA-Android-0.22.0.apk с новогодним баннером, обновлённой Огненной Козой 2027 и случайными новогодними пожеланиями при запуске.',
+      f5_title: 'Синхронное обновление ПК и Android v0.22.1',
+      f5_desc: 'Исправлен критический сбой после экрана загрузки, улучшено позиционирование новогодних пожеланий и повторный трюк Огненной Козы 2027. Обновлены Windows-сборки и HDREZKA-Android-0.22.1.apk.',
     },
     winter: {
       settingsTitle: 'Зимняя и новогодняя тема 2027',
@@ -1539,8 +1539,8 @@ export const translations = {
       f3_desc: 'Під час запуску застосунку на зимовому екрані завантаження та у святковому сповіщенні зʼявляється тепле випадкове побажання на Новий 2027 рік із можливістю витягти ще одне.',
       f4_title: 'Сезонна активність до кінця зими',
       f4_desc: 'Зимовий дизайн, новорічний банер, побажання при старті та Вогняна Коза 2027 працюють автоматично до кінця лютого й плавно вимикаються 1 березня (або будь-коли в Налаштуваннях).',
-      f5_title: 'Синхронне оновлення ПК та Android v0.22.0',
-      f5_desc: 'Оновлено збірки Windows та HDREZKA-Android-0.22.0.apk із новорічним банером, оновленою Вогняною Козою 2027 та випадковими новорічними побажаннями при запуску.',
+      f5_title: 'Синхронне оновлення ПК та Android v0.22.1',
+      f5_desc: 'Виправлено критичний збій після екрана завантаження, покращено позиціювання новорічних побажань і повторний трюк Вогняної Кози 2027. Оновлено збірки Windows та HDREZKA-Android-0.22.1.apk.',
     },
     winter: {
       settingsTitle: 'Зимова та новорічна тема 2027',
@@ -2457,8 +2457,8 @@ export const translations = {
       f3_desc: 'Each app launch greets you with a warm random New Year 2027 wish on both the winter loading screen and a sleek dismissible greeting toast with an option to draw another wish.',
       f4_title: 'Active Automatically Until the End of Winter',
       f4_desc: 'The snowy theme, New Year banner, launch wishes, and Fire Goat 2027 stay active throughout winter until the end of February and cleanly switch off on March 1 (or anytime in Settings).',
-      f5_title: 'Synced PC & Android v0.22.0 Release',
-      f5_desc: 'Updated Windows builds and HDREZKA-Android-0.22.0.apk with the New Year Hero Banner, upgraded interactive Fire Goat 2027, and random New Year launch wishes.',
+      f5_title: 'Synced PC & Android v0.22.1 Release',
+      f5_desc: 'Fixed a critical post-splash crash, refined New Year wish toast spacing and Fire Goat 2027 trick replay, and updated Windows builds & HDREZKA-Android-0.22.1.apk.',
     },
     winter: {
       settingsTitle: 'Snowy & New Year Theme 2027',
