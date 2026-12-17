@@ -1,4 +1,4 @@
-﻿const test = require('node:test');
+const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -22,7 +22,7 @@ function loadTsModule(relPath) {
 
 const { RezkaProvider } = loadTsModule('src/core/providers/rezka/provider.ts');
 
-test('v0.20.0 isPlayableYummyVideo rejects VK/CVH players and rankYummyPlayer orders Kodik > Alloha > Aksor > YouTube', () => {
+test('v0.20.1 isPlayableYummyVideo rejects VK/CVH players and rankYummyPlayer orders Kodik > Alloha > Aksor > YouTube', () => {
   const provider = new RezkaProvider();
 
   assert.equal(
@@ -60,7 +60,7 @@ test('v0.20.0 isPlayableYummyVideo rejects VK/CVH players and rankYummyPlayer or
   );
 });
 
-test('v0.20.0 YummyAnime getDetails excludes VK/CVH-only dubs and prioritizes Kodik dub first', async () => {
+test('v0.20.1 YummyAnime getDetails excludes VK/CVH-only dubs and prioritizes Kodik dub first', async () => {
   const provider = new RezkaProvider();
   const origFetch = globalThis.fetch;
 
@@ -109,7 +109,7 @@ test('v0.20.0 YummyAnime getDetails excludes VK/CVH-only dubs and prioritizes Ko
   }
 });
 
-test('v0.20.0 getYummyAnimeStream skips VK/CVH when requesting VK-only dub and falls back to Kodik', async () => {
+test('v0.20.1 getYummyAnimeStream skips VK/CVH when requesting VK-only dub and falls back to Kodik', async () => {
   const provider = new RezkaProvider();
   const origFetch = globalThis.fetch;
   const origExtractKodik = provider.extractKodikDirectStreams.bind(provider);
@@ -151,7 +151,7 @@ test('v0.20.0 getYummyAnimeStream skips VK/CVH when requesting VK-only dub and f
   }
 });
 
-test('v0.20.0 voiceoverFallbackHint and webview did-fail-load handling are present in UI and translations', () => {
+test('v0.20.1 voiceoverFallbackHint and webview did-fail-load handling are present in UI and translations', () => {
   const { translations } = loadTsModule('src/renderer/i18n/translations.ts');
   for (const lang of ['ru', 'uk', 'en']) {
     assert.ok(

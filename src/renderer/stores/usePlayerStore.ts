@@ -6,6 +6,7 @@ import {
   findMatchingWatchHistory,
   saveVoiceoverPreference,
   resolveRememberedVoiceover,
+  mergeSeasons,
 } from '../../shared/utils';
 import { getTranslation } from '../i18n';
 import { useSettingsStore } from './useSettingsStore';
@@ -335,7 +336,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         const newSeasons = await window.api.getSeriesEpisodes(mediaDetails.id, translatorId);
         if (reqSeq !== playRequestSeq) return;
         if (newSeasons && newSeasons.length > 0) {
-          updatedDetails.seasons = newSeasons;
+          updatedDetails.seasons = mergeSeasons(newSeasons, mediaDetails.seasons);
         }
       } catch (_) {}
     }

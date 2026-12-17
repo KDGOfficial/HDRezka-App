@@ -1,3 +1,5 @@
+import type { Season } from '../types';
+
 export function formatDuration(seconds: number): string {
   if (isNaN(seconds) || seconds < 0) return '00:00';
   const hrs = Math.floor(seconds / 3600);
@@ -1561,4 +1563,48 @@ export function normalizeTrailerUrl(rawUrl?: string | null): { embedUrl?: string
   } catch {
     return null;
   }
+}
+
+/** Merges multiple season lists (e.g. per-translator + Collaps/Kinogo/cached) without dropping seasons or episodes. */
+export function mergeSeasons(...seasonLists: Array<Season[] | undefined>): Season[] {
+  const bySeasonId = new Map<number, { id: number; title: string; episodes: Map<number, Season['episodes'][number]> }>();
+
+  for (const list of seasonLists) {
+    if (!Array.isArray(list) || list.length === 0) continue;
+    for (const season of list) {
+      if (!season || !Number.isFinite(season.id) || season.id <= 0) continue;
+      let entry = bySeasonId.get(season.id);
+      if (!entry) {
+        entry = {
+          id: season.id,
+          title: season.title || `Сезон ${season.id}`,
+          episodes: new Map(),
+        };
+        bySeasonId.set(season.id, entry);
+      }
+      if (!Array.isArray(season.episodes)) continue;
+      for (const ep of season.episodes) {
+        if (!ep) continue;
+        const epNum = Number(ep.episodeId ?? ep.id);
+        if (!Number.isFinite(epNum) || epNum <= 0) continue;
+        if (!entry.episodes.has(epNum)) {
+          entry.episodes.set(epNum, {
+            id: epNum,
+            episodeId: epNum,
+            seasonId: season.id,
+            title: ep.title || `Серия ${epNum}`,
+          });
+        }
+      }
+    }
+  }
+
+  return Array.from(bySeasonId.values())
+    .filter((s) => s.episodes.size > 0)
+    .sort((a, b) => a.id - b.id)
+    .map((s) => ({
+      id: s.id,
+      title: s.title,
+      episodes: Array.from(s.episodes.values()).sort((a, b) => a.episodeId - b.episodeId),
+    }));
 }

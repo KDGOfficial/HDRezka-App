@@ -37,6 +37,7 @@ import {
   findSavedTranslatorId,
   saveVoiceoverPreference,
   resolveRememberedVoiceover,
+  mergeSeasons,
 } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
@@ -161,8 +162,9 @@ export const DetailsPage: React.FC = () => {
           .then((newSeasons) => {
             if (epSeq !== episodesReqSeqRef.current) return;
             if (newSeasons && newSeasons.length > 0) {
-              setSeasons(newSeasons);
-              setSelectedSeasonId((prev) => (newSeasons.some((s: Season) => s.id === prev) ? prev : newSeasons[0].id));
+              const merged = mergeSeasons(newSeasons, details.seasons);
+              setSeasons(merged);
+              setSelectedSeasonId((prev) => (merged.some((s: Season) => s.id === prev) ? prev : merged[0].id));
             }
           })
           .catch(() => {});
@@ -270,8 +272,9 @@ export const DetailsPage: React.FC = () => {
           .then((newSeasons) => {
             if (epSeq !== episodesReqSeqRef.current) return;
             if (newSeasons && newSeasons.length > 0) {
-              setSeasons(newSeasons);
-              setSelectedSeasonId((prev) => (newSeasons.some((s: Season) => s.id === prev) ? prev : newSeasons[0].id));
+              const merged = mergeSeasons(newSeasons, details.seasons);
+              setSeasons(merged);
+              setSelectedSeasonId((prev) => (merged.some((s: Season) => s.id === prev) ? prev : merged[0].id));
             }
           })
           .catch(() => {});
@@ -352,8 +355,9 @@ export const DetailsPage: React.FC = () => {
           .then((newSeasons) => {
             if (reqSeq !== detailsReqSeqRef.current || epSeq !== episodesReqSeqRef.current) return;
             if (newSeasons && newSeasons.length > 0) {
-              setSeasons(newSeasons);
-              setSelectedSeasonId((prev) => (newSeasons.some((s: Season) => s.id === prev) ? prev : newSeasons[0].id));
+              const merged = mergeSeasons(newSeasons, data.seasons);
+              setSeasons(merged);
+              setSelectedSeasonId((prev) => (merged.some((s: Season) => s.id === prev) ? prev : merged[0].id));
             }
           })
           .catch(() => {});
@@ -387,8 +391,9 @@ export const DetailsPage: React.FC = () => {
         const newSeasons = await window.api.getSeriesEpisodes(details.id, trId);
         if (epSeq !== episodesReqSeqRef.current) return;
         if (newSeasons && newSeasons.length > 0) {
-          setSeasons(newSeasons);
-          setSelectedSeasonId((prev) => (newSeasons.some((s: Season) => s.id === prev) ? prev : newSeasons[0].id));
+          const merged = mergeSeasons(newSeasons, details.seasons);
+          setSeasons(merged);
+          setSelectedSeasonId((prev) => (merged.some((s: Season) => s.id === prev) ? prev : merged[0].id));
         }
       } catch (err) {
         if (epSeq === episodesReqSeqRef.current) console.error(err);

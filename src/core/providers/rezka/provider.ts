@@ -961,7 +961,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.20.0';
+  public version = '0.20.1';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -7008,7 +7008,7 @@ export class RezkaProvider implements IProvider {
         if (!title) return null;
         const gUrl = await this.resolveKinogoUrl('', { title, origTitle, year, type });
         if (!gUrl) return null;
-        const gHtml = await this.fetchKinogoPage(gUrl, 2500);
+        const gHtml = await this.fetchKinogoPage(gUrl, 4000);
         if (!gHtml) return null;
         const tree = await this.extractKinogoPlayerTree(gUrl, gHtml);
         return { translators: tree?.translators || [], seasons: tree?.seasons };
@@ -7248,10 +7248,21 @@ export class RezkaProvider implements IProvider {
 
           const seasons = Array.from(seasonsMap.values()).sort((a, b) => a.id - b.id);
           if (seasons.length > 0) {
+            if (knownKpId) {
+              const collaps = await this.fetchCollapsPlayerData(knownKpId).catch(() => null);
+              if (collaps?.seasons?.length) {
+                return mergeSeasons(seasons, collaps.seasons);
+              }
+            }
             return seasons;
           }
         } catch (_) {}
       }
+    }
+
+    if (knownKpId) {
+      const collaps = await this.fetchCollapsPlayerData(knownKpId).catch(() => null);
+      if (collaps?.seasons?.length) return collaps.seasons;
     }
 
     return [];

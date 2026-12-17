@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { MediaReview, Season, Translator } from '../../shared/types';
 import { recommendVoiceoversForTitle, VoiceoverReasonKey } from '../../shared/utils';
+import { isAndroidPlatform } from '../../shared/platform';
 import { useTranslation } from '../i18n';
 
 const EPISODE_CHUNK_SIZE = 50;
@@ -130,13 +131,20 @@ export const SeasonScrollTrack: React.FC<SeasonScrollTrackProps> = ({
 
     el.addEventListener('scroll', onScroll, { passive: true });
     el.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('resize', syncMetrics);
+    window.addEventListener('orientationchange', syncMetrics);
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncMetrics) : null;
     ro?.observe(el);
+    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(syncMetrics) : null;
+    mo?.observe(el, { childList: true, subtree: true });
 
     return () => {
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('wheel', onWheel);
+      window.removeEventListener('resize', syncMetrics);
+      window.removeEventListener('orientationchange', syncMetrics);
       ro?.disconnect();
+      mo?.disconnect();
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -267,6 +275,7 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
   uiLanguage = 'ru',
 }) => {
   const { t } = useTranslation();
+  const isAndroid = isAndroidPlatform();
   const [translatorQuery, setTranslatorQuery] = useState('');
   const [showVoiceoverHint, setShowVoiceoverHint] = useState(false);
   const [episodeQuery, setEpisodeQuery] = useState('');
@@ -685,12 +694,12 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
             </div>
 
             <div className="flex items-center flex-wrap gap-2">
-              {seasons.length > 8 && (
+              {seasons.length > 1 && (
                 <select
                   aria-label={t.details.quickSelectSeason}
                   value={selectedSeasonId}
                   onChange={(e) => onSeasonChange(Number(e.target.value))}
-                  className="px-3 py-1.5 rounded-full bg-[#1D141A] border border-white/[0.12] text-xs font-bold text-zinc-200 cursor-pointer"
+                  className={`${isAndroid || seasons.length > 8 ? '' : 'sm:hidden '}px-3 py-1.5 rounded-full bg-[#1D141A] border border-white/[0.12] text-xs font-bold text-zinc-200 cursor-pointer`}
                 >
                   {seasons.map((s) => (
                     <option key={s.id} value={s.id} className="bg-[#140E12] text-white">

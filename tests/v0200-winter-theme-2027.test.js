@@ -20,7 +20,7 @@ function loadTsModule(relPath) {
   return mod.exports;
 }
 
-test('v0.20.0 seasonal winter theme activates in winter months and respects manual overrides', () => {
+test('v0.20.1 seasonal winter theme activates in winter months and respects manual overrides', () => {
   const { isWinterSeason, isWinterThemeActive } = loadTsModule('src/shared/winterTheme.ts');
 
   assert.equal(isWinterSeason(new Date('2026-12-17T12:00:00Z')), true);
@@ -39,7 +39,7 @@ test('v0.20.0 seasonal winter theme activates in winter months and respects manu
   assert.equal(isWinterThemeActive('on', summerDate), true);
 });
 
-test('v0.20.0 WinterThemeOverlay wires snowfall, garlands, interactive Fire Goat 2027, and player pause', () => {
+test('v0.20.1 WinterThemeOverlay wires snowfall, garlands, interactive Fire Goat 2027, and player pause', () => {
   const overlaySrc = fs.readFileSync(
     path.join(__dirname, '..', 'src/renderer/components/WinterThemeOverlay.tsx'),
     'utf8'
@@ -53,7 +53,7 @@ test('v0.20.0 WinterThemeOverlay wires snowfall, garlands, interactive Fire Goat
   assert.match(overlaySrc, /winter-goat-btn/);
 });
 
-test('v0.20.0 App, Header, Settings, CSS, and translations wire temporary winter theme', () => {
+test('v0.20.1 App, Header, Settings, CSS, and translations wire temporary winter theme', () => {
   const appSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/App.tsx'), 'utf8');
   const headerSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/Header.tsx'), 'utf8');
   const settingsSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/pages/SettingsPage.tsx'), 'utf8');
@@ -68,12 +68,12 @@ test('v0.20.0 App, Header, Settings, CSS, and translations wire temporary winter
   assert.match(cssSrc, /winter-goat-sprint/);
 
   const { APP_VERSION } = loadTsModule('src/shared/constants/index.ts');
-  assert.equal(APP_VERSION, '0.20.0');
+  assert.equal(APP_VERSION, '0.20.1');
 
   const { translations } = loadTsModule('src/renderer/i18n/translations.ts');
   for (const loc of ['ru', 'uk', 'en']) {
     assert.ok(translations[loc].winter.settingsTitle.length > 0);
     assert.ok(translations[loc].winter.goatPhrase1.includes('2027'));
-    assert.match(translations[loc].whatsNew.f5_title, /0\.20\.0/);
+    assert.match(translations[loc].whatsNew.f5_title, /0\.20\.1/);
   }
 });

@@ -610,7 +610,9 @@ video::cue {
 }
 
 .player-popup {
+  max-height: calc(100vh - 6.75rem);
   max-height: calc(100dvh - 6.75rem);
+  max-width: calc(100vw - 1.5rem);
   max-width: calc(100dvw - 1.5rem);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -809,6 +811,20 @@ video::cue {
     max-width: 4.5rem;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+}
+
+@container player (max-height: 460px) {
+  .player-popup {
+    bottom: 4rem;
+    max-height: calc(100cqb - 4.75rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .cinema-player-stage[data-menu-pos="top"] .player-popup {
+    top: 4rem;
+    bottom: auto;
   }
 }
 
@@ -1161,7 +1177,7 @@ video::cue {
   scroll-snap-type: inline proximity;
   scroll-padding-inline: 2.25rem;
   overscroll-behavior-x: contain;
-  touch-action: manipulation;
+  touch-action: pan-x;
   --fade-size: 2.25rem;
   --fade-dir: right;
   --fade-start-pos: 0;
@@ -1182,6 +1198,14 @@ video::cue {
     animation-timeline: scroll(self inline);
     animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
   }
+}
+
+/* Android WebView GPU compositors can blank out scroll-driven mask layers on horizontal tab strips */
+html[data-platform="android"] .tabs-scroll-fade,
+.platform-mobile .tabs-scroll-fade {
+  mask: none;
+  -webkit-mask: none;
+  animation: none;
 }
 
 @keyframes reveal-tab-fade-start {
@@ -1990,14 +2014,16 @@ html[data-platform="android"] .cinema-player-stage[data-menu-pos="top"] .player-
   .cinema-player-stage:not([data-pinned="true"]) .player-popup {
     left: 0.75rem;
     right: 0.75rem;
-    bottom: 7.5rem;
+    bottom: calc(7.5rem + env(safe-area-inset-bottom, 0px));
     width: auto;
     max-width: calc(100cqi - 1.5rem);
+    max-height: calc(100cqb - 8.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 
   .cinema-player-stage[data-menu-pos="top"]:not([data-pinned="true"]) .player-popup {
-    top: 7.5rem;
+    top: calc(7.5rem + env(safe-area-inset-top, 0px));
     bottom: auto;
+    max-height: calc(100cqb - 8.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 }
 

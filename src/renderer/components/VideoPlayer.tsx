@@ -3522,9 +3522,36 @@ export const VideoPlayer: React.FC = () => {
               onKeyDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="font-display text-xs font-black text-white truncate">
-                  {menuSeason.title || `${t.details.season} ${menuSeason.id}`}
-                </div>
+                {mediaDetails.seasons.length > 1 ? (() => {
+                  const alwaysShowSeasonSelect = isAndroidPlatform() || mediaDetails.seasons.length > 6;
+                  return (
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className={`font-display text-xs font-black text-white truncate ${alwaysShowSeasonSelect ? 'hidden' : 'hidden sm:block'}`}>
+                      {menuSeason.title || `${t.details.season} ${menuSeason.id}`}
+                    </div>
+                    <select
+                      aria-label={t.player.selectSeason}
+                      value={menuSeason.id}
+                      onChange={(e) => {
+                        setEpisodeMenuSeasonId(Number(e.target.value));
+                        setEpisodeMenuChunkIdx(0);
+                        setEpisodeMenuQuery('');
+                      }}
+                      className={`${alwaysShowSeasonSelect ? '' : 'sm:hidden '}max-w-[200px] px-2.5 py-1 rounded-full bg-[#1D141A] border border-white/[0.14] text-xs font-bold text-white cursor-pointer truncate`}
+                    >
+                      {mediaDetails.seasons.map((s) => (
+                        <option key={s.id} value={s.id} className="bg-[#140E12] text-white">
+                          {s.title || `${t.details.season} ${s.id}`} ({s.episodes?.length || 0})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  );
+                })() : (
+                  <div className="font-display text-xs font-black text-white truncate">
+                    {menuSeason.title || `${t.details.season} ${menuSeason.id}`}
+                  </div>
+                )}
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                   <span className="text-[10px] font-mono font-bold text-zinc-400 tabular-nums">{rawEps.length} {t.details.episodeCountShort}</span>
                   {rawEps.length > 12 && (
