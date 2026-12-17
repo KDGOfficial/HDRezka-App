@@ -241,3 +241,461 @@ test('Android season selector CSS, SeriesNavigationPanel, VideoPlayer, DetailsPa
   assert.match(detailsSrc, /mergeSeasons\(newSeasons,\s*(?:details|data)\.seasons\)/);
   assert.match(playerStoreSrc, /mergeSeasons\(newSeasons,\s*mediaDetails\.seasons\)/);
 });
+
+test('getKinogoDetails enriches playerless kinogo.biz series from sibling kinogo.film Collaps embed and preserves all seasons in getSeriesEpisodes', async () => {
+  const provider = new RezkaProvider('https://kinogo.biz', ['https://kinogo.biz', 'https://kinogo.film']);
+  const origFetch = globalThis.fetch;
+
+  const kinogoBizHtml = `
+    <html><body>
+      <h1>Как приручить лису (1-2 сезон)</h1>
+      <div class="movie__info">Вышел в: 2025</div>
+      <div class="nd-flex">Жанры: Сериалы / Детектив</div>
+      <div class="player-container"><iframe data-src="https://www.youtube.com/embed/trailer123"></iframe></div>
+    </body></html>
+  `;
+  const kinogoFilmSearchHtml = `
+    <div class="shortStory">
+      <div class="hTitle"><h2><a href="https://kinogo.film/119089-kak-priruchit-lisu.html">Как приручить лису (1-2 сезон)</a></h2></div>
+      <div class="sInfo"><span>Год выпуска: 2024</span><span>Жанр: <a href="#">Сериалы</a></span></div>
+    </div>
+  `;
+  const kinogoFilmPageHtml = `
+    <html><body>
+      <h1>Как приручить лису (1-2 сезон)</h1>
+      <iframe data-src="https://api.datavex.ws/embed/movie/85732"></iframe>
+    </body></html>
+  `;
+  const collapsHtml = `
+    <script>
+      makePlayer({
+        seasons: [
+          {"season":2,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s2e1.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]},{"episode":"2","hls":"https://cdn.example.com/s2e2.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]}]},
+          {"season":1,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s1e1.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]}]}
+        ]
+      });
+    </script>
+  `;
+
+  globalThis.fetch = async (input) => {
+    const u = String(input);
+    if (u.includes('kinogo.biz/123328--kak-priruchit-lisu.html')) {
+      return new Response(kinogoBizHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('kinogo.film/?do=search')) {
+      return new Response(kinogoFilmSearchHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('kinogo.film/119089-kak-priruchit-lisu.html')) {
+      return new Response(kinogoFilmPageHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('api.datavex.ws/embed/movie/85732')) {
+      return new Response('', { status: 422 });
+    }
+    if (u.includes('api.kinogram.best/embed/movie/85732')) {
+      return new Response(collapsHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    return new Response('', { status: 404 });
+  };
+
+  try {
+    const details = await provider.getDetails('https://kinogo.biz/123328--kak-priruchit-lisu.html');
+    assert.equal(details.type, 'series');
+    assert.deepEqual(
+      (details.seasons || []).map((s) => ({ id: s.id, eps: s.episodes.length })),
+      [
+        { id: 1, eps: 1 },
+        { id: 2, eps: 2 },
+      ],
+      'kinogo.biz series without player must inherit all seasons from sibling kinogo.film Collaps embed'
+    );
+    assert.equal(
+      provider.collapsEmbedUrlCache.get('123328'),
+      'https://api.datavex.ws/embed/movie/85732',
+      'Sibling Collaps embed URL must be cached under the kinogo.biz media id for playback and episode refresh'
+    );
+
+    const eps = await provider.getSeriesEpisodes('123328', 1);
+    assert.deepEqual(
+      eps.map((s) => s.id),
+      [1, 2],
+      'getSeriesEpisodes must resolve all seasons from collapsEmbedUrlCache even without kpIdCache'
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('getDetails on rezka.ac enriches seasons from Kinogo Collaps embed when Cinemar has no #2 playlist and caches richer Collaps URL', async () => {
+  const provider = new RezkaProvider('https://rezka.ac', ['https://rezka.ac', 'https://kinogo.film']);
+  const origFetch = globalThis.fetch;
+
+  const rezkaHtml = `
+    <html><body>
+      <div class="b-post__title"><h1>Тестовый сериал</h1></div>
+      <div class="b-post__origtitle">Test Series</div>
+      <table class="b-post__info"><tr><td>Дата выхода:</td><td>2024</td></tr></table>
+      <iframe src="https://api.embf.net/embed/movie/10001"></iframe>
+    </body></html>
+  `;
+  const oldOneSeasonCollaps = `
+    <script>
+      makePlayer({
+        seasons: [
+          {"season":1,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/old-s1e1.m3u8","audio":{"names":["Дубляж"]},"cc":[]}]}
+        ]
+      });
+    </script>
+  `;
+  const kinogoSearchHtml = `
+    <div class="shortStory">
+      <div class="hTitle"><h2><a href="https://kinogo.film/55501-test-series.html">Тестовый сериал (1-2 сезон)</a></h2></div>
+      <div class="sInfo"><span>Год выпуска: 2024</span><span>Жанр: <a href="#">Сериалы</a></span></div>
+    </div>
+  `;
+  const kinogoPageHtml = `
+    <html><body>
+      <h1>Тестовый сериал (1-2 сезон)</h1>
+      <iframe data-src="https://cinemar.cc/embed/999/+broken"></iframe>
+      <iframe data-src="https://api.kinogram.best/embed/movie/20002"></iframe>
+    </body></html>
+  `;
+  const newerTwoSeasonCollaps = `
+    <script>
+      makePlayer({
+        seasons: [
+          {"season":1,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/new-s1e1.m3u8","audio":{"names":["Дубляж"]},"cc":[]}]},
+          {"season":2,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/new-s2e1.m3u8","audio":{"names":["Дубляж"]},"cc":[]}]}
+        ]
+      });
+    </script>
+  `;
+
+  globalThis.fetch = async (input) => {
+    const u = String(input);
+    if (u.includes('rezka.ac/series/55501-test-series.html')) {
+      return new Response(rezkaHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('/embed/movie/10001')) {
+      return new Response(oldOneSeasonCollaps, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('kinogo.film/?do=search')) {
+      return new Response(kinogoSearchHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('kinogo.film/55501-test-series.html')) {
+      return new Response(kinogoPageHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('cinemar.cc/embed/999')) {
+      return new Response('<html><body>no file here</body></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('/embed/movie/20002')) {
+      return new Response(newerTwoSeasonCollaps, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    return new Response('', { status: 404 });
+  };
+
+  try {
+    const details = await provider.getDetails('https://rezka.ac/series/55501-test-series.html');
+    assert.deepEqual(
+      (details.seasons || []).map((s) => s.id),
+      [1, 2],
+      'rezka.ac series with 1-season embed must merge Season 2 from Kinogo Collaps embed'
+    );
+    assert.equal(
+      provider.collapsEmbedUrlCache.get('55501'),
+      'https://api.kinogram.best/embed/movie/20002',
+      'Richer 2-season Collaps URL from Kinogo must replace older 1-season embed in cache'
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('fetchCollapsPlayerData expires negative cache quickly so transient mobile failures do not drop seasons for 15 minutes', async () => {
+  const provider = new RezkaProvider('https://kinogo.film', ['https://kinogo.film']);
+  const origFetch = globalThis.fetch;
+  let shouldSucceed = false;
+
+  const collapsHtml = `
+    <script>
+      makePlayer({
+        seasons: [
+          {"season":1,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s1e1.m3u8","audio":{"names":["Дубляж"]},"cc":[]}]},
+          {"season":2,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s2e1.m3u8","audio":{"names":["Дубляж"]},"cc":[]}]}
+        ]
+      });
+    </script>
+  `;
+
+  globalThis.fetch = async (input) => {
+    const u = String(input);
+    if (u.includes('/embed/movie/77701')) {
+      if (!shouldSucceed) return new Response('', { status: 503 });
+      return new Response(collapsHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    return new Response('', { status: 404 });
+  };
+
+  try {
+    const first = await provider.fetchCollapsPlayerData('https://api.kinogram.best/embed/movie/77701');
+    assert.equal(first, null, 'Initial transient failure returns null');
+
+    // Simulate 20 seconds passing (much less than 15 minutes)
+    const entry = provider.collapsPlayerCache.get('https://api.kinogram.best/embed/movie/77701');
+    assert.ok(entry, 'Negative cache entry exists');
+    entry.ts = Date.now() - 20 * 1000;
+    shouldSucceed = true;
+
+    const retry = await provider.fetchCollapsPlayerData('https://api.kinogram.best/embed/movie/77701');
+    assert.deepEqual(
+      (retry?.seasons || []).map((s) => s.id),
+      [1, 2],
+      'Retry after short negative-cache window must recover both seasons'
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('getKinogoDetails checks sibling Kinogo host when primary Collaps only has 1 season and replaces stale collapsEmbedUrlCache', async () => {
+  const provider = new RezkaProvider('https://kinogo.biz', ['https://kinogo.biz', 'https://kinogo.film']);
+  const origFetch = globalThis.fetch;
+
+  const kinogoBizHtml = `
+    <html><body>
+      <h1>Как приручить лису (1-2 сезон)</h1>
+      <div class="movie__info">Вышел в: 2025</div>
+      <div class="nd-flex">Жанры: Сериалы / Детектив</div>
+      <iframe data-src="https://api.kinogram.best/embed/movie/11101"></iframe>
+    </body></html>
+  `;
+  const oneSeasonCollaps = `
+    <script>
+      makePlayer({
+        seasons: [
+          {"season":1,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s1e1.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]}]}
+        ]
+      });
+    </script>
+  `;
+  const kinogoFilmSearchHtml = `
+    <div class="shortStory">
+      <div class="hTitle"><h2><a href="https://kinogo.film/119089-kak-priruchit-lisu.html">Как приручить лису (1-2 сезон)</a></h2></div>
+      <div class="sInfo"><span>Год выпуска: 2024</span><span>Жанр: <a href="#">Сериалы</a></span></div>
+    </div>
+  `;
+  const kinogoFilmPageHtml = `
+    <html><body>
+      <h1>Как приручить лису (1-2 сезон)</h1>
+      <iframe data-src="https://api.kinogram.best/embed/movie/85732"></iframe>
+    </body></html>
+  `;
+  const twoSeasonCollaps = `
+    <script>
+      makePlayer({
+        seasons: [
+          {"season":1,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s1e1.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]}]},
+          {"season":2,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s2e1.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]}]}
+        ]
+      });
+    </script>
+  `;
+
+  globalThis.fetch = async (input) => {
+    const u = String(input);
+    if (u.includes('kinogo.biz/123328--kak-priruchit-lisu.html')) {
+      return new Response(kinogoBizHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('/embed/movie/11101')) {
+      return new Response(oneSeasonCollaps, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('kinogo.film/?do=search')) {
+      return new Response(kinogoFilmSearchHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('kinogo.film/119089-kak-priruchit-lisu.html')) {
+      return new Response(kinogoFilmPageHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('/embed/movie/85732')) {
+      return new Response(twoSeasonCollaps, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    return new Response('', { status: 404 });
+  };
+
+  try {
+    const details = await provider.getDetails('https://kinogo.biz/123328--kak-priruchit-lisu.html');
+    assert.deepEqual(
+      (details.seasons || []).map((s) => s.id),
+      [1, 2],
+      '1-season Kinogo host must enrich Season 2 from sibling Kinogo host'
+    );
+    assert.equal(
+      provider.collapsEmbedUrlCache.get('123328'),
+      'https://api.kinogram.best/embed/movie/85732',
+      'Richer 2-season sibling Collaps URL must overwrite stale 1-season URL in collapsEmbedUrlCache'
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('fetchKinogoEnrichment does not stop early on kinogo.biz 1-season/failed Collaps when kinogo.film has 2 seasons', async () => {
+  const provider = new RezkaProvider('https://kinogo.biz', ['https://kinogo.biz', 'https://kinogo.film']);
+  const origFetch = globalThis.fetch;
+
+  const kinogoBizSearchHtml = `
+    <div class="shortStory">
+      <div class="hTitle"><h2><a href="https://kinogo.biz/123328--kak-priruchit-lisu.html">Как приручить лису</a></h2></div>
+      <div class="sInfo"><span>Год выпуска: 2025</span><span>Жанр: <a href="#">Сериалы</a></span></div>
+    </div>
+  `;
+  const kinogoBizPageHtml = `
+    <html><body>
+      <h1>Как приручить лису</h1>
+      <iframe data-src="https://api.kinogram.best/embed/movie/44401"></iframe>
+    </body></html>
+  `;
+  const kinogoFilmSearchHtml = `
+    <div class="shortStory">
+      <div class="hTitle"><h2><a href="https://kinogo.film/119089-kak-priruchit-lisu.html">Как приручить лису (1-2 сезон)</a></h2></div>
+      <div class="sInfo"><span>Год выпуска: 2024</span><span>Жанр: <a href="#">Сериалы</a></span></div>
+    </div>
+  `;
+  const kinogoFilmPageHtml = `
+    <html><body>
+      <h1>Как приручить лису (1-2 сезон)</h1>
+      <iframe data-src="https://api.kinogram.best/embed/movie/85732"></iframe>
+    </body></html>
+  `;
+  const twoSeasonCollaps = `
+    <script>
+      makePlayer({
+        seasons: [
+          {"season":1,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s1e1.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]}]},
+          {"season":2,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s2e1.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]}]}
+        ]
+      });
+    </script>
+  `;
+
+  globalThis.fetch = async (input) => {
+    const u = String(input);
+    if (u.includes('kinogo.biz/?do=search')) {
+      return new Response(kinogoBizSearchHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('kinogo.biz/123328--kak-priruchit-lisu.html')) {
+      return new Response(kinogoBizPageHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('/embed/movie/44401')) {
+      return new Response('', { status: 503 });
+    }
+    if (u.includes('kinogo.film/?do=search')) {
+      return new Response(kinogoFilmSearchHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('kinogo.film/119089-kak-priruchit-lisu.html')) {
+      return new Response(kinogoFilmPageHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('/embed/movie/85732')) {
+      return new Response(twoSeasonCollaps, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    return new Response('', { status: 404 });
+  };
+
+  try {
+    const enriched = await provider.fetchKinogoEnrichment(
+      { title: 'Как приручить лису', year: 2025, type: 'series' },
+      undefined,
+      3000
+    );
+    assert.deepEqual(
+      (enriched?.seasons || []).map((s) => s.id),
+      [1, 2],
+      'fetchKinogoEnrichment must fall through from failed/truncated kinogo.biz to kinogo.film'
+    );
+    assert.equal(enriched?.collapsUrl, 'https://api.kinogram.best/embed/movie/85732');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('getDetails does not cache empty-season series in detailsCache on transient failure and getSeriesEpisodes falls back to sibling Kinogo', async () => {
+  const provider = new RezkaProvider('https://kinogo.biz', ['https://kinogo.biz', 'https://kinogo.film']);
+  const origFetch = globalThis.fetch;
+  let siblingAvailable = false;
+
+  const kinogoBizHtml = `
+    <html><body>
+      <h1>Как приручить лису (1-2 сезон)</h1>
+      <div class="movie__info">Вышел в: 2025</div>
+      <div class="nd-flex">Жанры: Сериалы</div>
+      <div class="player-container"></div>
+    </body></html>
+  `;
+  const kinogoFilmSearchHtml = `
+    <div class="shortStory">
+      <div class="hTitle"><h2><a href="https://kinogo.film/119089-kak-priruchit-lisu.html">Как приручить лису (1-2 сезон)</a></h2></div>
+      <div class="sInfo"><span>Год выпуска: 2024</span><span>Жанр: <a href="#">Сериалы</a></span></div>
+    </div>
+  `;
+  const kinogoFilmPageHtml = `
+    <html><body>
+      <h1>Как приручить лису (1-2 сезон)</h1>
+      <iframe data-src="https://api.kinogram.best/embed/movie/85732"></iframe>
+    </body></html>
+  `;
+  const twoSeasonCollaps = `
+    <script>
+      makePlayer({
+        seasons: [
+          {"season":1,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s1e1.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]}]},
+          {"season":2,"blocked":false,"episodes":[{"episode":"1","hls":"https://cdn.example.com/s2e1.m3u8","audio":{"names":["Рус. Оригинальный"]},"cc":[]}]}
+        ]
+      });
+    </script>
+  `;
+
+  globalThis.fetch = async (input) => {
+    const u = String(input);
+    if (u.includes('kinogo.biz/123328--kak-priruchit-lisu.html')) {
+      return new Response(kinogoBizHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (!siblingAvailable) return new Response('', { status: 503 });
+    if (u.includes('kinogo.film/?do=search')) {
+      return new Response(kinogoFilmSearchHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('kinogo.film/119089-kak-priruchit-lisu.html')) {
+      return new Response(kinogoFilmPageHtml, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (u.includes('/embed/movie/85732')) {
+      return new Response(twoSeasonCollaps, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    return new Response('', { status: 404 });
+  };
+
+  try {
+    const first = await provider.getDetails('https://kinogo.biz/123328--kak-priruchit-lisu.html');
+    assert.equal(first.type, 'series');
+    assert.equal(first.seasons?.length || 0, 0);
+    assert.equal(
+      provider.getCachedDetails('https://kinogo.biz/123328--kak-priruchit-lisu.html'),
+      null,
+      'Series with 0 seasons must NOT be cached in 15-minute detailsCache'
+    );
+
+    // Now sibling becomes reachable; cold-cache getSeriesEpisodes should recover both seasons
+    siblingAvailable = true;
+    provider.mediaCache.set('123328', {
+      id: '123328',
+      title: 'Как приручить лису',
+      year: 2025,
+      type: 'series',
+      url: 'https://kinogo.biz/123328--kak-priruchit-lisu.html',
+      poster: '',
+    });
+    const eps = await provider.getSeriesEpisodes('123328', 1);
+    assert.deepEqual(eps.map((s) => s.id), [1, 2], 'Cold-cache getSeriesEpisodes must fall back to sibling Kinogo');
+
+    const second = await provider.getDetails('https://kinogo.biz/123328--kak-priruchit-lisu.html');
+    assert.deepEqual((second.seasons || []).map((s) => s.id), [1, 2]);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

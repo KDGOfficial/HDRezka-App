@@ -961,7 +961,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.22.1';
+  public version = '0.22.2';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -4339,17 +4339,7 @@ export class RezkaProvider implements IProvider {
 
       // Enrich seasons, voiceovers & viewer comments from Kinogo + Collaps/HDStudio + Kinopoisk + critics in parallel
       const [kinogoEnrichRes, collapsEnrichRes, criticReviewsRes, kpReviewsRes] = await Promise.allSettled([
-        (async () => {
-          const gUrl = await this.resolveKinogoUrl('', { title, origTitle, year, type });
-          if (!gUrl) return null;
-          const gHtml = await this.fetchKinogoPage(gUrl, 3000);
-          if (!gHtml) return null;
-          const [tree, comments] = await Promise.all([
-            this.extractKinogoPlayerTree(gUrl, gHtml),
-            Promise.resolve(this.parseKinogoComments(gHtml)),
-          ]);
-          return { translators: tree?.translators || [], seasons: tree?.seasons, comments };
-        })(),
+        this.fetchKinogoEnrichment({ title, origTitle, year, type }, undefined, 3500),
         (isSeriesLike || !playerData?.file) && playerData?.kpId
           ? this.fetchCollapsPlayerData(playerData.kpId)
           : Promise.resolve(null),
@@ -4358,6 +4348,10 @@ export class RezkaProvider implements IProvider {
       ]);
 
       const kinogoEnrich = kinogoEnrichRes.status === 'fulfilled' ? kinogoEnrichRes.value : null;
+      if (kinogoEnrich?.collapsUrl) {
+        this.collapsEmbedUrlCache.set(id, kinogoEnrich.collapsUrl);
+        this.collapsEmbedUrlCache.set(filmUrl, kinogoEnrich.collapsUrl);
+      }
       const collapsEnrich = collapsEnrichRes.status === 'fulfilled' ? collapsEnrichRes.value : null;
       const criticReviews = criticReviewsRes.status === 'fulfilled' ? criticReviewsRes.value : [];
       const kpReviews = kpReviewsRes.status === 'fulfilled' ? kpReviewsRes.value : [];
@@ -4423,7 +4417,9 @@ export class RezkaProvider implements IProvider {
     const cacheKey = kpId ? `kp:${kpId}` : raw.split('?')[0];
 
     const cached = this.collapsPlayerCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+    // Keep negative cache short so a transient mobile timeout doesn't drop seasons for 15 minutes
+    const cacheTtl = cached?.data ? 15 * 60 * 1000 : 15 * 1000;
+    if (cached && Date.now() - cached.ts < cacheTtl) {
       return cached.data;
     }
 
@@ -4468,7 +4464,7 @@ export class RezkaProvider implements IProvider {
                 : 'https://rezka.ac/',
             'Accept-Language': 'ru-RU,ru;q=0.9',
           },
-          signal: createTimeoutSignal(4500),
+          signal: createTimeoutSignal(6000),
         });
         if (!res.ok) {
           // Short per-host cooldown on 422/403 so playback rotates to a working Collaps host immediately
@@ -4794,23 +4790,20 @@ export class RezkaProvider implements IProvider {
       const inferredType: ContentType = filmUrl.includes('/serial/') ? 'series' : meta?.type || 'films';
       const [collapsRes, kinogoEnrichRes, criticReviewsRes, kpReviewsRes] = await Promise.allSettled([
         embedUrl || kpId ? this.fetchCollapsPlayerData(embedUrl || kpId!) : Promise.resolve(null),
-        (async () => {
-          const gUrl = await this.resolveKinogoUrl('', { title, origTitle, year, type: inferredType });
-          if (!gUrl) return null;
-          const gHtml = await this.fetchKinogoPage(gUrl, 3000);
-          if (!gHtml) return null;
-          const [tree, comments] = await Promise.all([
-            this.extractKinogoPlayerTree(gUrl, gHtml),
-            Promise.resolve(this.parseKinogoComments(gHtml)),
-          ]);
-          return { translators: tree?.translators || [], seasons: tree?.seasons, comments };
-        })(),
+        this.fetchKinogoEnrichment({ title, origTitle, year, type: inferredType }, undefined, 3500),
         this.fetchCriticReviews(title, year, { ratingImdb, genres, directors }),
         this.fetchKinopoiskReviews(title, year, origTitle, kpId || html),
       ]);
 
       const collaps = collapsRes.status === 'fulfilled' ? collapsRes.value : null;
       const kinogoEnrich = kinogoEnrichRes.status === 'fulfilled' ? kinogoEnrichRes.value : null;
+      if (
+        kinogoEnrich?.collapsUrl &&
+        (!embedUrl || (kinogoEnrich.seasons?.length || 0) > (collaps?.seasons?.length || 0))
+      ) {
+        this.collapsEmbedUrlCache.set(id, kinogoEnrich.collapsUrl);
+        this.collapsEmbedUrlCache.set(filmUrl, kinogoEnrich.collapsUrl);
+      }
       const criticReviews = criticReviewsRes.status === 'fulfilled' ? criticReviewsRes.value : [];
       const kpReviews = kpReviewsRes.status === 'fulfilled' ? kpReviewsRes.value : [];
 
@@ -5542,6 +5535,125 @@ export class RezkaProvider implements IProvider {
     return entry;
   }
 
+  /**
+   * Enriches seasons, voiceovers, Collaps embed URL, and comments from Kinogo mirrors.
+   * Tries each candidate Kinogo domain (kinogo.film / kinogo.biz) until it finds one with
+   * a working Collaps embed or Cinemar player tree so playerless mirrors (e.g. DMCA-stripped
+   * kinogo.biz pages) automatically fall back to the sibling Kinogo host.
+   */
+  private async fetchKinogoEnrichment(
+    meta: Partial<MediaItem>,
+    excludeOrigin?: string,
+    timeoutMs = 4000
+  ): Promise<{
+    translators: Translator[];
+    seasons?: Season[];
+    comments: MediaReview[];
+    collapsUrl?: string;
+    filmUrl?: string;
+  } | null> {
+    const query = cleanTitleForSearch(meta?.title || meta?.origTitle || '');
+    if (!query) return null;
+
+    const isSeriesLike =
+      meta?.type === 'series' ||
+      meta?.type === 'animation' ||
+      meta?.type === 'shows' ||
+      /\bсезон\b/i.test(meta?.title || '');
+
+    let fallbackComments: MediaReview[] = [];
+    let hasBest = false;
+    let bestTranslators: Translator[] = [];
+    let bestSeasons: Season[] | undefined;
+    let bestComments: MediaReview[] = [];
+    let bestCollapsUrl: string | undefined;
+    let bestCollapsSeasonsCount = 0;
+    let bestFilmUrl: string | undefined;
+
+    for (const base of this.getKinogoCandidateBases(excludeOrigin)) {
+      const results = await this.searchKinogoOnBase(base, query);
+      if (results.length === 0) continue;
+      const matched = pickBestMirrorMatch(results, meta);
+      if (!matched?.url) continue;
+
+      const gHtml = await this.fetchKinogoPage(matched.url, timeoutMs);
+      if (!gHtml) continue;
+
+      const collapsMatch = gHtml.match(COLLAPS_EMBED_URL_RE);
+      const collapsUrl = collapsMatch
+        ? (collapsMatch[0].startsWith('//') ? `https:${collapsMatch[0]}` : collapsMatch[0]).split('?')[0]
+        : undefined;
+
+      const [collapsRes, treeRes] = await Promise.allSettled([
+        collapsUrl ? this.fetchCollapsPlayerData(collapsUrl) : Promise.resolve(null),
+        this.extractKinogoPlayerTree(matched.url, gHtml),
+      ]);
+      const collaps = collapsRes.status === 'fulfilled' ? collapsRes.value : null;
+      const tree = treeRes.status === 'fulfilled' ? treeRes.value : null;
+      const comments = this.parseKinogoComments(gHtml);
+      if (comments.length > 0 && fallbackComments.length === 0) {
+        fallbackComments = comments;
+      }
+
+      const seasons = mergeSeasons(collaps?.seasons, tree?.seasons);
+      const collapsSeasonsCount = collaps?.seasons?.length || 0;
+      const translators = collaps?.translators?.length
+        ? tree?.translators?.length
+          ? this.mergeCrossMirrorTranslators(collaps.translators, tree.translators, 1000)
+          : collaps.translators
+        : tree?.translators || [];
+
+      if (seasons.length > 0 || translators.length > 0 || collapsUrl) {
+        hasBest = true;
+        const mergedSeasons = mergeSeasons(bestSeasons, seasons);
+        bestSeasons = mergedSeasons.length > 0 ? mergedSeasons : undefined;
+        bestTranslators = bestTranslators.length
+          ? translators.length > 0
+            ? this.mergeCrossMirrorTranslators(bestTranslators, translators, 1000)
+            : bestTranslators
+          : translators;
+        if (comments.length > 0) {
+          bestComments = comments;
+        } else if (bestComments.length === 0) {
+          bestComments = fallbackComments;
+        }
+        const useNewCollaps = Boolean(
+          collapsUrl && (!bestCollapsUrl || collapsSeasonsCount > bestCollapsSeasonsCount)
+        );
+        if (useNewCollaps) {
+          bestCollapsUrl = collapsUrl;
+          bestCollapsSeasonsCount = collapsSeasonsCount;
+          bestFilmUrl = matched.url;
+        } else if (!bestFilmUrl) {
+          bestFilmUrl = matched.url;
+        }
+
+        // Stop early once we have multi-season data (or any playable film data)
+        if (isSeriesLike ? mergedSeasons.length >= 2 : Boolean(collaps || translators.length > 0)) {
+          return {
+            translators: bestTranslators,
+            seasons: bestSeasons,
+            comments: bestComments,
+            collapsUrl: bestCollapsUrl,
+            filmUrl: bestFilmUrl,
+          };
+        }
+      }
+    }
+
+    if (hasBest) {
+      return {
+        translators: bestTranslators,
+        seasons: bestSeasons,
+        comments: bestComments,
+        collapsUrl: bestCollapsUrl,
+        filmUrl: bestFilmUrl,
+      };
+    }
+
+    return fallbackComments.length > 0 ? { translators: [], seasons: undefined, comments: fallbackComments } : null;
+  }
+
   private async getKinogoDetails(urlOrId: string, meta?: Partial<MediaItem>): Promise<MediaDetails | null> {
     try {
       const filmUrl = await this.resolveKinogoUrl(urlOrId, meta);
@@ -5724,20 +5836,51 @@ export class RezkaProvider implements IProvider {
       const collapsEnrich =
         kinogoCollaps || (isSeries && pageKpId ? await this.fetchCollapsPlayerData(pageKpId).catch(() => null) : null);
 
+      const initialMergedSeasons = isSeries
+        ? mergeSeasons(kinogoCollaps?.seasons, tree?.seasons, kbEnrich?.seasons, collapsEnrich?.seasons)
+        : kinogoCollaps?.seasons || tree?.seasons;
+
+      // If this Kinogo domain lacks a player (e.g. kinogo.biz DMCA) or a series only has <= 1 season, check the sibling Kinogo host
+      const isSeriesLikeKinogo =
+        isSeries || inferredKinogoType === 'series' || inferredKinogoType === 'animation';
+      const needsSiblingKinogo = isSeriesLikeKinogo
+        ? !initialMergedSeasons || initialMergedSeasons.length <= 1
+        : !kinogoCollaps && !tree?.translators?.length;
+      const siblingKinogo = needsSiblingKinogo
+        ? await this.fetchKinogoEnrichment(
+            { title, origTitle: meta?.origTitle, year, type: inferredKinogoType },
+            base,
+            4500
+          ).catch(() => null)
+        : null;
+      if (
+        siblingKinogo?.collapsUrl &&
+        (!kinogoCollapsUrl || (siblingKinogo.seasons?.length || 0) > (kinogoCollaps?.seasons?.length || 0))
+      ) {
+        this.collapsEmbedUrlCache.set(id, siblingKinogo.collapsUrl);
+        this.collapsEmbedUrlCache.set(filmUrl, siblingKinogo.collapsUrl);
+      }
+
       const baseTranslators = kinogoCollaps?.translators?.length
         ? kinogoCollaps.translators
-        : tree?.translators || [{ id: 1, name: 'Дубляж', premium: false }];
+        : tree?.translators?.length
+          ? tree.translators
+          : siblingKinogo?.translators?.length
+            ? siblingKinogo.translators
+            : [{ id: 1, name: 'Дубляж', premium: false }];
       let translators = kbTranslators.length > 0
         ? this.mergeCrossMirrorTranslators(baseTranslators, kbTranslators, 2000)
         : baseTranslators;
       if (!kinogoCollaps?.translators?.length && collapsEnrich?.translators?.length) {
         translators = this.mergeCrossMirrorTranslators(translators, collapsEnrich.translators, 3000);
       }
+      if (siblingKinogo?.translators?.length) {
+        translators = this.mergeCrossMirrorTranslators(translators, siblingKinogo.translators, 3000);
+      }
       translators = this.filterCamRipTranslators(translators);
 
-      const mergedSeasons = isSeries
-        ? mergeSeasons(kinogoCollaps?.seasons, tree?.seasons, kbEnrich?.seasons, collapsEnrich?.seasons)
-        : kinogoCollaps?.seasons || tree?.seasons;
+      const mergedSeasons = mergeSeasons(initialMergedSeasons, siblingKinogo?.seasons);
+      const finalType: ContentType = mergedSeasons.length > 0 ? 'series' : type;
 
       const finalPoster = poster || kbEnrich?.poster || '';
       const fallbackBackdrop = kbEnrich?.poster || finalPoster;
@@ -5751,7 +5894,7 @@ export class RezkaProvider implements IProvider {
         year,
         country,
         genres,
-        type,
+        type: finalType,
         duration,
         ageRating: '',
         ratingRezka: ratingKp || ratingImdb || meta?.rating,
@@ -5762,7 +5905,7 @@ export class RezkaProvider implements IProvider {
         actors,
         translators,
         currentTranslatorId: translators[0]?.id ?? 1,
-        seasons: mergedSeasons && mergedSeasons.length > 0 ? mergedSeasons : tree?.seasons,
+        seasons: mergedSeasons.length > 0 ? mergedSeasons : tree?.seasons,
         similar: [],
         reviews: [...kpReviews, ...criticReviews, ...userComments],
         url: filmUrl,
@@ -5785,7 +5928,10 @@ export class RezkaProvider implements IProvider {
   ): Promise<StreamData | null> {
     try {
       // Prefer clean ad-free Collaps embed on Kinogo pages over Cinemar/HDVB
-      let kinogoCollapsUrl = this.collapsEmbedUrlCache.get(filmUrl);
+      const filmIdMatch = filmUrl.match(/\/(\d+)-/);
+      const filmId = filmIdMatch?.[1];
+      let kinogoCollapsUrl =
+        this.collapsEmbedUrlCache.get(filmUrl) || (filmId ? this.collapsEmbedUrlCache.get(filmId) : undefined);
       let preloadedHtml: string | undefined;
       if (!kinogoCollapsUrl) {
         const html = await this.fetchKinogoPage(filmUrl, 5000);
@@ -6543,7 +6689,15 @@ export class RezkaProvider implements IProvider {
     const promise = this.getDetailsUncached(urlOrId, meta)
       .then((details) => this.enrichAnimeDetails(details))
       .then((details) => {
-        if (details && !details.antiBot && details.translators && details.translators.length > 0) {
+        const hasMissingSeriesSeasons =
+          details?.type === 'series' && (!details.seasons || details.seasons.length === 0);
+        if (
+          details &&
+          !details.antiBot &&
+          !hasMissingSeriesSeasons &&
+          details.translators &&
+          details.translators.length > 0
+        ) {
           this.storeDetailsCache(urlOrId, details);
         }
         return details;
@@ -7004,15 +7158,9 @@ export class RezkaProvider implements IProvider {
         : rezkaKpId
           ? this.fetchCollapsPlayerData(rezkaKpId)
           : Promise.resolve(null),
-      (async () => {
-        if (!title) return null;
-        const gUrl = await this.resolveKinogoUrl('', { title, origTitle, year, type });
-        if (!gUrl) return null;
-        const gHtml = await this.fetchKinogoPage(gUrl, 4000);
-        if (!gHtml) return null;
-        const tree = await this.extractKinogoPlayerTree(gUrl, gHtml);
-        return { translators: tree?.translators || [], seasons: tree?.seasons };
-      })(),
+      title
+        ? this.fetchKinogoEnrichment({ title, origTitle, year, type }, undefined, 4000)
+        : Promise.resolve(null),
       this.fetchCriticReviews(title, year, { ratingRezka, ratingImdb, ratingKp, genres, directors }),
       this.fetchKinopoiskReviews(title, year, origTitle, html),
     ]);
@@ -7020,6 +7168,13 @@ export class RezkaProvider implements IProvider {
     const loaded = loadedRes.status === 'fulfilled' ? loadedRes.value : [];
     const collapsData = collapsRes.status === 'fulfilled' ? collapsRes.value : null;
     const kinogoEnrich = kinogoEnrichRes.status === 'fulfilled' ? kinogoEnrichRes.value : null;
+    if (
+      kinogoEnrich?.collapsUrl &&
+      (!rezkaEmbedUrl || (kinogoEnrich.seasons?.length || 0) > (collapsData?.seasons?.length || 0))
+    ) {
+      this.collapsEmbedUrlCache.set(id, kinogoEnrich.collapsUrl);
+      this.collapsEmbedUrlCache.set(targetUrl, kinogoEnrich.collapsUrl);
+    }
 
     if (kinogoEnrich?.translators?.length) {
       const merged = this.mergeCrossMirrorTranslators(translators, kinogoEnrich.translators, 1000);
@@ -7106,6 +7261,10 @@ export class RezkaProvider implements IProvider {
     const cachedMeta = this.mediaCache.get(mediaId) || (cachedUrl ? this.mediaCache.get(cachedUrl) : undefined);
     const cachedSeasons = (this.getCachedDetails(mediaId) || (cachedUrl ? this.getCachedDetails(cachedUrl) : null))?.seasons;
     const knownKpId = this.kpIdCache.get(mediaId) || (cachedUrl ? this.kpIdCache.get(cachedUrl) : undefined);
+    const knownCollaps =
+      this.collapsEmbedUrlCache.get(mediaId) ||
+      (cachedUrl ? this.collapsEmbedUrlCache.get(cachedUrl) : undefined) ||
+      knownKpId;
     const isExplicitOpen =
       this.isHdStudio(mediaId) ||
       this.isHdStudio(cachedUrl) ||
@@ -7119,9 +7278,9 @@ export class RezkaProvider implements IProvider {
       const seasonSources: Array<Season[] | undefined> = [];
       const tasks: Array<Promise<void>> = [];
 
-      if (knownKpId) {
+      if (knownCollaps) {
         tasks.push(
-          this.fetchCollapsPlayerData(knownKpId)
+          this.fetchCollapsPlayerData(knownCollaps)
             .then((c) => {
               if (c?.seasons?.length) seasonSources.push(c.seasons);
             })
@@ -7149,13 +7308,44 @@ export class RezkaProvider implements IProvider {
           (async () => {
             const filmUrl = await this.resolveKinogoUrl(mediaId, cachedMeta);
             if (!filmUrl) return;
-            const tree = await this.extractKinogoPlayerTree(filmUrl);
-            if (tree?.seasons?.length) seasonSources.push(tree.seasons);
+            const gHtml = await this.fetchKinogoPage(filmUrl, 4000);
+            if (!gHtml) return;
+            let localSeasonsCount = 0;
+            if (!knownCollaps) {
+              const cm = gHtml.match(COLLAPS_EMBED_URL_RE);
+              if (cm?.[0]) {
+                const cUrl = (cm[0].startsWith('//') ? `https:${cm[0]}` : cm[0]).split('?')[0];
+                this.collapsEmbedUrlCache.set(mediaId, cUrl);
+                this.collapsEmbedUrlCache.set(filmUrl, cUrl);
+                const c = await this.fetchCollapsPlayerData(cUrl);
+                if (c?.seasons?.length) {
+                  seasonSources.push(c.seasons);
+                  localSeasonsCount = Math.max(localSeasonsCount, c.seasons.length);
+                }
+              }
+            }
+            const tree = await this.extractKinogoPlayerTree(filmUrl, gHtml);
+            if (tree?.seasons?.length) {
+              seasonSources.push(tree.seasons);
+              localSeasonsCount = Math.max(localSeasonsCount, tree.seasons.length);
+            }
+            if (localSeasonsCount <= 1 && cachedMeta && (cachedMeta.title || cachedMeta.origTitle)) {
+              const sib = await this.fetchKinogoEnrichment(cachedMeta, this.getKinogoBaseUrl(filmUrl), 4000).catch(
+                () => null
+              );
+              if (sib?.seasons?.length) {
+                seasonSources.push(sib.seasons);
+                if (sib.collapsUrl && (!knownCollaps || sib.seasons.length > localSeasonsCount)) {
+                  this.collapsEmbedUrlCache.set(mediaId, sib.collapsUrl);
+                  this.collapsEmbedUrlCache.set(filmUrl, sib.collapsUrl);
+                }
+              }
+            }
           })().catch(() => {})
         );
       }
 
-      if (!knownKpId && (this.isHdStudio(mediaId) || this.isHdStudio(cachedUrl) || /^hdstudio-/i.test(mediaId) || translatorId >= 3000)) {
+      if (!knownCollaps && (this.isHdStudio(mediaId) || this.isHdStudio(cachedUrl) || /^hdstudio-/i.test(mediaId) || translatorId >= 3000)) {
         tasks.push(
           (async () => {
             const hdUrl = await this.resolveHdStudioUrl(mediaId, cachedMeta);
@@ -7172,7 +7362,7 @@ export class RezkaProvider implements IProvider {
       }
 
       await Promise.allSettled(tasks);
-      const merged = mergeSeasons(...seasonSources);
+      const merged = mergeSeasons(...seasonSources, cachedSeasons);
       if (merged.length > 0) return merged;
     }
 
@@ -7249,8 +7439,8 @@ export class RezkaProvider implements IProvider {
 
           const seasons = Array.from(seasonsMap.values()).sort((a, b) => a.id - b.id);
           if (seasons.length > 0) {
-            const collaps = knownKpId
-              ? await this.fetchCollapsPlayerData(knownKpId).catch(() => null)
+            const collaps = knownCollaps
+              ? await this.fetchCollapsPlayerData(knownCollaps).catch(() => null)
               : null;
             return mergeSeasons(seasons, collaps?.seasons, cachedSeasons);
           }
@@ -7258,8 +7448,8 @@ export class RezkaProvider implements IProvider {
       }
     }
 
-    if (knownKpId) {
-      const collaps = await this.fetchCollapsPlayerData(knownKpId).catch(() => null);
+    if (knownCollaps) {
+      const collaps = await this.fetchCollapsPlayerData(knownCollaps).catch(() => null);
       if (collaps?.seasons?.length) return mergeSeasons(collaps.seasons, cachedSeasons);
     }
 
