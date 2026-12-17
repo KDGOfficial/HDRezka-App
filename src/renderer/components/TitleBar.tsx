@@ -134,9 +134,9 @@ export const TitleBar: React.FC = () => {
 
   return (
     <div className="app-titlebar h-10 w-full bg-[#070507]/95 border-b border-white/[0.06] flex items-center justify-between px-3.5 select-none drag-region z-50 relative">
-      {/* Subtle neon ember hairline along very top */}
+      {/* Subtle neon ember (or icy aurora in winter mode) hairline along very top */}
       <div
-        className="absolute top-0 left-0 right-0 h-[1.5px] opacity-65 pointer-events-none"
+        className="titlebar-hairline absolute top-0 left-0 right-0 h-[1.5px] opacity-65 pointer-events-none"
         style={{ background: 'linear-gradient(90deg, transparent 5%, #FF124F 35%, #FF7A00 65%, transparent 95%)' }}
       />
 

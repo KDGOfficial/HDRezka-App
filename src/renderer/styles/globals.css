@@ -2047,33 +2047,354 @@ html[data-platform="android"] .cinema-player-stage[data-menu-pos="top"] .player-
 }
 
 /* ==========================================================================
-   Temporary Winter Theme 2027 — Snowy Aurora, Festive Garlands & Fire Goat
+   Temporary Winter Theme 2027 — Full Snowy & New Year UI Redesign + Splash
    ========================================================================== */
+html[data-winter="true"] {
+  --brand-crimson: #0284C7;
+  --brand-coral: #38BDF8;
+  --brand-ember: #0EA5E9;
+  --brand-orange: #7DD3FC;
+  --brand-gold: #FBBF24;
+
+  --surface-void: #040B16;
+  --surface-canvas: #071222;
+  --surface-panel: #0D1C33;
+  --surface-panel-solid: #0D1C33;
+  --surface-elevated: #132744;
+  --surface-hover: #1B355A;
+
+  --border-subtle: rgba(186, 230, 253, 0.16);
+  --border-strong: rgba(186, 230, 253, 0.30);
+  --border-ember: rgba(56, 189, 248, 0.52);
+
+  --gradient-ember: linear-gradient(135deg, #0284C7 0%, #38BDF8 54%, #F59E0B 100%);
+  --gradient-ember-hover: linear-gradient(135deg, #0369A1 0%, #7DD3FC 52%, #FBBF24 100%);
+  --gradient-ember-soft: linear-gradient(135deg, rgba(14, 165, 233, 0.22) 0%, rgba(251, 191, 36, 0.14) 100%);
+
+  --scrollbar-thumb: rgba(125, 211, 252, 0.34);
+}
+
+html[data-winter="true"][data-theme="light"] {
+  --surface-void: #E2EFFA;
+  --surface-canvas: #F0F7FD;
+  --surface-panel: #FFFFFF;
+  --surface-panel-solid: #FFFFFF;
+  --surface-elevated: #E6F2FC;
+  --surface-hover: #D8EAF9;
+  --text-primary: #0B1B30;
+  --text-secondary: #28405C;
+  --text-muted: #516B88;
+  --border-subtle: rgba(14, 116, 144, 0.14);
+  --border-strong: rgba(14, 116, 144, 0.26);
+  --scrollbar-thumb: rgba(2, 132, 199, 0.28);
+}
+
+html[data-winter="true"] body,
+html[data-winter="true"] .bg-dark-void:not(.cinema-player-surface):not(.cinema-player-surface *) {
+  background-color: var(--surface-void);
+}
+
+html[data-winter="true"] .bg-dark-surface:not(.cinema-player-surface):not(.cinema-player-surface *) {
+  background-color: var(--surface-panel);
+}
+
 html[data-winter="true"] .cinema-canvas {
   background:
-    radial-gradient(ellipse 68% 44% at 84% -6%, rgba(56, 189, 248, 0.2), transparent 64%),
-    radial-gradient(ellipse 58% 40% at 16% 6%, rgba(255, 18, 79, 0.14), transparent 62%),
-    radial-gradient(ellipse 52% 40% at 50% 106%, rgba(125, 211, 252, 0.12), transparent 65%),
-    var(--surface-canvas);
+    radial-gradient(ellipse 74% 46% at 82% -6%, rgba(56, 189, 248, 0.28), transparent 62%),
+    radial-gradient(ellipse 62% 44% at 14% 8%, rgba(45, 212, 191, 0.16), transparent 60%),
+    radial-gradient(ellipse 56% 42% at 52% 104%, rgba(251, 191, 36, 0.12), transparent 66%),
+    linear-gradient(180deg, #08172B 0%, #061020 55%, #050D1A 100%);
 }
 
 html[data-winter="true"][data-theme="light"] .cinema-canvas {
   background:
-    radial-gradient(ellipse 68% 44% at 84% -6%, rgba(56, 189, 248, 0.22), transparent 64%),
-    radial-gradient(ellipse 58% 40% at 16% 6%, rgba(186, 230, 253, 0.34), transparent 62%),
+    radial-gradient(ellipse 72% 46% at 84% -6%, rgba(56, 189, 248, 0.26), transparent 64%),
+    radial-gradient(ellipse 62% 42% at 14% 6%, rgba(186, 230, 253, 0.45), transparent 62%),
+    radial-gradient(ellipse 50% 38% at 50% 106%, rgba(251, 191, 36, 0.12), transparent 66%),
     var(--surface-canvas);
 }
 
-html[data-winter="true"] .cinema-panel,
-html[data-winter="true"] .cinema-glass {
-  border-color: rgba(186, 230, 253, 0.16);
-  box-shadow:
-    0 14px 34px -12px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(224, 242, 254, 0.18);
+html[data-winter="true"] .app-titlebar {
+  background-color: rgba(5, 13, 26, 0.96);
+  border-color: rgba(186, 230, 253, 0.14);
+}
+
+html[data-winter="true"] .titlebar-hairline {
+  background: linear-gradient(90deg, transparent 4%, #38BDF8 28%, #E0F2FE 50%, #FBBF24 72%, transparent 96%) !important;
+  opacity: 0.9;
+}
+
+html[data-winter="true"][data-theme="light"] .app-titlebar {
+  background-color: rgba(230, 242, 252, 0.96);
+  border-color: rgba(14, 116, 144, 0.14);
+  color: #0B1B30;
+}
+
+html[data-winter="true"] .app-header {
+  background-color: rgba(8, 20, 38, 0.88);
+  border-color: rgba(186, 230, 253, 0.14);
+  box-shadow: 0 8px 26px -14px rgba(14, 165, 233, 0.35);
+}
+
+html[data-winter="true"][data-theme="light"] .app-header {
+  background-color: rgba(240, 247, 253, 0.92);
+  border-color: rgba(14, 116, 144, 0.12);
 }
 
 html[data-winter="true"] .cinema-rail {
-  box-shadow: inset -1px 0 0 rgba(186, 230, 253, 0.14);
+  background: linear-gradient(180deg, rgba(10, 24, 46, 0.97) 0%, rgba(5, 13, 26, 0.99) 100%);
+  box-shadow: inset -1px 0 0 rgba(186, 230, 253, 0.18);
+}
+
+html[data-winter="true"][data-theme="light"] .cinema-rail {
+  background: linear-gradient(180deg, #E8F3FC 0%, #DFEEF9 100%);
+  box-shadow: inset -1px 0 0 rgba(14, 116, 144, 0.14);
+}
+
+html[data-winter="true"] .cinema-panel:not(.cinema-player-surface):not(.cinema-player-surface *) {
+  background: linear-gradient(180deg, rgba(15, 32, 58, 0.90) 0%, rgba(9, 20, 38, 0.95) 100%);
+  border-color: rgba(186, 230, 253, 0.20);
+  box-shadow:
+    0 16px 36px -14px rgba(2, 10, 24, 0.78),
+    inset 0 1px 0 rgba(224, 242, 254, 0.24);
+}
+
+html[data-winter="true"] .cinema-glass:not(.cinema-player-surface):not(.cinema-player-surface *) {
+  background: rgba(11, 25, 46, 0.82);
+  border-color: rgba(186, 230, 253, 0.22);
+  box-shadow:
+    0 14px 34px -12px rgba(2, 10, 24, 0.72),
+    inset 0 1px 0 rgba(224, 242, 254, 0.26);
+}
+
+html[data-winter="true"][data-theme="light"] .cinema-panel:not(.cinema-player-surface):not(.cinema-player-surface *) {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F4FAFF 100%);
+  border-color: rgba(14, 116, 144, 0.14);
+  box-shadow: 0 10px 28px -14px rgba(2, 132, 199, 0.16), inset 0 1px 0 #FFFFFF;
+}
+
+html[data-winter="true"][data-theme="light"] .cinema-glass:not(.cinema-player-surface):not(.cinema-player-surface *) {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(14, 116, 144, 0.16);
+  box-shadow: 0 14px 32px -12px rgba(2, 132, 199, 0.20);
+}
+
+html[data-winter="true"] .mobile-top-bar {
+  background-color: rgba(7, 18, 34, 0.93);
+  border-color: rgba(186, 230, 253, 0.16);
+}
+
+html[data-winter="true"] .mobile-bottom-nav {
+  background-color: rgba(6, 15, 29, 0.96);
+  border-color: rgba(186, 230, 253, 0.16);
+}
+
+html[data-winter="true"][data-theme="light"] .mobile-top-bar,
+html[data-winter="true"][data-theme="light"] .mobile-bottom-nav {
+  background-color: rgba(240, 247, 253, 0.95);
+  border-color: rgba(14, 116, 144, 0.15);
+}
+
+html[data-winter="true"] .btn-ember {
+  background: var(--gradient-ember);
+  color: #ffffff;
+  box-shadow:
+    0 10px 26px -6px rgba(14, 165, 233, 0.56),
+    0 0 14px -4px rgba(251, 191, 36, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+html[data-winter="true"] .btn-ember:hover:not(:disabled) {
+  background: var(--gradient-ember-hover);
+  box-shadow:
+    0 14px 32px -6px rgba(56, 189, 248, 0.72),
+    0 0 18px -4px rgba(251, 191, 36, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.46);
+}
+
+html[data-winter="true"] .play-squircle {
+  background: var(--gradient-ember);
+  box-shadow:
+    0 12px 28px -4px rgba(14, 165, 233, 0.72),
+    0 0 18px rgba(251, 191, 36, 0.42),
+    inset 0 1px 1px rgba(255, 255, 255, 0.52);
+}
+
+html[data-winter="true"] .logo-ring {
+  background: linear-gradient(135deg, #0284C7 0%, #38BDF8 50%, #FBBF24 100%);
+  box-shadow: 0 0 22px -2px rgba(56, 189, 248, 0.65), 0 0 12px -2px rgba(251, 191, 36, 0.45);
+}
+
+html[data-winter="true"] .logo-pill:not(.cinema-player-surface):not(.cinema-player-surface *) {
+  background: rgba(12, 30, 56, 0.86);
+  border-color: rgba(186, 230, 253, 0.36);
+}
+
+html[data-winter="true"] .text-ember-gradient {
+  background: linear-gradient(135deg, #7DD3FC 0%, #E0F2FE 48%, #FBBF24 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+html[data-winter="true"] .cinema-card:hover .cinema-card-sheen {
+  box-shadow:
+    0 18px 36px -12px rgba(14, 165, 233, 0.42),
+    0 0 0 1px rgba(186, 230, 253, 0.32);
+}
+
+html[data-winter="true"] .ember-shimmer:not(.cinema-player-surface *)::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.14) 42%,
+    rgba(251, 191, 36, 0.12) 56%,
+    transparent 100%
+  );
+}
+
+html[data-winter="true"] .tab-indicator[aria-selected="true"]::after {
+  border-block-end-color: #38BDF8;
+}
+
+html[data-winter="true"] dialog[open]::backdrop {
+  background-color: rgba(4, 12, 24, 0.82);
+}
+
+html[data-winter="true"][data-theme="light"] dialog[open]::backdrop {
+  background-color: rgba(11, 27, 48, 0.45);
+}
+
+/* ==========================================================================
+   Winter & New Year Startup Splash Screen (Arctic Aurora, Garland & Snow)
+   ========================================================================== */
+.winter-splash {
+  color-scheme: only dark;
+  color: #ffffff;
+  background:
+    radial-gradient(ellipse 80% 54% at 50% -10%, rgba(56, 189, 248, 0.30), transparent 62%),
+    radial-gradient(ellipse 60% 48% at 12% 85%, rgba(45, 212, 191, 0.18), transparent 60%),
+    radial-gradient(ellipse 54% 46% at 88% 82%, rgba(251, 191, 36, 0.18), transparent 60%),
+    linear-gradient(180deg, #040C18 0%, #08182E 52%, #0C2342 100%);
+}
+
+.winter-splash__aurora {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(84px);
+  opacity: 0.42;
+}
+
+.winter-splash__aurora--cyan {
+  top: 6%;
+  left: 14%;
+  width: 520px;
+  height: 360px;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.72) 0%, transparent 70%);
+}
+
+.winter-splash__aurora--teal {
+  top: 22%;
+  right: 12%;
+  width: 460px;
+  height: 340px;
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.56) 0%, transparent 70%);
+}
+
+.winter-splash__aurora--gold {
+  bottom: 10%;
+  left: 34%;
+  width: 420px;
+  height: 280px;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.45) 0%, transparent 70%);
+}
+
+.winter-splash__logo-ring {
+  padding: 3px;
+  background: linear-gradient(135deg, #0284C7 0%, #7DD3FC 48%, #FBBF24 100%);
+  box-shadow:
+    0 0 32px rgba(56, 189, 248, 0.70),
+    0 0 16px rgba(251, 191, 36, 0.45);
+}
+
+.winter-splash__ring {
+  border-color: rgba(125, 211, 252, 0.62);
+}
+
+.winter-splash__orbit {
+  border-top-color: rgba(186, 230, 253, 0.92);
+  border-right-color: rgba(251, 191, 36, 0.78);
+}
+
+.winter-splash__card {
+  background: linear-gradient(180deg, rgba(14, 34, 62, 0.84) 0%, rgba(8, 21, 40, 0.90) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow:
+    0 20px 44px -14px rgba(2, 10, 24, 0.82),
+    inset 0 1px 0 rgba(224, 242, 254, 0.32);
+}
+
+.winter-splash__progress-fill {
+  background: linear-gradient(90deg, #0284C7 0%, #38BDF8 45%, #BAE6FD 72%, #FBBF24 100%);
+}
+
+.winter-splash__flake {
+  position: absolute;
+  top: -12px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, #ffffff 35%, rgba(186, 230, 253, 0.65) 100%);
+  box-shadow: 0 0 8px rgba(186, 230, 253, 0.75);
+  will-change: transform;
+}
+
+@keyframes winterSplashSnowFall {
+  0% {
+    transform: translate3d(0, -10px, 0);
+  }
+  100% {
+    transform: translate3d(var(--flake-drift, 16px), 104vh, 0);
+  }
+}
+
+@keyframes winterCrestFloat {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(15deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .winter-splash__aurora--cyan {
+    animation: splashGlowDrift 8s ease-in-out infinite;
+  }
+
+  .winter-splash__aurora--teal {
+    animation: splashGlowDrift 9.5s ease-in-out infinite reverse;
+  }
+
+  .winter-splash__aurora--gold {
+    animation: splashGlowDrift 7.5s ease-in-out infinite;
+  }
+
+  .winter-splash__flake {
+    animation-name: winterSplashSnowFall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+
+  .winter-splash__crest {
+    animation: winterCrestFloat 3.4s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-splash__flake {
+    top: 20%;
+    opacity: 0.35 !important;
+  }
 }
 
 /* Gentle festive bulb breathing (always well below 3Hz flash limit) */

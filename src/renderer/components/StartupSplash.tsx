@@ -1,12 +1,37 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Radio, Sparkles } from 'lucide-react';
+import { Check, Radio, Snowflake, Sparkles } from 'lucide-react';
 import appLogo from '../assets/logo.png';
 import { APP_VERSION } from '../../shared/constants';
+import { isWinterThemeActive, getCachedWinterThemeMode } from '../../shared/winterTheme';
 import { useTranslation } from '../i18n';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useMediaStore } from '../stores/useMediaStore';
 
 let splashPlayedThisSession = false;
+
+const WINTER_SPLASH_FLAKES = Array.from({ length: 26 }, (_, i) => ({
+  id: i,
+  left: ((i * 37 + 11) % 96) + 2,
+  size: i % 4 === 0 ? 5 : i % 3 === 0 ? 3.5 : 2.5,
+  duration: 5.5 + (i % 6) * 1.15,
+  delay: -((i * 0.73) % 6),
+  drift: ((i % 5) - 2) * 18,
+  opacity: i % 3 === 0 ? 0.82 : 0.48,
+}));
+
+const WINTER_SPLASH_BULBS = [
+  { cx: 70, cy: 20, color: '#FF3366', delay: '0s' },
+  { cx: 165, cy: 31, color: '#FBBF24', delay: '0.4s' },
+  { cx: 270, cy: 37, color: '#38BDF8', delay: '0.8s' },
+  { cx: 380, cy: 34, color: '#34D399', delay: '1.2s' },
+  { cx: 495, cy: 25, color: '#FDE68A', delay: '0.2s' },
+  { cx: 600, cy: 22, color: '#FF551A', delay: '0.6s' },
+  { cx: 705, cy: 25, color: '#38BDF8', delay: '1.0s' },
+  { cx: 820, cy: 34, color: '#FBBF24', delay: '1.4s' },
+  { cx: 930, cy: 37, color: '#F472B6', delay: '0.3s' },
+  { cx: 1035, cy: 31, color: '#34D399', delay: '0.7s' },
+  { cx: 1130, cy: 20, color: '#FF3366', delay: '1.1s' },
+];
 
 function formatMirrorHost(url?: string): string {
   if (!url) return '';
@@ -180,45 +205,190 @@ export const StartupSplash: React.FC = () => {
   ];
 
   const activeHost = settingsLoaded ? formatMirrorHost(settings.app?.activeMirror) : '';
+  const winterActive = isWinterThemeActive(
+    settingsLoaded ? settings.winterTheme : getCachedWinterThemeMode()
+  );
 
   return (
     <div
       role="status"
       aria-live="polite"
       aria-label={currentStatusText}
-      className={`startup-splash cinema-player-surface fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#070507] select-none overflow-hidden ${
+      data-winter-splash={winterActive ? 'true' : 'false'}
+      className={`startup-splash ${
+        winterActive ? 'winter-splash' : 'cinema-player-surface bg-[#070507]'
+      } fixed inset-0 z-[100] flex flex-col items-center justify-center select-none overflow-hidden ${
         phase === 'exit' ? 'startup-splash--exit' : ''
       }`}
     >
-      {/* Dual Neon Ember Ambient Halos + Subtle Diagonal Cinema Light Sheen */}
-      <div
-        aria-hidden="true"
-        className="startup-splash__glow startup-splash__glow--crimson pointer-events-none"
-      />
-      <div
-        aria-hidden="true"
-        className="startup-splash__glow startup-splash__glow--amber pointer-events-none"
-      />
-      <div aria-hidden="true" className="startup-splash__sheen pointer-events-none" />
+      {winterActive ? (
+        <>
+          {/* Arctic Northern Lights Aurora Ribbons */}
+          <div
+            aria-hidden="true"
+            className="winter-splash__aurora winter-splash__aurora--cyan pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="winter-splash__aurora winter-splash__aurora--teal pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="winter-splash__aurora winter-splash__aurora--gold pointer-events-none"
+          />
+
+          {/* Top New Year Festive Garland */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1200 62"
+            preserveAspectRatio="none"
+            className="winter-splash__garland pointer-events-none absolute top-0 left-0 w-full h-[54px] z-[5]"
+          >
+            <path
+              d="M -20,6 Q 270,52 600,20 T 1220,6"
+              fill="none"
+              stroke="rgba(186, 230, 253, 0.34)"
+              strokeWidth="2"
+            />
+            {WINTER_SPLASH_BULBS.map((b, idx) => (
+              <g key={idx}>
+                <circle
+                  cx={b.cx}
+                  cy={b.cy + 5}
+                  r="14"
+                  fill={b.color}
+                  className="winter-bulb-halo"
+                  style={{ animationDuration: '2.8s', animationDelay: b.delay }}
+                />
+                <circle
+                  cx={b.cx}
+                  cy={b.cy + 5}
+                  r="4.5"
+                  fill={b.color}
+                  className="winter-bulb"
+                  style={{ animationDuration: '2.8s', animationDelay: b.delay }}
+                />
+              </g>
+            ))}
+          </svg>
+
+          {/* Animated Falling Snowflakes */}
+          <div aria-hidden="true" className="winter-splash__snow pointer-events-none absolute inset-0 overflow-hidden z-[4]">
+            {WINTER_SPLASH_FLAKES.map((f) => (
+              <span
+                key={f.id}
+                className="winter-splash__flake"
+                style={
+                  {
+                    left: `${f.left}%`,
+                    width: `${f.size}px`,
+                    height: `${f.size}px`,
+                    opacity: f.opacity,
+                    animationDuration: `${f.duration}s`,
+                    animationDelay: `${f.delay}s`,
+                    '--flake-drift': `${f.drift}px`,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+          </div>
+
+          {/* Snowy Hills & Winter Pine Silhouette Horizon */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1440 160"
+            preserveAspectRatio="none"
+            className="winter-splash__horizon pointer-events-none absolute bottom-0 left-0 w-full h-[110px] sm:h-[138px] z-[3]"
+          >
+            <path
+              d="M0,122 Q240,68 520,104 T1060,92 T1440,114 L1440,160 L0,160 Z"
+              fill="rgba(14, 34, 62, 0.72)"
+            />
+            <path
+              d="M0,136 Q320,96 680,126 T1440,112 L1440,160 L0,160 Z"
+              fill="rgba(186, 230, 253, 0.14)"
+            />
+            {/* Minimalist Pine Trees Silhouettes */}
+            <g fill="rgba(8, 22, 42, 0.92)">
+              <polygon points="88,132 104,88 120,132" />
+              <polygon points="94,108 104,76 114,108" />
+              <polygon points="140,138 153,104 166,138" />
+              <polygon points="210,142 220,116 230,142" />
+              <polygon points="1220,138 1234,98 1248,138" />
+              <polygon points="1266,134 1284,82 1302,134" />
+              <polygon points="1273,106 1284,70 1295,106" />
+              <polygon points="1338,140 1352,102 1366,140" />
+            </g>
+          </svg>
+        </>
+      ) : (
+        <>
+          {/* Dual Neon Ember Ambient Halos + Subtle Diagonal Cinema Light Sheen */}
+          <div
+            aria-hidden="true"
+            className="startup-splash__glow startup-splash__glow--crimson pointer-events-none"
+          />
+          <div
+            aria-hidden="true"
+            className="startup-splash__glow startup-splash__glow--amber pointer-events-none"
+          />
+          <div aria-hidden="true" className="startup-splash__sheen pointer-events-none" />
+        </>
+      )}
 
       {/* Center Emblem + Brand Header + Loading Menu Card */}
       <div className="relative z-10 flex flex-col items-center px-6">
         <div className="relative flex items-center justify-center mb-5">
-          <span aria-hidden="true" className="startup-splash__ring startup-splash__ring--outer" />
-          <span aria-hidden="true" className="startup-splash__ring startup-splash__ring--inner" />
-          <span aria-hidden="true" className="startup-splash__orbit" />
-          <div className="startup-splash__logo logo-ring rounded-full p-[3px]">
+          {winterActive && (
+            <span
+              aria-hidden="true"
+              className="winter-splash__crest absolute -top-6 z-20 inline-flex items-center justify-center w-7 h-7 rounded-full bg-sky-400/20 border border-sky-200/45 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.65)]"
+            >
+              <Snowflake className="w-4 h-4" />
+            </span>
+          )}
+          <span
+            aria-hidden="true"
+            className={`startup-splash__ring startup-splash__ring--outer ${
+              winterActive ? 'winter-splash__ring' : ''
+            }`}
+          />
+          <span
+            aria-hidden="true"
+            className={`startup-splash__ring startup-splash__ring--inner ${
+              winterActive ? 'winter-splash__ring' : ''
+            }`}
+          />
+          <span
+            aria-hidden="true"
+            className={`startup-splash__orbit ${winterActive ? 'winter-splash__orbit' : ''}`}
+          />
+          <div
+            className={`startup-splash__logo ${
+              winterActive ? 'winter-splash__logo-ring' : 'logo-ring'
+            } rounded-full p-[3px]`}
+          >
             <img
               src={appLogo}
               alt="HDREZKA Desktop"
-              className="w-24 h-24 rounded-full object-cover block shadow-[0_0_48px_rgba(255,42,66,0.65)]"
+              className={`w-24 h-24 rounded-full object-cover block ${
+                winterActive
+                  ? 'shadow-[0_0_48px_rgba(56,189,248,0.65)]'
+                  : 'shadow-[0_0_48px_rgba(255,42,66,0.65)]'
+              }`}
             />
           </div>
         </div>
 
         {/* Geometric Wordmark + PC Pill */}
         <div className="startup-splash__title flex items-center gap-2.5">
-          <span className="font-display text-3xl sm:text-4xl font-black tracking-[0.14em] text-white drop-shadow-[0_6px_28px_rgba(255,18,79,0.45)]">
+          <span
+            className={`font-display text-3xl sm:text-4xl font-black tracking-[0.14em] text-white ${
+              winterActive
+                ? 'drop-shadow-[0_6px_28px_rgba(56,189,248,0.55)]'
+                : 'drop-shadow-[0_6px_28px_rgba(255,18,79,0.45)]'
+            }`}
+          >
             HDREZKA
           </span>
           <span className="logo-pill px-2.5 py-1 rounded-full text-xs font-display font-black tracking-widest text-white">
@@ -226,27 +396,72 @@ export const StartupSplash: React.FC = () => {
           </span>
         </div>
 
-        <p className="startup-splash__subtitle mt-2 text-[11px] font-mono font-semibold uppercase tracking-[0.24em] text-zinc-400">
+        {winterActive && (
+          <div className="startup-splash__subtitle mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-400/15 border border-sky-200/30 text-[11px] font-bold text-sky-100 shadow-[0_0_18px_rgba(56,189,248,0.28)]">
+            <Snowflake className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" aria-hidden="true" />
+            <span>{t.winter.splashBadge}</span>
+          </div>
+        )}
+
+        <p
+          className={`startup-splash__subtitle mt-2 text-[11px] font-mono font-semibold uppercase tracking-[0.24em] ${
+            winterActive ? 'text-sky-200/75' : 'text-zinc-400'
+          }`}
+        >
           {t.splash.tagline} · v{APP_VERSION}
         </p>
 
-        {/* Compact Neon Ember Loading Menu Card */}
-        <div className="startup-splash__card w-[min(90vw,360px)] rounded-2xl cinema-glass border border-white/[0.12] p-4 mt-7 shadow-elevated">
+        {/* Compact Loading Menu Card (Frosted Ice with Snowdrift Cap in Winter Mode) */}
+        <div
+          className={`startup-splash__card relative w-[min(90vw,360px)] rounded-2xl p-4 mt-7 shadow-elevated ${
+            winterActive
+              ? 'winter-splash__card border border-sky-200/25'
+              : 'cinema-glass border border-white/[0.12]'
+          }`}
+        >
+          {winterActive && (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 360 16"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute -top-[7px] left-3 right-3 w-[calc(100%-1.5rem)] h-[14px]"
+            >
+              <path
+                d="M 0,10 Q 32,0 72,7 T 156,5 T 248,8 T 324,4 Q 346,3 360,10 L 360,12 Q 320,15 260,12 T 120,13 T 0,12 Z"
+                fill="rgba(224, 242, 254, 0.88)"
+              />
+            </svg>
+          )}
+
           {/* Top Status & Tabular Percentage */}
           <div className="flex items-center justify-between gap-3 mb-2.5">
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-3.5 h-3.5 text-brand-orange flex-shrink-0" aria-hidden="true" />
+              {winterActive ? (
+                <Snowflake className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" aria-hidden="true" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-brand-orange flex-shrink-0" aria-hidden="true" />
+              )}
               <span className="text-xs font-bold text-zinc-100 truncate">{currentStatusText}</span>
             </div>
-            <span className="text-xs font-mono font-extrabold text-brand-gold tabular-nums flex-shrink-0">
+            <span
+              className={`text-xs font-mono font-extrabold tabular-nums flex-shrink-0 ${
+                winterActive ? 'text-amber-300' : 'text-brand-gold'
+              }`}
+            >
               {displayPercent}%
             </span>
           </div>
 
-          {/* Compositor-Only ScaleX Ember Progress Track */}
-          <div className="relative h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden mb-3.5">
+          {/* Compositor-Only ScaleX Progress Track */}
+          <div
+            className={`relative h-1.5 w-full rounded-full overflow-hidden mb-3.5 ${
+              winterActive ? 'bg-sky-100/15' : 'bg-white/[0.08]'
+            }`}
+          >
             <div
-              className="startup-splash__progress-fill h-full w-full rounded-full"
+              className={`startup-splash__progress-fill h-full w-full rounded-full ${
+                winterActive ? 'winter-splash__progress-fill' : ''
+              }`}
               style={{ transform: `scaleX(${displayPercent / 100})` }}
             />
             <div aria-hidden="true" className="startup-splash__bar-shimmer" />
@@ -258,21 +473,43 @@ export const StartupSplash: React.FC = () => {
               <li
                 key={stage.id}
                 className={`flex items-center justify-between text-[11px] font-semibold transition-colors duration-200 ${
-                  stage.done ? 'text-zinc-200' : stage.active ? 'text-white' : 'text-zinc-500'
+                  stage.done
+                    ? 'text-sky-100'
+                    : stage.active
+                      ? 'text-white'
+                      : winterActive
+                        ? 'text-sky-200/45'
+                        : 'text-zinc-500'
                 }`}
               >
                 <span className="flex items-center gap-2 min-w-0">
                   {stage.done ? (
-                    <span className="w-4 h-4 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 flex items-center justify-center flex-shrink-0">
+                    <span
+                      className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 ${
+                        winterActive
+                          ? 'bg-sky-400/20 border border-sky-300/55 text-sky-200'
+                          : 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                      }`}
+                    >
                       <Check className="w-2.5 h-2.5" aria-hidden="true" />
                     </span>
                   ) : stage.active ? (
-                    <span className="w-4 h-4 rounded-full bg-brand-ember/20 border border-brand-orange/60 flex items-center justify-center flex-shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-brand-orange startup-splash__dot-pulse" />
+                    <span
+                      className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 ${
+                        winterActive
+                          ? 'bg-amber-400/20 border border-amber-300/60'
+                          : 'bg-brand-ember/20 border border-brand-orange/60'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full startup-splash__dot-pulse ${
+                          winterActive ? 'bg-amber-300' : 'bg-brand-orange'
+                        }`}
+                      />
                     </span>
                   ) : (
                     <span className="w-4 h-4 rounded-full bg-white/[0.04] border border-white/10 flex items-center justify-center flex-shrink-0">
-                      <span className="w-1 h-1 rounded-full bg-zinc-600" />
+                      <span className="w-1 h-1 rounded-full bg-zinc-500" />
                     </span>
                   )}
                   <span className="truncate">{stage.label}</span>
@@ -282,11 +519,24 @@ export const StartupSplash: React.FC = () => {
           </ul>
 
           {/* Bottom Strip: Active Mirror Indicator + Instant Skip */}
-          <div className="mt-3.5 pt-3 border-t border-white/[0.08] flex items-center justify-between gap-2">
+          <div
+            className={`mt-3.5 pt-3 border-t flex items-center justify-between gap-2 ${
+              winterActive ? 'border-sky-200/15' : 'border-white/[0.08]'
+            }`}
+          >
             {activeHost ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.09] text-[10px] font-mono text-zinc-300 truncate max-w-[205px]">
-                <Radio className="w-3 h-3 text-emerald-400 flex-shrink-0" aria-hidden="true" />
-                <span className="text-zinc-400">{t.splash.activeMirror}:</span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono truncate max-w-[205px] ${
+                  winterActive
+                    ? 'bg-sky-400/10 border border-sky-200/20 text-sky-100'
+                    : 'bg-white/[0.05] border border-white/[0.09] text-zinc-300'
+                }`}
+              >
+                <Radio
+                  className={`w-3 h-3 flex-shrink-0 ${winterActive ? 'text-sky-300' : 'text-emerald-400'}`}
+                  aria-hidden="true"
+                />
+                <span className={winterActive ? 'text-sky-200/75' : 'text-zinc-400'}>{t.splash.activeMirror}:</span>
                 <span className="text-white font-bold truncate">{activeHost}</span>
               </span>
             ) : (
@@ -297,10 +547,16 @@ export const StartupSplash: React.FC = () => {
               type="button"
               onClick={() => triggerExit(phase === 'exit')}
               aria-label={t.splash.skip}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.12] text-[11px] font-bold text-zinc-200 hover:text-white active:scale-95 cursor-pointer flex-shrink-0"
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold hover:text-white active:scale-95 cursor-pointer flex-shrink-0 ${
+                winterActive
+                  ? 'bg-sky-400/15 hover:bg-sky-400/25 border border-sky-200/25 text-sky-100'
+                  : 'bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.12] text-zinc-200'
+              }`}
             >
               <span>{t.splash.skip}</span>
-              <span className="text-[10px] font-mono text-zinc-400">Esc</span>
+              <span className={`text-[10px] font-mono ${winterActive ? 'text-sky-200/75' : 'text-zinc-400'}`}>
+                Esc
+              </span>
             </button>
           </div>
         </div>

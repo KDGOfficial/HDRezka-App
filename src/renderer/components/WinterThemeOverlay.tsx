@@ -666,6 +666,41 @@ const FireGoatMascot: React.FC<{ paused: boolean; isPhone: boolean }> = ({ pause
   );
 };
 
+const FrostCornerOrnaments: React.FC = () => (
+  <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none">
+    <svg
+      viewBox="0 0 180 180"
+      className="absolute bottom-0 left-0 w-36 h-36 opacity-25 text-sky-200"
+      fill="none"
+    >
+      <path d="M0 180 L0 110 C28 118 52 136 68 180 Z" fill="url(#frostCornerL)" />
+      <path d="M16 164 L44 136 M22 142 L38 158 M30 150 L30 124 M30 150 L56 150" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+      <circle cx="30" cy="150" r="3" fill="currentColor" opacity="0.8" />
+      <defs>
+        <radialGradient id="frostCornerL" cx="0%" cy="100%" r="100%">
+          <stop offset="0%" stopColor="#BAE6FD" stopOpacity="0.65" />
+          <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+    </svg>
+    <svg
+      viewBox="0 0 180 180"
+      className="absolute bottom-0 right-0 w-36 h-36 opacity-25 text-sky-200"
+      fill="none"
+    >
+      <path d="M180 180 L180 110 C152 118 128 136 112 180 Z" fill="url(#frostCornerR)" />
+      <path d="M164 164 L136 136 M158 142 L142 158 M150 150 L150 124 M150 150 L124 150" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+      <circle cx="150" cy="150" r="3" fill="currentColor" opacity="0.8" />
+      <defs>
+        <radialGradient id="frostCornerR" cx="100%" cy="100%" r="100%">
+          <stop offset="0%" stopColor="#BAE6FD" stopOpacity="0.65" />
+          <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+    </svg>
+  </div>
+);
+
 export const WinterThemeOverlay: React.FC<WinterThemeOverlayProps> = ({
   active,
   isDesktop,
@@ -677,6 +712,7 @@ export const WinterThemeOverlay: React.FC<WinterThemeOverlayProps> = ({
 
   return (
     <>
+      {!isPhone && <FrostCornerOrnaments />}
       <SnowfallCanvas paused={isPlayerOpen} />
       <WinterGarland isDesktop={isDesktop} />
       <FireGoatMascot paused={isPlayerOpen} isPhone={isPhone} />

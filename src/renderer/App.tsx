@@ -14,7 +14,7 @@ import { GoogleDriveReminderModal } from './components/GoogleDriveReminderModal'
 import { AudioTransferBanner } from './components/AudioTransferBanner';
 import { StartupSplash } from './components/StartupSplash';
 import { WinterThemeOverlay } from './components/WinterThemeOverlay';
-import { isWinterThemeActive } from '../shared/winterTheme';
+import { isWinterThemeActive, getCachedWinterThemeMode, cacheWinterThemeMode } from '../shared/winterTheme';
 import { useMediaStore, AppPage } from './stores/useMediaStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { useSettingsStore } from './stores/useSettingsStore';
@@ -83,7 +83,9 @@ export const App: React.FC = () => {
   const [layoutMode, setLayoutMode] = React.useState<LayoutMode>(() => getLayoutMode());
   const isPhone = layoutMode === 'phone';
   const isDesktop = layoutMode === 'desktop';
-  const winterActive = isWinterThemeActive(settings.winterTheme);
+  const winterActive = isWinterThemeActive(
+    settingsLoaded ? settings.winterTheme : getCachedWinterThemeMode()
+  );
   const [isSyncingNow, setIsSyncingNow] = React.useState(false);
   const promptedInterestsRef = React.useRef(false);
   const promptedGDriveRef = React.useRef(false);
@@ -377,6 +379,9 @@ export const App: React.FC = () => {
       } else {
         delete document.documentElement.dataset.winter;
       }
+      if (settingsLoaded) {
+        cacheWinterThemeMode(settings.winterTheme);
+      }
     };
 
     applyTheme();
@@ -386,7 +391,7 @@ export const App: React.FC = () => {
     };
     mql?.addEventListener?.('change', onSystemChange);
     return () => mql?.removeEventListener?.('change', onSystemChange);
-  }, [settings.theme, winterActive]);
+  }, [settings.theme, settings.winterTheme, settingsLoaded, winterActive]);
 
   useEffect(() => {
     const isAndroid = isAndroidPlatform();

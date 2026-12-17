@@ -20,7 +20,7 @@ function loadTsModule(relPath) {
   return mod.exports;
 }
 
-test('v0.20.1 seasonal winter theme activates in winter months and respects manual overrides', () => {
+test('v0.21.0 seasonal winter theme activates in winter months and respects manual overrides', () => {
   const { isWinterSeason, isWinterThemeActive } = loadTsModule('src/shared/winterTheme.ts');
 
   assert.equal(isWinterSeason(new Date('2026-12-17T12:00:00Z')), true);
@@ -39,7 +39,7 @@ test('v0.20.1 seasonal winter theme activates in winter months and respects manu
   assert.equal(isWinterThemeActive('on', summerDate), true);
 });
 
-test('v0.20.1 WinterThemeOverlay wires snowfall, garlands, interactive Fire Goat 2027, and player pause', () => {
+test('v0.21.0 WinterThemeOverlay wires snowfall, garlands, interactive Fire Goat 2027, and player pause', () => {
   const overlaySrc = fs.readFileSync(
     path.join(__dirname, '..', 'src/renderer/components/WinterThemeOverlay.tsx'),
     'utf8'
@@ -53,7 +53,7 @@ test('v0.20.1 WinterThemeOverlay wires snowfall, garlands, interactive Fire Goat
   assert.match(overlaySrc, /winter-goat-btn/);
 });
 
-test('v0.20.1 App, Header, Settings, CSS, and translations wire temporary winter theme', () => {
+test('v0.21.0 App, Header, Settings, CSS, and translations wire temporary winter theme', () => {
   const appSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/App.tsx'), 'utf8');
   const headerSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/Header.tsx'), 'utf8');
   const settingsSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/pages/SettingsPage.tsx'), 'utf8');
@@ -68,12 +68,108 @@ test('v0.20.1 App, Header, Settings, CSS, and translations wire temporary winter
   assert.match(cssSrc, /winter-goat-sprint/);
 
   const { APP_VERSION } = loadTsModule('src/shared/constants/index.ts');
-  assert.equal(APP_VERSION, '0.20.1');
+  assert.equal(APP_VERSION, '0.21.0');
 
   const { translations } = loadTsModule('src/renderer/i18n/translations.ts');
   for (const loc of ['ru', 'uk', 'en']) {
     assert.ok(translations[loc].winter.settingsTitle.length > 0);
+    assert.ok(translations[loc].winter.splashBadge.includes('2027'));
     assert.ok(translations[loc].winter.goatPhrase1.includes('2027'));
-    assert.match(translations[loc].whatsNew.f5_title, /0\.20\.1/);
+    assert.match(translations[loc].whatsNew.f5_title, /0\.21\.0/);
   }
+});
+
+test('v0.21.0 winter theme localStorage cache handles auto/on/off/boolean and safe fallback', () => {
+  const {
+    WINTER_THEME_STORAGE_KEY,
+    getCachedWinterThemeMode,
+    cacheWinterThemeMode,
+  } = loadTsModule('src/shared/winterTheme.ts');
+
+  const store = new Map();
+  const origLocalStorage = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+
+  try {
+    assert.equal(getCachedWinterThemeMode(), 'auto');
+    cacheWinterThemeMode('off');
+    assert.equal(store.get(WINTER_THEME_STORAGE_KEY), 'off');
+    assert.equal(getCachedWinterThemeMode(), 'off');
+
+    cacheWinterThemeMode('on');
+    assert.equal(getCachedWinterThemeMode(), 'on');
+
+    cacheWinterThemeMode(false);
+    assert.equal(getCachedWinterThemeMode(), 'off');
+
+    cacheWinterThemeMode(true);
+    assert.equal(getCachedWinterThemeMode(), 'on');
+
+    cacheWinterThemeMode(undefined);
+    assert.equal(getCachedWinterThemeMode(), 'auto');
+
+    store.set(WINTER_THEME_STORAGE_KEY, 'corrupted-value');
+    assert.equal(getCachedWinterThemeMode(), 'auto');
+  } finally {
+    globalThis.localStorage = origLocalStorage;
+  }
+});
+
+test('v0.21.0 full winter UI redesign, winter StartupSplash, and instant winter boot placeholder are wired', () => {
+  const splashSrc = fs.readFileSync(
+    path.join(__dirname, '..', 'src/renderer/components/StartupSplash.tsx'),
+    'utf8'
+  );
+  const htmlSrc = fs.readFileSync(
+    path.join(__dirname, '..', 'src/renderer/index.html'),
+    'utf8'
+  );
+  const cssSrc = fs.readFileSync(
+    path.join(__dirname, '..', 'src/renderer/styles/globals.css'),
+    'utf8'
+  );
+  const appSrc = fs.readFileSync(
+    path.join(__dirname, '..', 'src/renderer/App.tsx'),
+    'utf8'
+  );
+  const overlaySrc = fs.readFileSync(
+    path.join(__dirname, '..', 'src/renderer/components/WinterThemeOverlay.tsx'),
+    'utf8'
+  );
+
+  // Winter StartupSplash features
+  assert.match(splashSrc, /isWinterThemeActive/);
+  assert.match(splashSrc, /getCachedWinterThemeMode/);
+  assert.match(splashSrc, /data-winter-splash/);
+  assert.match(splashSrc, /winter-splash__aurora/);
+  assert.match(splashSrc, /winter-splash__garland/);
+  assert.match(splashSrc, /winter-splash__snow/);
+  assert.match(splashSrc, /winter-splash__horizon/);
+  assert.match(splashSrc, /winter-splash__card/);
+  assert.match(splashSrc, /winter-splash__progress-fill/);
+  assert.match(splashSrc, /t\.winter\.splashBadge/);
+
+  // Pre-React instant winter boot placeholder & script
+  assert.match(htmlSrc, /hdrezka_winter_theme/);
+  assert.match(htmlSrc, /dataset\.winter\s*=\s*'true'/);
+  assert.match(htmlSrc, /html\[data-winter="true"\]\s+#boot-placeholder/);
+
+  // Full winter CSS redesign tokens & surfaces (dark + light + mobile + splash)
+  assert.match(cssSrc, /html\[data-winter="true"\]\s*\{[\s\S]*--surface-void:\s*#040B16/);
+  assert.match(cssSrc, /html\[data-winter="true"\]\[data-theme="light"\]\s*\{[\s\S]*--surface-canvas:\s*#F0F7FD/);
+  assert.match(cssSrc, /html\[data-winter="true"\]\s+\.app-titlebar/);
+  assert.match(cssSrc, /html\[data-winter="true"\]\s+\.app-header/);
+  assert.match(cssSrc, /html\[data-winter="true"\]\s+\.cinema-rail/);
+  assert.match(cssSrc, /html\[data-winter="true"\]\s+\.mobile-bottom-nav/);
+  assert.match(cssSrc, /html\[data-winter="true"\]\s+\.btn-ember/);
+  assert.match(cssSrc, /\.winter-splash\s*\{/);
+  assert.match(cssSrc, /@keyframes winterSplashSnowFall/);
+
+  // App persists winter setting for next launch & overlay includes frost corners
+  assert.match(appSrc, /cacheWinterThemeMode/);
+  assert.match(overlaySrc, /FrostCornerOrnaments/);
 });

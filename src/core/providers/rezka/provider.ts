@@ -961,7 +961,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.20.1';
+  public version = '0.21.0';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -7104,6 +7104,7 @@ export class RezkaProvider implements IProvider {
   public async getSeriesEpisodes(mediaId: string, translatorId: number): Promise<Season[]> {
     const cachedUrl = this.mediaUrlCache.get(mediaId);
     const cachedMeta = this.mediaCache.get(mediaId) || (cachedUrl ? this.mediaCache.get(cachedUrl) : undefined);
+    const cachedSeasons = (this.getCachedDetails(mediaId) || (cachedUrl ? this.getCachedDetails(cachedUrl) : null))?.seasons;
     const knownKpId = this.kpIdCache.get(mediaId) || (cachedUrl ? this.kpIdCache.get(cachedUrl) : undefined);
     const isExplicitOpen =
       this.isHdStudio(mediaId) ||
@@ -7248,13 +7249,10 @@ export class RezkaProvider implements IProvider {
 
           const seasons = Array.from(seasonsMap.values()).sort((a, b) => a.id - b.id);
           if (seasons.length > 0) {
-            if (knownKpId) {
-              const collaps = await this.fetchCollapsPlayerData(knownKpId).catch(() => null);
-              if (collaps?.seasons?.length) {
-                return mergeSeasons(seasons, collaps.seasons);
-              }
-            }
-            return seasons;
+            const collaps = knownKpId
+              ? await this.fetchCollapsPlayerData(knownKpId).catch(() => null)
+              : null;
+            return mergeSeasons(seasons, collaps?.seasons, cachedSeasons);
           }
         } catch (_) {}
       }
@@ -7262,10 +7260,10 @@ export class RezkaProvider implements IProvider {
 
     if (knownKpId) {
       const collaps = await this.fetchCollapsPlayerData(knownKpId).catch(() => null);
-      if (collaps?.seasons?.length) return collaps.seasons;
+      if (collaps?.seasons?.length) return mergeSeasons(collaps.seasons, cachedSeasons);
     }
 
-    return [];
+    return cachedSeasons?.length ? mergeSeasons(cachedSeasons) : [];
   }
 
   private mergeCrossMirrorTranslators(
