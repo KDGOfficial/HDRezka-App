@@ -52,8 +52,8 @@ test('usePlayerStore auto-resumes unfinished movies/episodes and preserves playb
 
   const progressMap = new Map([
     ['movie1_0_0', { currentTime: 842, duration: 5400 }],
-    ['series1_2_5', { currentTime: 615, duration: 2400 }],
-    ['series1_2_6', { currentTime: 2390, duration: 2400 }], // finished
+    ['series1_2_5', { currentTime: 615, duration: 2401 }],
+    ['series1_2_6', { currentTime: 2390, duration: 2401 }], // finished
   ]);
 
   const origWindow = globalThis.window;
@@ -287,7 +287,7 @@ test('Shortcut utilities build, parse, match, and format single keys & combinati
   assert.equal(defaultValues.length, 11);
   assert.equal(new Set(defaultValues).size, defaultValues.length);
   assert.deepEqual(DEFAULT_USER_SETTINGS.hotkeys, DEFAULT_HOTKEYS);
-  assert.equal(APP_VERSION, '0.24.0');
+  assert.equal(APP_VERSION, '0.24.1');
 });
 
 test('Responsive container queries, unpin bounds restore, customizable hotkeys, and i18n are wired across files', () => {

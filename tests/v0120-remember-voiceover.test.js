@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.24.0',
+          getVersion: () => '0.24.1',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -136,7 +136,7 @@ test('v0.12.0 AppDatabase & SyncPayload persist, preserve, and merge translatorI
       translatorId: 0,
       translatorName: 'Оригинал',
       currentTime: 120,
-      duration: 2400,
+      duration: 2401,
       percent: 5,
       lastWatchedAt: 1000,
     });
@@ -156,7 +156,7 @@ test('v0.12.0 AppDatabase & SyncPayload persist, preserve, and merge translatorI
       season: 1,
       episode: 1,
       currentTime: 300,
-      duration: 2400,
+      duration: 2401,
       percent: 13,
       lastWatchedAt: 2000,
     });
@@ -177,7 +177,7 @@ test('v0.12.0 AppDatabase & SyncPayload persist, preserve, and merge translatorI
       translatorId: 238,
       translatorName: 'HDRezka Studio',
       currentTime: 400,
-      duration: 2400,
+      duration: 2401,
       percent: 17,
       lastWatchedAt: 3000,
     });

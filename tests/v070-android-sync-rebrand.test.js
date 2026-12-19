@@ -67,11 +67,11 @@ test('v0.7.0 mergeSyncPayloads merges watchHistory, playbackProgress, and favori
     platform: 'windows',
     updatedAt: 2000,
     watchHistory: [
-      { id: 'm1_1_2', mediaId: 'm1', title: 'Show A', poster: '', type: 'series', season: 1, episode: 2, currentTime: 120, duration: 2400, percent: 5, lastWatchedAt: 1000 },
+      { id: 'm1_1_2', mediaId: 'm1', title: 'Show A', poster: '', type: 'series', season: 1, episode: 2, currentTime: 120, duration: 2401, percent: 5, lastWatchedAt: 1000 },
       { id: 'm2_0_0', mediaId: 'm2', title: 'Movie B', poster: '', type: 'films', currentTime: 500, duration: 5000, percent: 10, lastWatchedAt: 2000 },
     ],
     playbackProgress: {
-      'm1:1:2': { currentTime: 120, duration: 2400, updatedAt: 1000 },
+      'm1:1:2': { currentTime: 120, duration: 2401, updatedAt: 1000 },
       'm2:0:0': { currentTime: 500, duration: 5000, updatedAt: 2000 },
     },
     favorites: [
@@ -90,12 +90,12 @@ test('v0.7.0 mergeSyncPayloads merges watchHistory, playbackProgress, and favori
     updatedAt: 3000,
     watchHistory: [
       // Newer progress on Android for m1_1_2
-      { id: 'm1_1_2', mediaId: 'm1', title: 'Show A', poster: '', type: 'series', season: 1, episode: 2, currentTime: 980, duration: 2400, percent: 41, lastWatchedAt: 3000 },
+      { id: 'm1_1_2', mediaId: 'm1', title: 'Show A', poster: '', type: 'series', season: 1, episode: 2, currentTime: 980, duration: 2401, percent: 41, lastWatchedAt: 3000 },
       // Brand new item watched on Android
       { id: 'm3_0_0', mediaId: 'm3', title: 'Movie C', poster: '', type: 'films', currentTime: 300, duration: 4000, percent: 8, lastWatchedAt: 2500 },
     ],
     playbackProgress: {
-      'm1:1:2': { currentTime: 980, duration: 2400, updatedAt: 3000 },
+      'm1:1:2': { currentTime: 980, duration: 2401, updatedAt: 3000 },
       'm3:0:0': { currentTime: 300, duration: 4000, updatedAt: 2500 },
     },
     favorites: [
@@ -210,16 +210,16 @@ test('v0.7.0 decodeStreamUrl works in Android WebView without Node Buffer', () =
   }
 });
 
-test('v0.24.0 Android project, separate CI workflow, rebranding, icons, and rules are wired', () => {
+test('v0.24.1 Android project, separate CI workflow, rebranding, icons, and rules are wired', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'hdrezka-app');
-  assert.equal(pkg.version, '0.24.0');
+  assert.equal(pkg.version, '0.24.1');
   assert.equal(pkg.build.productName, 'HDREZKA');
   assert.equal(pkg.build.publish.repo, 'HDRezka-App');
 
   const gradle = fs.readFileSync(path.join(rootDir, 'android/app/build.gradle'), 'utf8');
-  assert.match(gradle, /versionName\s+"0.24.0"/);
-  assert.match(gradle, /versionCode\s+2400/);
+  assert.match(gradle, /versionName\s+"0.24.1"/);
+  assert.match(gradle, /versionCode\s+2401/);
   assert.match(gradle, /applicationId\s+"com\.hdrezka\.app"/);
 
   const gradleWrapper = fs.readFileSync(path.join(rootDir, 'android/gradle/wrapper/gradle-wrapper.properties'), 'utf8');

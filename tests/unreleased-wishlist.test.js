@@ -510,3 +510,15 @@ test('UI navigation and catalog wire dedicated upcoming category', () => {
   assert.match(mobileNavSrc, /'upcoming'/);
   assert.match(homeSrc, /setPage\('upcoming'\)/);
 });
+
+test('DetailsPage and FavoritesPage avoid unstable inline array fallbacks in Zustand selectors (React #185 guard)', () => {
+  const detailsSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/pages/DetailsPage.tsx'), 'utf8');
+  const favoritesSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/pages/FavoritesPage.tsx'), 'utf8');
+
+  assert.doesNotMatch(detailsSrc, /useSettingsStore\([^)]*\|\|\s*\[\s*\]/);
+  assert.doesNotMatch(detailsSrc, /useSettingsStore\([^)]*\?\?\s*\[\s*\]/);
+  assert.doesNotMatch(favoritesSrc, /useSettingsStore\([^)]*\|\|\s*\[\s*\]/);
+  assert.doesNotMatch(favoritesSrc, /useSettingsStore\([^)]*\?\?\s*\[\s*\]/);
+  assert.match(detailsSrc, /EMPTY_WISHLIST/);
+  assert.match(favoritesSrc, /EMPTY_WISHLIST/);
+});

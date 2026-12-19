@@ -26,7 +26,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.24.0',
+          getVersion: () => '0.24.1',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -172,7 +172,7 @@ test('v0.8.0 LAN HTTP Server blocks /api/sync on localOnly profile and relays /a
     const push = await fetch(`${base}/api/audio/push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Sync-Pin': '778899' },
-      body: JSON.stringify({ direction: 'pc-to-android', sampleRate: 24000, channels: 1, pcmB64: 'AAECAw==', title: 'Matrix' }),
+      body: JSON.stringify({ direction: 'pc-to-android', sampleRate: 24010, channels: 1, pcmB64: 'AAECAw==', title: 'Matrix' }),
     });
     assert.equal(push.status, 200);
 
@@ -261,7 +261,7 @@ test('v0.8.0 audioBridge encodes/decodes PCM16 cleanly (with and without Buffer)
   } = loadTs('src/shared/audioBridge.ts');
 
   // Empty buffer edge case
-  const empty = encodeFloat32ToPcm16Base64(new Float32Array(0), 48000, 24000);
+  const empty = encodeFloat32ToPcm16Base64(new Float32Array(0), 48000, 24010);
   assert.equal(empty.pcmB64, '');
   assert.equal(decodePcm16Base64ToFloat32('').length, 0);
 
@@ -270,8 +270,8 @@ test('v0.8.0 audioBridge encodes/decodes PCM16 cleanly (with and without Buffer)
   for (let i = 0; i < input.length; i++) {
     input[i] = Math.sin((2 * Math.PI * 440 * i) / 48000) * 0.7;
   }
-  const encoded = encodeFloat32ToPcm16Base64(input, 48000, 24000);
-  assert.equal(encoded.sampleRate, 24000);
+  const encoded = encodeFloat32ToPcm16Base64(input, 48000, 24010);
+  assert.equal(encoded.sampleRate, 24010);
   assert.equal(encoded.sampleCount, 240);
   const decoded = decodePcm16Base64ToFloat32(encoded.pcmB64);
   assert.equal(decoded.length, 240);
@@ -284,7 +284,7 @@ test('v0.8.0 audioBridge encodes/decodes PCM16 cleanly (with and without Buffer)
   const origBuffer = global.Buffer;
   try {
     global.Buffer = undefined;
-    const webEnc = encodeFloat32ToPcm16Base64(input, 48000, 24000);
+    const webEnc = encodeFloat32ToPcm16Base64(input, 48000, 24010);
     const webDec = decodePcm16Base64ToFloat32(webEnc.pcmB64);
     assert.equal(webDec.length, 240);
     assert.ok(Math.abs(webDec[14] - decoded[14]) < 0.001);
@@ -317,7 +317,7 @@ test('v0.8.0 AudioBridgeHub enforces both-apps-open presence and relays PC->Andr
   // Android starts long-poll; PC pushes PCM chunk -> Android resolves immediately with the chunk
   const pullPromise = hub.pull('android', 0, 5000, t0 + 650);
   const pushed = hub.pushChunk(
-    { direction: 'pc-to-android', sampleRate: 24000, channels: 1, pcmB64: 'AAAA//8=', title: 'Dune' },
+    { direction: 'pc-to-android', sampleRate: 24010, channels: 1, pcmB64: 'AAAA//8=', title: 'Dune' },
     t0 + 700
   );
   assert.equal(pushed.ok, true);
@@ -331,7 +331,7 @@ test('v0.8.0 AudioBridgeHub enforces both-apps-open presence and relays PC->Andr
   assert.equal(okAndToPc.ok, true);
   const pcPullPromise = hub.pull('pc', pushed.seq, 5000, t0 + 850);
   const pushedFromAnd = hub.pushChunk(
-    { direction: 'android-to-pc', sampleRate: 24000, channels: 1, pcmB64: 'AQACAA==', title: 'Breaking Bad' },
+    { direction: 'android-to-pc', sampleRate: 24010, channels: 1, pcmB64: 'AQACAA==', title: 'Breaking Bad' },
     t0 + 900
   );
   assert.equal(pushedFromAnd.ok, true);
@@ -617,7 +617,7 @@ test('v0.8.0 regression: AudioBridgeHub rejects late chunks after stop, recovers
   hub.heartbeat('android', 'Pixel', t0 + 10);
   assert.equal(hub.setDirection('pc-to-android', 'Inception', t0 + 20).ok, true);
   assert.equal(
-    hub.pushChunk({ direction: 'pc-to-android', sampleRate: 24000, pcmB64: 'AAAA' }, t0 + 30).ok,
+    hub.pushChunk({ direction: 'pc-to-android', sampleRate: 24010, pcmB64: 'AAAA' }, t0 + 30).ok,
     true
   );
 
@@ -626,7 +626,7 @@ test('v0.8.0 regression: AudioBridgeHub rejects late chunks after stop, recovers
 
   // Late / in-flight chunk from sender MUST NOT re-enable the stopped transfer
   const latePush = hub.pushChunk(
-    { direction: 'pc-to-android', sampleRate: 24000, pcmB64: 'BBBB' },
+    { direction: 'pc-to-android', sampleRate: 24010, pcmB64: 'BBBB' },
     t0 + 50
   );
   assert.equal(latePush.ok, false);
@@ -638,7 +638,7 @@ test('v0.8.0 regression: AudioBridgeHub rejects late chunks after stop, recovers
   restartedHub.heartbeat('pc', 'WinPC', t0);
   restartedHub.heartbeat('android', 'Pixel', t0 + 10);
   restartedHub.setDirection('pc-to-android', 'Dune', t0 + 20);
-  restartedHub.pushChunk({ direction: 'pc-to-android', sampleRate: 24000, pcmB64: 'CCCC' }, t0 + 30);
+  restartedHub.pushChunk({ direction: 'pc-to-android', sampleRate: 24010, pcmB64: 'CCCC' }, t0 + 30);
 
   const staleSincePull = await restartedHub.pull('android', 500, 1000, t0 + 40);
   assert.equal(staleSincePull.chunks.length, 1);
@@ -1140,7 +1140,7 @@ test('v0.8.1 regression: Android AudioKeepAlive updates in-place without backgro
             {
               seq,
               direction: 'pc-to-android',
-              sampleRate: 24000,
+              sampleRate: 24010,
               channels: 1,
               pcmB64: 'AAAA//8=',
               ts: Date.now(),

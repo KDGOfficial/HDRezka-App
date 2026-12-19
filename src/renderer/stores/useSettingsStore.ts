@@ -152,7 +152,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
             : Promise.resolve(null),
         ]);
         set({
-          settings: s,
+          settings: {
+            ...s,
+            wishlist: Array.isArray(s.wishlist) ? s.wishlist : [],
+          },
           settingsLoaded: true,
           ...(p?.profiles
             ? {

@@ -19,7 +19,7 @@ import {
   BellRing,
   CalendarClock,
 } from 'lucide-react';
-import { MediaDetails, Season, TrailerResult } from '../../shared/types';
+import { MediaDetails, Season, TrailerResult, WishlistItem } from '../../shared/types';
 import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
@@ -44,6 +44,8 @@ import {
 } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
+const EMPTY_WISHLIST: WishlistItem[] = [];
+
 export const DetailsPage: React.FC = () => {
   const {
     selectedMediaId,
@@ -58,7 +60,7 @@ export const DetailsPage: React.FC = () => {
   const { openPlayer } = usePlayerStore();
   const isPlayerOpen = usePlayerStore((s) => s.isOpen);
   const { isFindingMirrors, isCheckingMirrors, toggleWishlist, showGlobalNotice } = useSettingsStore();
-  const wishlist = useSettingsStore((s) => s.settings.wishlist || []);
+  const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
   const activeMirror = useSettingsStore((s) => s.settings.app.activeMirror);
   const uiLanguage = useSettingsStore((s) => s.settings.language || 'ru');
   const isSearchingMirrors = isFindingMirrors || isCheckingMirrors;

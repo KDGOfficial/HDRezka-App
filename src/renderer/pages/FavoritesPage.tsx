@@ -7,9 +7,11 @@ import { useSettingsStore } from '../stores/useSettingsStore';
 import { MediaItem, WishlistItem } from '../../shared/types';
 import { useTranslation } from '../i18n';
 
+const EMPTY_WISHLIST: WishlistItem[] = [];
+
 export const FavoritesPage: React.FC = () => {
   const { favorites, loadFavorites, openDetails } = useMediaStore();
-  const wishlist = useSettingsStore((s) => s.settings.wishlist || []);
+  const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
   const isCheckingWishlist = useSettingsStore((s) => s.isCheckingWishlist);
   const removeFromWishlist = useSettingsStore((s) => s.removeFromWishlist);
   const checkWishlistReleases = useSettingsStore((s) => s.checkWishlistReleases);
