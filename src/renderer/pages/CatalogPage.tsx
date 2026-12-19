@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { MediaCard } from '../components/MediaCard';
 import { MediaItem, ContentType } from '../../shared/types';
 import { GENRES } from '../../shared/constants';
-import { ChevronLeft, ChevronRight, Film, Tv, Smile, Sparkles, Clapperboard, Flame } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Film, Tv, Smile, Sparkles, Clapperboard, Flame, CalendarClock } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import appLogo from '../assets/logo.png';
@@ -93,6 +93,7 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
     { id: 'cartoons', label: t.catalog.categories.cartoons, icon: Smile },
     { id: 'animation', label: t.catalog.categories.animation, icon: Sparkles },
     { id: 'shows', label: t.catalog.categories.shows, icon: Clapperboard },
+    { id: 'upcoming', label: t.catalog.categories.upcoming, icon: CalendarClock },
     { id: 'erotica', label: t.catalog.categories.erotica, icon: Flame },
   ];
 
@@ -158,25 +159,27 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
               ))}
             </select>
 
-            <select
-              aria-label={t.catalog.sortLabel}
-              value={selectedSort}
-              onChange={(e) => {
-                setSelectedSort(e.target.value as any);
-                setPage(1);
-              }}
-              className="flex-1 sm:flex-none min-w-0 bg-dark-surface border border-white/[0.1] rounded-full px-3.5 sm:px-4 py-2 text-xs font-bold text-zinc-200 outline-none hover:border-brand-ember/50 focus:border-brand-ember cursor-pointer"
-            >
-              <option value="last" className="bg-[#140E12] text-white">
-                {t.catalog.sortLast}
-              </option>
-              <option value="popular" className="bg-[#140E12] text-white">
-                {t.catalog.sortPopular}
-              </option>
-              <option value="watching" className="bg-[#140E12] text-white">
-                {t.catalog.sortWatching}
-              </option>
-            </select>
+            {contentType !== 'upcoming' && (
+              <select
+                aria-label={t.catalog.sortLabel}
+                value={selectedSort}
+                onChange={(e) => {
+                  setSelectedSort(e.target.value as any);
+                  setPage(1);
+                }}
+                className="flex-1 sm:flex-none min-w-0 bg-dark-surface border border-white/[0.1] rounded-full px-3.5 sm:px-4 py-2 text-xs font-bold text-zinc-200 outline-none hover:border-brand-ember/50 focus:border-brand-ember cursor-pointer"
+              >
+                <option value="last" className="bg-[#140E12] text-white">
+                  {t.catalog.sortLast}
+                </option>
+                <option value="popular" className="bg-[#140E12] text-white">
+                  {t.catalog.sortPopular}
+                </option>
+                <option value="watching" className="bg-[#140E12] text-white">
+                  {t.catalog.sortWatching}
+                </option>
+              </select>
+            )}
           </div>
         </div>
       </div>

@@ -1,4 +1,4 @@
-export type ContentType = 'films' | 'series' | 'cartoons' | 'animation' | 'shows' | 'erotica';
+export type ContentType = 'films' | 'series' | 'cartoons' | 'animation' | 'shows' | 'erotica' | 'upcoming';
 
 export interface MediaItem {
   id: string;
@@ -17,6 +17,8 @@ export interface MediaItem {
   isWatched?: boolean;
   watchProgress?: number; // 0 to 100
   historyId?: string;
+  isUnreleased?: boolean;
+  releaseDate?: string;
 }
 
 export interface Translator {

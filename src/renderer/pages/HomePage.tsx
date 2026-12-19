@@ -452,7 +452,11 @@ export const HomePage: React.FC = () => {
           )}
 
           {homeSections.expected && expected.length > 0 && (
-            <MediaSlider title={t.home.expected} items={expected} />
+            <MediaSlider
+              title={t.catalog.categories.upcoming}
+              items={expected}
+              onViewAll={() => setPage('upcoming')}
+            />
           )}
         </>
       )}

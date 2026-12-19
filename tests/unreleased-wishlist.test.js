@@ -461,5 +461,52 @@ test('DetailsPage, FavoritesPage, App, and i18n wire unreleased trailer CTA, wis
       f.wishlistNotifyBody.includes('{title}') && f.wishlistNotifyBody.includes('{quality}'),
       `${locale}.favorites.wishlistNotifyBody missing placeholders`
     );
+    assert.ok(translations[locale].nav.upcoming, `${locale}.nav.upcoming missing`);
+    assert.ok(translations[locale].catalog.categories.upcoming, `${locale}.catalog.categories.upcoming missing`);
   }
+});
+
+test('isUpcomingMediaItem and filterOutUpcomingItems strictly separate unreleased titles from other categories', () => {
+  const { isUpcomingMediaItem, filterOutUpcomingItems, normalizeUpcomingMatchKey } = loadTs('src/shared/utils/index.ts');
+  const now = new Date('2026-12-19T12:00:00Z');
+
+  assert.equal(isUpcomingMediaItem({ url: 'https://rezka.ac/announce/28847-star-wars.html', title: 'Star Wars', type: 'films' }, now), true);
+  assert.equal(isUpcomingMediaItem({ url: 'https://kinogo.biz/skoro/123.html', title: 'Test', type: 'films' }, now), true);
+  assert.equal(isUpcomingMediaItem({ url: 'https://rezka.ac/films/1.html', title: 'Future Film', year: 2027, type: 'films' }, now), true);
+  assert.equal(isUpcomingMediaItem({ url: 'https://rezka.ac/films/2.html', title: 'Cam Film', year: 2026, info: 'TS', type: 'films' }, now), true);
+  assert.equal(isUpcomingMediaItem({ url: 'https://rezka.ac/films/3.html', title: 'Trailer Only', year: 2026, info: 'Трейлер', type: 'films' }, now), true);
+  assert.equal(isUpcomingMediaItem({ url: 'https://rezka.ac/films/4.html', title: 'Flagged', isUnreleased: true, type: 'films' }, now), true);
+  assert.equal(isUpcomingMediaItem({ url: 'https://rezka.ac/films/28719-ubit-kastro.html', title: 'Убить Кастро', year: 2026, info: 'WEB-DL', type: 'films' }, now), false);
+
+  const knownIds = new Set(['25276']);
+  const knownKeys = new Set([normalizeUpcomingMatchKey('Мстители: Доктор Дум', 2026)]);
+  const mixed = [
+    { id: '28719', title: 'Убить Кастро', url: 'https://rezka.ac/films/28719.html', poster: '', type: 'films', year: 2026, info: 'WEB-DL' },
+    { id: '999', title: 'Мстители: Доктор Дум', url: 'https://kinogo.film/999.html', poster: '', type: 'films', year: 2026 },
+    { id: '25276', title: 'Doomsday', url: 'https://rezka.ac/films/25276.html', poster: '', type: 'films', year: 2026 },
+    { id: '28847', title: 'Вольтрон', url: 'https://rezka.ac/announce/28847.html', poster: '', type: 'films', year: 2027 },
+  ];
+  const filtered = filterOutUpcomingItems(mixed, knownIds, knownKeys, now);
+  assert.deepEqual(filtered.map((x) => x.id), ['28719']);
+
+  // Must NEVER fall back to returning unreleased items when all items are upcoming
+  const allUpcoming = mixed.slice(1);
+  assert.deepEqual(filterOutUpcomingItems(allUpcoming, knownIds, knownKeys, now), []);
+});
+
+test('UI navigation and catalog wire dedicated upcoming category', () => {
+  const catalogSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/pages/CatalogPage.tsx'), 'utf8');
+  const sidebarSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/Sidebar.tsx'), 'utf8');
+  const appSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/App.tsx'), 'utf8');
+  const mediaStoreSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/stores/useMediaStore.ts'), 'utf8');
+  const mobileNavSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/MobileNav.tsx'), 'utf8');
+  const homeSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/pages/HomePage.tsx'), 'utf8');
+
+  assert.match(catalogSrc, /id:\s*'upcoming'/);
+  assert.match(catalogSrc, /contentType\s*!==\s*'upcoming'/);
+  assert.match(sidebarSrc, /id:\s*'upcoming'/);
+  assert.match(appSrc, /case\s*'upcoming':/);
+  assert.match(mediaStoreSrc, /'upcoming'/);
+  assert.match(mobileNavSrc, /'upcoming'/);
+  assert.match(homeSrc, /setPage\('upcoming'\)/);
 });

@@ -17,6 +17,7 @@ import {
   CloudOff,
   ChevronRight,
   Users,
+  CalendarClock,
 } from 'lucide-react';
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
@@ -40,6 +41,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'series', key: 'series', icon: Tv, section: 'main' },
   { id: 'cartoons', key: 'cartoons', icon: Smile, section: 'main' },
   { id: 'animation', key: 'animation', icon: Sparkles, section: 'main' },
+  { id: 'upcoming', key: 'upcoming', icon: CalendarClock, section: 'main' },
   { id: 'erotica', key: 'erotica', icon: Flame, section: 'main' },
   { id: 'watchTogether', key: 'watchTogether', icon: Users, section: 'main' },
 

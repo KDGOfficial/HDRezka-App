@@ -1,4 +1,4 @@
-import type { MediaDetails, Season, StreamData, Translator, WishlistItem } from '../types';
+import type { MediaDetails, MediaItem, Season, StreamData, Translator, WishlistItem } from '../types';
 import { isCamRipText } from '../constants';
 
 export function formatDuration(seconds: number): string {
@@ -1883,4 +1883,53 @@ export async function checkWishlistItemAvailability(
   } catch {
     return { available: false, releaseDate: sanitizeReleaseDate(item.releaseDate) || undefined };
   }
+}
+
+const UPCOMING_URL_RE = /\/(?:announce|skoro|soon|anonsy)\//i;
+const UPCOMING_INFO_RE = /(?:^|[\s•|,/(\[])(?:скоро|анонс|ожидается|трейлер|премьера|coming\s*soon|unreleased|trailer)(?=$|[\s•|,/)!\].])/i;
+
+/** Builds a normalized title+year key for cross-mirror matching of known upcoming items. */
+export function normalizeUpcomingMatchKey(title?: string, year?: number): string {
+  const cleanTitle = (title || '')
+    .toLowerCase()
+    .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .trim();
+  if (!cleanTitle) return '';
+  return typeof year === 'number' && Number.isFinite(year) ? `${cleanTitle}:${year}` : cleanTitle;
+}
+
+/** Returns true if a catalog/home card represents an unreleased / coming-soon title. */
+export function isUpcomingMediaItem(
+  item: Pick<MediaItem, 'url' | 'year' | 'info' | 'title' | 'isUnreleased' | 'type'>,
+  now: Date = new Date()
+): boolean {
+  if (!item) return false;
+  if (item.isUnreleased === true || item.type === 'upcoming') return true;
+  if (item.url && UPCOMING_URL_RE.test(item.url)) return true;
+  if (typeof item.year === 'number' && item.year > now.getFullYear()) return true;
+  if (item.info && (UPCOMING_INFO_RE.test(item.info) || isCamRipText(item.info))) return true;
+  return false;
+}
+
+/** Strictly excludes upcoming / unreleased items so they never overlap with released categories. */
+export function filterOutUpcomingItems(
+  items: MediaItem[],
+  knownUpcomingIds?: ReadonlySet<string>,
+  knownUpcomingKeys?: ReadonlySet<string>,
+  now: Date = new Date()
+): MediaItem[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  return items.filter((item) => {
+    if (!item) return false;
+    if (isUpcomingMediaItem(item, now)) return false;
+    if (knownUpcomingIds && ((item.id && knownUpcomingIds.has(item.id)) || (item.url && knownUpcomingIds.has(item.url)))) {
+      return false;
+    }
+    if (knownUpcomingKeys && knownUpcomingKeys.size > 0) {
+      const key = normalizeUpcomingMatchKey(item.title, item.year);
+      if (key && knownUpcomingKeys.has(key)) return false;
+    }
+    return true;
+  });
 }

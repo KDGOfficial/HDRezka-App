@@ -126,8 +126,14 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', sho
         {/* Subtle Top Inner Specular Sheen */}
         <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent pointer-events-none" />
 
-        {/* Always-Visible Rating Badge (disappears smoothly into hover HUD) */}
-        {item.rating && (
+        {/* Always-Visible Rating Badge or Unreleased Badge (disappears smoothly into hover HUD) */}
+        {item.isUnreleased ? (
+          <div className="group-hover:opacity-0 transition-opacity duration-200 absolute top-2.5 left-2.5">
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/90 text-black font-display font-black text-[10px] uppercase tracking-wider shadow-md">
+              {t.details.unreleasedBadge}
+            </span>
+          </div>
+        ) : item.rating ? (
           <div className="group-hover:opacity-0 transition-opacity duration-200 absolute top-2.5 left-2.5">
             <span
               className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums flex items-center backdrop-blur-md shadow-md ${getRatingColor(
@@ -138,7 +144,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', sho
               {item.rating.toFixed(1)}
             </span>
           </div>
-        )}
+        ) : null}
 
         {/* Always-Visible Age Rating Badge (bottom-left of poster, hides on hover HUD) */}
         <div className="group-hover:opacity-0 transition-opacity duration-200 absolute bottom-2.5 left-2.5 pointer-events-none">

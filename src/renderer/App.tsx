@@ -492,6 +492,8 @@ export const App: React.FC = () => {
         return <CatalogPage key="animation" initialType="animation" />;
       case 'erotica':
         return <CatalogPage key="erotica" initialType="erotica" />;
+      case 'upcoming':
+        return <CatalogPage key="upcoming" initialType="upcoming" />;
       case 'collections':
         return <CollectionsPage />;
       case 'favorites':

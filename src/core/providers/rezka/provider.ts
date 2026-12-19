@@ -17,7 +17,7 @@ import {
   MediaReview,
   TrailerResult,
 } from '../../../shared/types';
-import { normalizeTrailerUrl, cleanMirrorDisplayTitle, detectTranslatorLanguage, detectUnreleasedMedia, sanitizeReleaseDate } from '../../../shared/utils';
+import { normalizeTrailerUrl, cleanMirrorDisplayTitle, detectTranslatorLanguage, detectUnreleasedMedia, sanitizeReleaseDate, isUpcomingMediaItem, filterOutUpcomingItems, normalizeUpcomingMatchKey } from '../../../shared/utils';
 import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, BROWSER_USER_AGENT, encodeCollapsCdnUrl, restoreCollapsLogicalUrl } from '../../../shared/constants';
 import { extractItemGenreIds, normalizeGenreToId } from '../../../shared/recommendations';
 import { parseStreamData } from './decoder';
@@ -961,7 +961,20 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.23.0';
+  public version = '0.24.0';
+
+  private knownUpcomingIds = new Set<string>();
+  private knownUpcomingKeys = new Set<string>();
+
+  private registerUpcomingItems(items: Array<Pick<MediaItem, 'id' | 'url' | 'title' | 'year'>>): void {
+    for (const item of items) {
+      if (!item) continue;
+      if (item.id) this.knownUpcomingIds.add(item.id);
+      if (item.url) this.knownUpcomingIds.add(item.url);
+      const key = normalizeUpcomingMatchKey(item.title, item.year);
+      if (key) this.knownUpcomingKeys.add(key);
+    }
+  }
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -1633,7 +1646,8 @@ export class RezkaProvider implements IProvider {
     const ratingEl = el.find('.rating i');
     const rating = ratingEl.length ? parseFloat(ratingEl.text().trim()) : undefined;
 
-    return {
+    const isAnnounce = /\/announce\//i.test(url);
+    const parsedItem: MediaItem = {
       id,
       title,
       url,
@@ -1644,7 +1658,12 @@ export class RezkaProvider implements IProvider {
       type,
       rating,
       info: badgeText || infoText,
+      ...(isAnnounce ? { isUnreleased: true } : {}),
     };
+    if (isAnnounce) {
+      this.registerUpcomingItems([parsedItem]);
+    }
+    return parsedItem;
   }
 
   private async fetchItemsFromPath(path: string): Promise<MediaItem[]> {
@@ -3579,6 +3598,7 @@ export class RezkaProvider implements IProvider {
         animation: '/animation',
         shows: '/tv',
         erotica: '/films',
+        upcoming: '/films',
       };
       const baseRoute = routeMap[filter.type] || '/films';
       const normalizedGenre = filter.genre ? normalizeGenreToId(filter.genre) || filter.genre : undefined;
@@ -4392,6 +4412,9 @@ export class RezkaProvider implements IProvider {
         translators,
         antiBot: false,
       });
+      if (isUnreleased) {
+        this.registerUpcomingItems([{ id, url: filmUrl, title, year }]);
+      }
 
       return {
         id,
@@ -4852,6 +4875,9 @@ export class RezkaProvider implements IProvider {
         translators: hasHdStudioStream ? translators : [],
         antiBot: false,
       });
+      if (isUnreleased) {
+        this.registerUpcomingItems([{ id, url: filmUrl, title, year }]);
+      }
 
       return {
         id,
@@ -5064,6 +5090,7 @@ export class RezkaProvider implements IProvider {
         animation: '/anime/',
         shows: '/tv-shou/',
         erotica: '/erotika/',
+        upcoming: '/skoro/',
       };
     }
     return {
@@ -5073,6 +5100,7 @@ export class RezkaProvider implements IProvider {
       animation: '/anime/',
       shows: '/films/',
       erotica: '/erotika/',
+      upcoming: '/films/',
     };
   }
 
@@ -5948,6 +5976,9 @@ export class RezkaProvider implements IProvider {
         translators: hasKinogoStream ? translators : [],
         antiBot: false,
       });
+      if (isUnreleased) {
+        this.registerUpcomingItems([{ id, url: filmUrl, title, year }]);
+      }
 
       return {
         id,
@@ -6128,9 +6159,44 @@ export class RezkaProvider implements IProvider {
     if (this.inFlightHomeSections && this.inFlightHomeSections.mirror === mirror) {
       return await this.inFlightHomeSections.promise;
     }
-    const promise = this.getHomeSectionsUncached()
-      .then((data) => {
-        if (data && data !== FALLBACK_HOME_SECTIONS && this.activeMirror === mirror) {
+    const promise = Promise.all([
+      this.getHomeSectionsUncached(),
+      this.getUpcomingCatalog({ type: 'upcoming', page: 1 }).catch(() => null),
+    ])
+      .then(([raw, upcomingRes]) => {
+        if (!raw) return raw;
+        const filterReleased = (list?: MediaItem[]) =>
+          filterOutUpcomingItems(list || [], this.knownUpcomingIds, this.knownUpcomingKeys);
+        const popular = filterReleased(raw.popular);
+        const newReleases = filterReleased(raw.newReleases);
+        const topMovies = filterReleased(raw.topMovies);
+        const topSeries = filterReleased(raw.topSeries);
+        const recommendations = filterReleased(raw.recommendations);
+        const upcomingItems = upcomingRes?.items?.length
+          ? upcomingRes.items.slice(0, 16)
+          : (raw.expected || []).map((it: MediaItem) => ({ ...it, isUnreleased: true }));
+        let hero = raw.hero;
+        if (
+          hero &&
+          (isUpcomingMediaItem(hero) ||
+            this.knownUpcomingIds.has(hero.id) ||
+            this.knownUpcomingIds.has(hero.url) ||
+            (normalizeUpcomingMatchKey(hero.title, hero.year) &&
+              this.knownUpcomingKeys.has(normalizeUpcomingMatchKey(hero.title, hero.year))))
+        ) {
+          hero = recommendations[0] || popular[0] || newReleases[0] || hero;
+        }
+        const data = {
+          ...raw,
+          hero,
+          popular,
+          newReleases,
+          topMovies,
+          topSeries,
+          recommendations,
+          expected: upcomingItems,
+        };
+        if (raw !== FALLBACK_HOME_SECTIONS && this.activeMirror === mirror) {
           this.homeSectionsCache = { mirror, ts: Date.now(), data };
         }
         return data;
@@ -6374,7 +6440,89 @@ export class RezkaProvider implements IProvider {
     }
   }
 
-  public async getCatalog(filter: CatalogFilter) {
+  private async getUpcomingCatalog(filter: CatalogFilter): Promise<SearchResult> {
+    const pageSuffix = filter.page > 1 ? `page/${filter.page}/` : '';
+    const normalizedGenre = filter.genre ? normalizeGenreToId(filter.genre) || filter.genre : undefined;
+
+    const parseRezkaAnnounce = async (origin: string): Promise<SearchResult | null> => {
+      try {
+        const base = origin.replace(/\/+$/, '');
+        const html = await this.fetchHtml(`${base}/announce/${pageSuffix}`, 1, Math.min(this.timeoutMs, 9000));
+        if (!html || this.isAntiBot(html)) return null;
+        const $ = cheerio.load(html);
+        const items: MediaItem[] = [];
+        $('.b-content__inline_item').each((_, el) => {
+          const item = this.parseItem($(el), $, base);
+          if (item) items.push({ ...item, isUnreleased: true });
+        });
+        if (items.length === 0) return null;
+        const hasMore =
+          $('a .b-navigation__next, a.b-navigation__next, a:contains("Вперед"), a:contains("Вперёд")').length > 0 ||
+          $(`.b-navigation a[href*="/page/${filter.page + 1}/"]`).length > 0;
+        return { items, page: filter.page, hasMore };
+      } catch {
+        return null;
+      }
+    };
+
+    const parseKinogoUpcoming = async (origin: string): Promise<SearchResult | null> => {
+      try {
+        const base = origin.replace(/\/+$/, '');
+        const html = await this.fetchKinogoPage(`${base}/skoro/${pageSuffix}`);
+        if (!html) return null;
+        const items = this.parseKinogoItems(html, 'films', base).map((it) => ({ ...it, isUnreleased: true }));
+        if (items.length === 0) return null;
+        return {
+          items,
+          page: filter.page,
+          hasMore: html.includes(`/page/${filter.page + 1}/`),
+        };
+      } catch {
+        return null;
+      }
+    };
+
+    let result: SearchResult | null = null;
+    if (this.isKinogo()) {
+      result = await parseKinogoUpcoming('https://kinogo.biz');
+    } else if (!this.isKinobase() && !this.isHdStudio()) {
+      result = await parseRezkaAnnounce(this.activeMirror);
+    }
+
+    if (!result) {
+      const openRezka = this.getRezkaOpenMirrorOrigin() || 'https://rezka.ac';
+      result = (await parseRezkaAnnounce(openRezka)) || (await parseKinogoUpcoming('https://kinogo.biz'));
+    }
+
+    if (!result) {
+      return { items: [], page: filter.page, hasMore: false };
+    }
+
+    let items = this.dedupeMediaItems(result.items).map((it) => ({ ...it, isUnreleased: true }));
+    this.registerUpcomingItems(items);
+    if (normalizedGenre) {
+      items = items.filter((it) => extractItemGenreIds(it).includes(normalizedGenre));
+    }
+
+    return {
+      items,
+      page: filter.page,
+      hasMore: result.hasMore,
+    };
+  }
+
+  public async getCatalog(filter: CatalogFilter): Promise<SearchResult> {
+    if (filter.type === 'upcoming') {
+      return await this.getUpcomingCatalog(filter);
+    }
+    const res = await this.getCatalogInner(filter);
+    return {
+      ...res,
+      items: filterOutUpcomingItems(res.items || [], this.knownUpcomingIds, this.knownUpcomingKeys),
+    };
+  }
+
+  private async getCatalogInner(filter: CatalogFilter): Promise<SearchResult> {
     const normalizedGenreEarly = filter.genre ? normalizeGenreToId(filter.genre) || filter.genre : undefined;
     const isEroticaEarly = filter.type === 'erotica' || normalizedGenreEarly === 'erotica';
 
@@ -7308,6 +7456,9 @@ export class RezkaProvider implements IProvider {
       translators,
       antiBot: false,
     });
+    if (isUnreleased) {
+      this.registerUpcomingItems([{ id, url: targetUrl, title, year }]);
+    }
 
     if (id && title) {
       this.mediaCache.set(id, { id, title, origTitle, year, type, url: targetUrl, poster });

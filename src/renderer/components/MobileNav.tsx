@@ -163,7 +163,7 @@ export const MobileBottomNav: React.FC = () => {
       label: t.nav.films,
       icon: Film,
       onClick: () => setPage('films'),
-      activePages: ['catalog', 'films', 'series', 'cartoons', 'animation', 'search'],
+      activePages: ['catalog', 'films', 'series', 'cartoons', 'animation', 'upcoming', 'search'],
     },
     {
       id: 'whatToWatch',

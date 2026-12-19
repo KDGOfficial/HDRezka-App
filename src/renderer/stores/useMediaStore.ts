@@ -14,6 +14,7 @@ export type AppPage =
   | 'cartoons'
   | 'animation'
   | 'erotica'
+  | 'upcoming'
   | 'collections'
   | 'favorites'
   | 'history'
