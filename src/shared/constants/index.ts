@@ -1,7 +1,7 @@
 import { UserSettings, HotkeysConfig, SubtitleStyle, UpdateTier } from '../types';
 
 export const APP_NAME = 'HDREZKA';
-export const APP_VERSION = '0.24.1';
+export const APP_VERSION = '0.25.0';
 export const GITHUB_REPO = 'KDGOfficial/HDRezka-App';
 export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-App/releases/latest';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/HDRezkaPC';
@@ -358,6 +358,7 @@ export const IPC_CHANNELS = {
   GET_TRAILER: 'provider:getTrailer',
   SEARCH_FAST: 'provider:searchFast',
   SEARCH_ADVANCED: 'provider:searchAdvanced',
+  SEARCH_TRAILERS: 'provider:searchTrailers',
   CHECK_MIRRORS: 'provider:checkMirrors',
   SET_ACTIVE_MIRROR: 'provider:setActiveMirror',
   VERIFY_MIRROR: 'provider:verifyMirror',

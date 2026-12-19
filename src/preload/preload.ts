@@ -67,11 +67,19 @@ export const api = {
     url?: string;
     lang?: string;
     trailerUrl?: string;
+    type?: import('../shared/types').ContentType;
+    rutubeId?: string;
   }): Promise<import('../shared/types').TrailerResult | null> =>
     ipcRenderer.invoke(IPC_CHANNELS.GET_TRAILER, params),
   searchFast: (query: string) => ipcRenderer.invoke(IPC_CHANNELS.SEARCH_FAST, query),
-  searchAdvanced: (query: string, page = 1) =>
-    ipcRenderer.invoke(IPC_CHANNELS.SEARCH_ADVANCED, query, page),
+  searchAdvanced: (
+    query: string,
+    page = 1,
+    filterType: import('../shared/types').SearchFilterType = 'all'
+  ): Promise<import('../shared/types').SearchResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SEARCH_ADVANCED, query, page, filterType),
+  searchTrailers: (query: string): Promise<import('../shared/types').TrailerSearchItem[]> =>
+    ipcRenderer.invoke(IPC_CHANNELS.SEARCH_TRAILERS, query),
   checkMirrors: () => ipcRenderer.invoke(IPC_CHANNELS.CHECK_MIRRORS),
   setActiveMirror: (mirror: string) => ipcRenderer.invoke(IPC_CHANNELS.SET_ACTIVE_MIRROR, mirror),
   verifyMirror: (targetUrl?: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.VERIFY_MIRROR, targetUrl),

@@ -7,6 +7,9 @@ import {
   Season,
   MirrorStatus,
   TrailerResult,
+  ContentType,
+  SearchFilterType,
+  TrailerSearchItem,
 } from '../../shared/types';
 
 export interface IProvider {
@@ -68,9 +71,12 @@ export interface IProvider {
     url?: string;
     lang?: string;
     trailerUrl?: string;
+    type?: ContentType;
+    rutubeId?: string;
   }): Promise<TrailerResult | null>;
 
   // Search
   searchFast(query: string): Promise<Array<{ title: string; url: string; rating?: number }>>;
-  searchAdvanced(query: string, page?: number): Promise<SearchResult>;
+  searchAdvanced(query: string, page?: number, filterType?: SearchFilterType): Promise<SearchResult>;
+  searchTrailers?(query: string): Promise<TrailerSearchItem[]>;
 }

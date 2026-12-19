@@ -1,4 +1,4 @@
-import type { MediaDetails, MediaItem, Season, StreamData, Translator, WishlistItem } from '../types';
+import type { MediaDetails, MediaItem, SearchFilterType, Season, StreamData, Translator, WishlistItem } from '../types';
 import { isCamRipText } from '../constants';
 
 export function formatDuration(seconds: number): string {
@@ -1932,4 +1932,93 @@ export function filterOutUpcomingItems(
     }
     return true;
   });
+}
+
+const CARTOON_GENRE_RE = /(?:мультфильм|мультсериал|анимац|аниме|cartoon|animation|anime)/i;
+const SERIES_INFO_RE = /(?:сериал|сезон|серия|эпизод|series|season)/i;
+
+/** Returns true when a MediaItem matches the selected search filter ('all' | 'films' | 'series' | 'cartoons'). */
+export function matchesSearchFilterType(
+  item: Pick<MediaItem, 'type'> & Partial<Pick<MediaItem, 'genres' | 'info' | 'url'>>,
+  filterType: SearchFilterType
+): boolean {
+  if (!item) return false;
+  if (filterType === 'all') return true;
+  if (filterType === 'trailers') return false;
+
+  const genresText = Array.isArray(item.genres) ? item.genres.join(' ') : '';
+  const infoText = item.info || '';
+  const url = item.url || '';
+  const isCartoon =
+    item.type === 'cartoons' ||
+    item.type === 'animation' ||
+    /\/(?:cartoons|animation|multfilmy|anime)\//i.test(url) ||
+    CARTOON_GENRE_RE.test(genresText) ||
+    CARTOON_GENRE_RE.test(infoText);
+
+  if (filterType === 'cartoons') return isCartoon;
+
+  const isSeries =
+    item.type === 'series' ||
+    item.type === 'shows' ||
+    /\/(?:series|serial|serialy|show)\//i.test(url) ||
+    Boolean(infoText && SERIES_INFO_RE.test(infoText));
+
+  if (filterType === 'series') return isSeries && !isCartoon;
+  if (filterType === 'films') return (item.type === 'films' || item.type === 'upcoming') && !isCartoon && !isSeries;
+  return true;
+}
+
+/** Checks whether a list of search results already has a strong title match for the user's query. */
+export function hasStrongSearchMatch(
+  items: Array<Pick<MediaItem, 'title' | 'origTitle'>>,
+  query: string
+): boolean {
+  const tokens = query
+    .toLowerCase()
+    .replace(/[^a-zа-яёіїєґ0-9\s]+/gi, ' ')
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 2);
+  if (tokens.length === 0) return items.length > 0;
+
+  return items.some((item) => {
+    const haystack = `${item.title || ''} ${item.origTitle || ''}`.toLowerCase();
+    if (!haystack.trim()) return false;
+    const matched = tokens.filter((tok) => haystack.includes(tok)).length;
+    return matched >= Math.ceil(tokens.length * 0.75);
+  });
+}
+
+/** Scores a Rutube video candidate for trailer relevance (shared by getTrailer and searchTrailers). */
+export function scoreTrailerCandidate(
+  item: { id?: string; title?: string; duration?: number },
+  titleTokens: string[],
+  year?: number
+): number {
+  const t = String(item?.title || '').toLowerCase();
+  const dur = Number(item?.duration || 0);
+  if (!item?.id || !t) return -1000;
+  let score = 0;
+  if (dur >= 30 && dur <= 360) score += 60;
+  else if (dur >= 15 && dur <= 540) score += 20;
+  else score -= 80;
+
+  if (/официальн\w*\s+трейлер|official\s+trailer|русск\w*\s+трейлер|дублирован\w*\s+трейлер/i.test(t)) score += 70;
+  else if (/трейлер|тизер|trailer|teaser/i.test(t)) score += 45;
+  else score -= 60;
+
+  if (/обзор|разбор|реакция|мнение|серия\s*\d|смотреть\s+онлайн|полностью|саундтрек|ost\b/i.test(t)) score -= 90;
+
+  let matchedTokens = 0;
+  for (const tok of titleTokens) {
+    if (t.includes(tok)) {
+      matchedTokens += 1;
+      score += 25;
+    }
+  }
+  if (titleTokens.length > 0 && matchedTokens === 0) {
+    score -= 160;
+  }
+  if (year && year > 1900 && t.includes(String(year))) score += 20;
+  return score;
 }

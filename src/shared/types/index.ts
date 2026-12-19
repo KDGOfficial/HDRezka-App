@@ -1,5 +1,19 @@
 export type ContentType = 'films' | 'series' | 'cartoons' | 'animation' | 'shows' | 'erotica' | 'upcoming';
 
+export type SearchFilterType = 'all' | 'films' | 'series' | 'cartoons' | 'trailers';
+
+export interface TrailerSearchItem {
+  id: string;
+  title: string;
+  poster: string;
+  duration?: number; // seconds
+  year?: number;
+  streamUrl?: string;
+  isHls?: boolean;
+  publishedAt?: string;
+  source?: string;
+}
+
 export interface MediaItem {
   id: string;
   title: string;

@@ -1,11 +1,14 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Star, Heart, Play, Plus, X, Eye } from 'lucide-react';
-import { MediaItem } from '../../shared/types';
+import { Star, Heart, Play, Plus, X, Eye, Bell, BellRing } from 'lucide-react';
+import { MediaItem, WishlistItem } from '../../shared/types';
 import { getRatingColor, formatCompactNumber, inferAgeRating, getAgeRatingBadgeClass } from '../../shared/utils';
 import { useMediaStore } from '../stores/useMediaStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
 import { useLocalizedTitle, useLocalizedText } from '../hooks/useLocalizedTitle';
 import appLogo from '../assets/logo.png';
+
+const EMPTY_WISHLIST: WishlistItem[] = [];
 
 interface MediaCardProps {
   item: MediaItem;
@@ -16,12 +19,16 @@ interface MediaCardProps {
 
 export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', showProgress = false, onRemove }) => {
   const { openDetails, favorites, toggleFavorite, openCollectionModal } = useMediaStore();
+  const toggleWishlist = useSettingsStore((s) => s.toggleWishlist);
+  const showGlobalNotice = useSettingsStore((s) => s.showGlobalNotice);
+  const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
   const { t, translateGenre } = useTranslation();
   const displayTitle = useLocalizedTitle(item.title, item.origTitle);
   const localizedInfo = useLocalizedText(item.info);
   const localizedCountry = useLocalizedText(item.country);
   const ageRating = inferAgeRating(item);
   const isFav = favorites.some((f) => f.mediaId === item.id);
+  const isWishlisted = wishlist.some((w) => w.mediaId === item.id);
   const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const [posterFailed, setPosterFailed] = useState(false);
@@ -66,6 +73,30 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', sho
   const handleFavoriteClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     toggleFavorite(item);
+  };
+
+  const handleWishlistClick = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const added = await toggleWishlist({
+      mediaId: item.id,
+      title: item.title,
+      origTitle: item.origTitle,
+      poster: item.poster,
+      type: item.type,
+      year: item.year,
+      url: item.url,
+      releaseDate: item.releaseDate,
+    });
+    if (added) {
+      showGlobalNotice(
+        {
+          type: 'info',
+          title: t.details.wishlistAddedTitle,
+          message: t.details.wishlistAddedMsg.replace('{title}', displayTitle || item.title),
+        },
+        4500
+      );
+    }
   };
 
   const handleCollectionClick = (e: React.MouseEvent) => {
@@ -189,6 +220,20 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', sho
             )}
 
             <div className="flex items-center gap-1.5">
+              {item.isUnreleased && (
+                <button
+                  type="button"
+                  onClick={handleWishlistClick}
+                  aria-label={isWishlisted ? t.details.inWishlist : t.details.addToWishlist}
+                  aria-pressed={isWishlisted}
+                  className={`p-1.5 rounded-full bg-black/65 hover:bg-white/20 border backdrop-blur-md cursor-pointer active:scale-90 ${
+                    isWishlisted ? 'text-amber-300 border-amber-400/60' : 'text-amber-300 border-white/15'
+                  }`}
+                  title={isWishlisted ? t.details.inWishlist : t.details.addToWishlist}
+                >
+                  {isWishlisted ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleCollectionClick}

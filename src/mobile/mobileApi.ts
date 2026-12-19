@@ -548,7 +548,12 @@ export function createMobileApi() {
       return typeof provider.getTrailer === 'function' ? provider.getTrailer(params) : Promise.resolve(null);
     },
     searchFast: (query: string) => providerManager.getProvider().searchFast(query),
-    searchAdvanced: (query: string, page = 1) => providerManager.getProvider().searchAdvanced(query, page),
+    searchAdvanced: (query: string, page = 1, filterType: any = 'all') =>
+      providerManager.getProvider().searchAdvanced(query, page, filterType),
+    searchTrailers: (query: string) => {
+      const provider = providerManager.getProvider() as any;
+      return typeof provider.searchTrailers === 'function' ? provider.searchTrailers(query) : Promise.resolve([]);
+    },
     checkMirrors: async () => {
       const provider = providerManager.getProvider();
       const cleanedMirrors = (store.settings.app.mirrors || DEFAULT_MIRRORS).filter((m) => !isStaleProxyMirror(m));

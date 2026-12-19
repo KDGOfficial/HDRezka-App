@@ -16,8 +16,23 @@ import {
   SubtitleTrack,
   MediaReview,
   TrailerResult,
+  SearchFilterType,
+  TrailerSearchItem,
 } from '../../../shared/types';
-import { normalizeTrailerUrl, cleanMirrorDisplayTitle, detectTranslatorLanguage, detectUnreleasedMedia, sanitizeReleaseDate, isUpcomingMediaItem, filterOutUpcomingItems, normalizeUpcomingMatchKey } from '../../../shared/utils';
+import {
+  normalizeTrailerUrl,
+  cleanMirrorDisplayTitle,
+  detectTranslatorLanguage,
+  detectUnreleasedMedia,
+  sanitizeReleaseDate,
+  isUpcomingMediaItem,
+  filterOutUpcomingItems,
+  normalizeUpcomingMatchKey,
+  matchesSearchFilterType,
+  hasStrongSearchMatch,
+  scoreTrailerCandidate,
+  parseReleaseDate,
+} from '../../../shared/utils';
 import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, BROWSER_USER_AGENT, encodeCollapsCdnUrl, restoreCollapsLogicalUrl } from '../../../shared/constants';
 import { extractItemGenreIds, normalizeGenreToId } from '../../../shared/recommendations';
 import { parseStreamData } from './decoder';
@@ -961,7 +976,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.24.1';
+  public version = '0.25.0';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -1080,6 +1095,7 @@ export class RezkaProvider implements IProvider {
   private timeoutMs: number;
   private mediaCache: Map<string, Partial<MediaItem>> = new Map();
   private mediaUrlCache: Map<string, string> = new Map();
+  private upcomingDetailsCache: Map<string, MediaDetails> = new Map();
   private kpIdCache: Map<string, string> = new Map();
   private animeSeasonMap: Map<string, Map<number, { anilibertyId?: string; yummyId?: string; anime365Id?: string }>> = new Map();
   private animeMirrorLinkCache: Map<string, { yummyId?: string; anilibertyId?: string; anime365Id?: string }> = new Map();
@@ -1647,6 +1663,12 @@ export class RezkaProvider implements IProvider {
     const rating = ratingEl.length ? parseFloat(ratingEl.text().trim()) : undefined;
 
     const isAnnounce = /\/announce\//i.test(url);
+    if (isAnnounce && type === 'films') {
+      const announceHint = `${badgeText} ${infoText}`.toLowerCase();
+      if (/мультсериал|мультфильм/i.test(announceHint)) type = 'cartoons';
+      else if (/аниме/i.test(announceHint)) type = 'animation';
+      else if (/сериал|сезон/i.test(announceHint)) type = 'series';
+    }
     const parsedItem: MediaItem = {
       id,
       title,
@@ -6812,7 +6834,7 @@ export class RezkaProvider implements IProvider {
    * from YummyAnime + Anime365 so users never hit missing seasons or truncated episode lists.
    */
   public async enrichAnimeDetails(details: MediaDetails): Promise<MediaDetails> {
-    if (!details || details.antiBot) return details;
+    if (!details || details.antiBot || details.url?.startsWith('upcoming://')) return details;
     const isAnime =
       details.type === 'animation' ||
       details.genres?.some((g) => /аниме|anime/i.test(g)) ||
@@ -6940,7 +6962,17 @@ export class RezkaProvider implements IProvider {
     }
 
     // Route by explicit item URL/origin FIRST so clicking a Kinogo/HDStudio/Anime item works regardless of activeMirror
-    const explicitUrl = urlOrId.startsWith('http') ? urlOrId : cachedMeta?.url || this.mediaUrlCache.get(urlOrId) || '';
+    const explicitUrl = urlOrId.startsWith('http') || urlOrId.startsWith('upcoming://')
+      ? urlOrId
+      : cachedMeta?.url || this.mediaUrlCache.get(urlOrId) || '';
+
+    if (
+      urlOrId.startsWith('upcoming://') ||
+      explicitUrl.startsWith('upcoming://') ||
+      /^upcoming-(?:tvmaze|wiki)-/i.test(urlOrId)
+    ) {
+      return await this.getUpcomingSyntheticDetails(urlOrId, explicitUrl, cachedMeta);
+    }
 
     if (
       this.isAnimeMirror(urlOrId) ||
@@ -8905,8 +8937,451 @@ export class RezkaProvider implements IProvider {
     });
   }
 
-  public async searchAdvanced(query: string, page = 1): Promise<SearchResult> {
-    const animePromise = page === 1 ? this.searchAnimeMirrors(query) : Promise.resolve([]);
+  private buildUpcomingDetailsFromMeta(
+    urlOrId: string,
+    explicitUrl: string,
+    meta?: Partial<MediaItem>
+  ): MediaDetails {
+    const id = meta?.id || urlOrId;
+    const url = explicitUrl || urlOrId;
+    return {
+      id,
+      title: meta?.title || 'Скоро в кино',
+      origTitle: meta?.origTitle || '',
+      poster: meta?.poster || '',
+      year: meta?.year || new Date().getFullYear() + 1,
+      country: meta?.country || '',
+      genres: meta?.genres || [],
+      type: meta?.type || 'series',
+      description: meta?.info || '',
+      directors: [],
+      actors: [],
+      translators: [],
+      seasons: [],
+      similar: [],
+      url,
+      releaseDate: meta?.releaseDate,
+      isUnreleased: true,
+    };
+  }
+
+  private async resolveReleasedUpcomingToMirror(
+    title?: string,
+    origTitle?: string,
+    type?: ContentType
+  ): Promise<MediaDetails | null> {
+    const query = (title || origTitle || '').trim();
+    if (!query) return null;
+    try {
+      const filterType: SearchFilterType =
+        type === 'series' || type === 'shows'
+          ? 'series'
+          : type === 'cartoons' || type === 'animation'
+            ? 'cartoons'
+            : type === 'films'
+              ? 'films'
+              : 'all';
+      const [kItems, gItems] = await Promise.all([
+        this.searchKinobase(query).catch(() => []),
+        this.searchKinogo(query).catch(() => []),
+      ]);
+      const candidates = this.dedupeMediaItems([...kItems, ...gItems]).filter(
+        (it) =>
+          it.url &&
+          !it.url.startsWith('upcoming://') &&
+          !it.isUnreleased &&
+          (filterType === 'all' || matchesSearchFilterType(it, filterType))
+      );
+      const match = candidates.find(
+        (it) => hasStrongSearchMatch([it], query) || (origTitle ? hasStrongSearchMatch([it], origTitle) : false)
+      );
+      if (!match) return null;
+      const liveDetails = await this.getDetails(match.url, match);
+      if (liveDetails && !liveDetails.antiBot && !liveDetails.isUnreleased) {
+        return liveDetails;
+      }
+    } catch {}
+    return null;
+  }
+
+  private async getUpcomingSyntheticDetails(
+    urlOrId: string,
+    explicitUrl: string,
+    meta?: Partial<MediaItem>
+  ): Promise<MediaDetails> {
+    const direct = this.upcomingDetailsCache.get(urlOrId) || this.upcomingDetailsCache.get(explicitUrl);
+    if (direct) {
+      const relDate = direct.releaseDate ? parseReleaseDate(direct.releaseDate) : null;
+      if (direct.isUnreleased && (!relDate || relDate.getTime() > Date.now())) {
+        return direct;
+      }
+      const resolved = await this.resolveReleasedUpcomingToMirror(direct.title, direct.origTitle, direct.type);
+      if (resolved) return resolved;
+      return direct;
+    }
+
+    const target = explicitUrl || urlOrId;
+    const tvmazeMatch = target.match(/upcoming(?::\/\/|-)tvmaze[/-](\d+)/i);
+    if (tvmazeMatch) {
+      const showId = tvmazeMatch[1];
+      try {
+        const res = await appFetch(`https://api.tvmaze.com/shows/${showId}`, {
+          headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'application/json' },
+          signal: createTimeoutSignal(4000),
+        });
+        if (res.ok) {
+          const show: any = await res.json().catch(() => null);
+          if (show?.id && show?.name) {
+            const now = new Date();
+            const premieredDate = show.premiered ? parseReleaseDate(String(show.premiered)) : null;
+            const isUnreleased =
+              !show.premiered ||
+              (premieredDate !== null && premieredDate.getTime() > now.getTime()) ||
+              show.status === 'In Development' ||
+              show.status === 'To Be Determined';
+            const isCartoon =
+              show.type === 'Animation' ||
+              (Array.isArray(show.genres) && show.genres.some((g: string) => /animation|anime/i.test(g)));
+            const showType: ContentType = isCartoon ? 'cartoons' : 'series';
+            if (!isUnreleased) {
+              const resolved = await this.resolveReleasedUpcomingToMirror(
+                meta?.title || String(show.name),
+                String(show.name),
+                showType
+              );
+              if (resolved) return resolved;
+            }
+            const details: MediaDetails = {
+              id: `upcoming-tvmaze-${show.id}`,
+              title: String(show.name),
+              origTitle: String(show.name),
+              poster: show.image?.original || show.image?.medium || meta?.poster || '',
+              year: premieredDate ? premieredDate.getFullYear() : meta?.year || now.getFullYear() + 1,
+              country: show.network?.country?.name || show.webChannel?.country?.name || meta?.country || '',
+              genres: Array.isArray(show.genres) ? show.genres : meta?.genres || [],
+              type: showType,
+              ratingImdb: typeof show.rating?.average === 'number' ? show.rating.average : undefined,
+              description: typeof show.summary === 'string' ? show.summary.replace(/<[^>]+>/g, '').trim() : '',
+              directors: [],
+              actors: [],
+              translators: [],
+              seasons: [],
+              similar: [],
+              url: `upcoming://tvmaze/${show.id}`,
+              releaseDate: show.premiered ? sanitizeReleaseDate(String(show.premiered)) || String(show.premiered) : meta?.releaseDate,
+              isUnreleased,
+            };
+            this.upcomingDetailsCache.set(details.url!, details);
+            this.upcomingDetailsCache.set(details.id, details);
+            return details;
+          }
+        }
+      } catch {}
+    }
+
+    const wikiMatch = target.match(/upcoming(?::\/\/|-)wiki[/-](\d+)/i);
+    if (wikiMatch) {
+      const pageId = wikiMatch[1];
+      try {
+        const res = await appFetch(
+          `https://ru.wikipedia.org/w/api.php?action=query&pageids=${encodeURIComponent(pageId)}&prop=pageimages|extracts&piprop=thumbnail&pithumbsize=500&exintro=1&explaintext=1&format=json`,
+          {
+            headers: { 'User-Agent': 'HDRezkaDesktop/1.0', Accept: 'application/json' },
+            signal: createTimeoutSignal(4000),
+          }
+        );
+        if (res.ok) {
+          const json: any = await res.json().catch(() => null);
+          const page = json?.query?.pages?.[pageId];
+          if (page && !page.missing) {
+            const parsed = this.parseWikiUpcomingPage(page, meta?.type || 'series');
+            if (parsed) {
+              this.upcomingDetailsCache.set(parsed.details.url!, parsed.details);
+              this.upcomingDetailsCache.set(parsed.details.id, parsed.details);
+              return parsed.details;
+            }
+            // Page exists on Wikipedia but is no longer marked upcoming -> try live mirrors
+            const cleanTitle = String(page.title || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
+            const resolved = await this.resolveReleasedUpcomingToMirror(
+              cleanTitle || meta?.title,
+              meta?.origTitle,
+              meta?.type
+            );
+            if (resolved) return resolved;
+          }
+        }
+      } catch {}
+    }
+
+    return this.buildUpcomingDetailsFromMeta(urlOrId, explicitUrl, meta);
+  }
+
+  private parseWikiUpcomingPage(
+    page: any,
+    fallbackType: ContentType = 'series'
+  ): { item: MediaItem; details: MediaDetails } | null {
+    const rawTitle = String(page?.title || '').trim();
+    const extract = String(page?.extract || '').trim();
+    const pageId = page?.pageid ? String(page.pageid) : '';
+    if (!rawTitle || !pageId || !extract) return null;
+
+    const combined = `${rawTitle} ${extract}`;
+    const isMediaWork = /(?:телесериал|мини-сериал|веб-сериал|сериал|мультсериал|мультфильм|анимационн\w*\s+фильм|фильм|аниме)/i.test(
+      combined
+    );
+    if (!isMediaWork) return null;
+
+    let type: ContentType = fallbackType;
+    if (/мультсериал|мультфильм|анимационн/i.test(combined)) type = 'cartoons';
+    else if (/телесериал|мини-сериал|веб-сериал|сериал/i.test(combined)) type = 'series';
+    else if (/фильм/i.test(combined)) type = 'films';
+
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const yearMatches = Array.from(combined.matchAll(/\b(20\d{2})\b/g)).map((m) => parseInt(m[1], 10));
+    const futureYear = yearMatches.find((y) => y > currentYear && y <= currentYear + 8);
+    const dateMatch = extract.match(
+      /\b(\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\s+20\d{2})\b/i
+    );
+    const releaseDate = dateMatch ? dateMatch[1] : undefined;
+    const parsedReleaseDate = releaseDate ? parseReleaseDate(releaseDate) : null;
+    const hasFutureReleaseDate = Boolean(parsedReleaseDate && parsedReleaseDate.getTime() > now.getTime());
+    const hasAlreadyReleasedWording =
+      /(?:выходил\s+с|премьера\s+состоялась|был\s+выпущен|вышел\s+в\s+прокат|вышедший\s+в)/i.test(extract);
+    const hasUpcomingWording =
+      /(?:предстоящ|запланирован|выйдет|премьера\s+состоится|ожидается|в\s+разработке|анонсирован|должен\s+выйти|намечена?\s+на)/i.test(
+        extract
+      );
+    const isUnreleased = hasFutureReleaseDate || (!hasAlreadyReleasedWording && Boolean(futureYear || hasUpcomingWording));
+    if (!isUnreleased) return null;
+
+    const cleanTitle = rawTitle.replace(/\s*\([^)]*\)\s*$/g, '').trim() || rawTitle;
+    const origMatch = extract.match(/(?:англ\.|ориг\.)\s*([^;)\n—–]{2,70})/i);
+    const origTitle = origMatch ? origMatch[1].replace(/[«»"']/g, '').trim() : '';
+    const year = futureYear || (parsedReleaseDate ? parsedReleaseDate.getFullYear() : undefined) || yearMatches.find((y) => y >= currentYear) || currentYear + 1;
+    const poster = typeof page?.thumbnail?.source === 'string' ? page.thumbnail.source : '';
+
+    const id = `upcoming-wiki-${pageId}`;
+    const url = `upcoming://wiki/${pageId}`;
+    const item: MediaItem = {
+      id,
+      title: cleanTitle,
+      origTitle: origTitle || undefined,
+      url,
+      poster,
+      year,
+      type,
+      info: releaseDate ? `Скоро · ${releaseDate}` : `Скоро · ${year}`,
+      releaseDate,
+      isUnreleased: true,
+    };
+    const details: MediaDetails = {
+      id,
+      title: cleanTitle,
+      origTitle,
+      poster,
+      year,
+      country: '',
+      genres: [],
+      type,
+      description: extract,
+      directors: [],
+      actors: [],
+      translators: [],
+      seasons: [],
+      similar: [],
+      url,
+      releaseDate,
+      isUnreleased: true,
+    };
+    return { item, details };
+  }
+
+  public async searchUpcomingMetadata(query: string, filterType: SearchFilterType = 'all'): Promise<MediaItem[]> {
+    const cleanQ = query.trim();
+    if (!cleanQ || filterType === 'trailers') return [];
+
+    const now = new Date();
+    const queryTokens = cleanQ
+      .toLowerCase()
+      .replace(/[^a-zа-яёіїєґ0-9\s]+/gi, ' ')
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+
+    const matchesQuery = (title: string, origTitle?: string): boolean => {
+      if (queryTokens.length === 0) return true;
+      const hay = `${title} ${origTitle || ''}`.toLowerCase();
+      const matched = queryTokens.filter((tok) => hay.includes(tok)).length;
+      return matched >= Math.max(1, Math.ceil(queryTokens.length * 0.6));
+    };
+
+    const tvMazePromise =
+      filterType === 'all' || filterType === 'series' || filterType === 'cartoons'
+        ? (async (): Promise<MediaItem[]> => {
+            try {
+              const res = await appFetch(
+                `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(cleanQ)}`,
+                {
+                  headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'application/json' },
+                  signal: createTimeoutSignal(3500),
+                }
+              );
+              if (!res.ok) return [];
+              const list: any[] = await res.json().catch(() => []);
+              if (!Array.isArray(list)) return [];
+
+              const out: MediaItem[] = [];
+              for (const entry of list.slice(0, 8)) {
+                const show = entry?.show;
+                if (!show?.id || !show?.name) continue;
+                const premieredDate = show.premiered ? parseReleaseDate(String(show.premiered)) : null;
+                const isUnreleased =
+                  !show.premiered ||
+                  (premieredDate !== null && premieredDate.getTime() > now.getTime()) ||
+                  show.status === 'In Development' ||
+                  show.status === 'To Be Determined';
+                if (!isUnreleased) continue;
+
+                const isCartoon =
+                  show.type === 'Animation' ||
+                  (Array.isArray(show.genres) && show.genres.some((g: string) => /animation|anime/i.test(g)));
+                const itemType: ContentType = isCartoon ? 'cartoons' : 'series';
+                if (filterType !== 'all' && !matchesSearchFilterType({ type: itemType, genres: show.genres }, filterType)) {
+                  continue;
+                }
+                if (!matchesQuery(String(show.name))) continue;
+
+                const id = `upcoming-tvmaze-${show.id}`;
+                const url = `upcoming://tvmaze/${show.id}`;
+                const year = premieredDate ? premieredDate.getFullYear() : now.getFullYear() + 1;
+                const releaseDate = show.premiered ? String(show.premiered) : undefined;
+                const poster = show.image?.medium || show.image?.original || '';
+                const country = show.network?.country?.name || show.webChannel?.country?.name || '';
+                const genres = Array.isArray(show.genres) ? show.genres : [];
+
+                const item: MediaItem = {
+                  id,
+                  title: String(show.name),
+                  origTitle: String(show.name),
+                  url,
+                  poster,
+                  year,
+                  country: country || undefined,
+                  genres,
+                  type: itemType,
+                  rating: typeof show.rating?.average === 'number' ? show.rating.average : undefined,
+                  info: releaseDate ? `Скоро · ${releaseDate}` : `Скоро · ${year}`,
+                  releaseDate,
+                  isUnreleased: true,
+                };
+                const details: MediaDetails = {
+                  id,
+                  title: item.title,
+                  origTitle: item.origTitle || item.title,
+                  poster: show.image?.original || poster,
+                  year,
+                  country,
+                  genres,
+                  type: itemType,
+                  ratingImdb: item.rating,
+                  description: typeof show.summary === 'string' ? show.summary.replace(/<[^>]+>/g, '').trim() : '',
+                  directors: [],
+                  actors: [],
+                  translators: [],
+                  seasons: [],
+                  similar: [],
+                  url,
+                  releaseDate,
+                  isUnreleased: true,
+                };
+                this.mediaCache.set(url, item);
+                this.mediaCache.set(id, item);
+                this.mediaUrlCache.set(id, url);
+                this.upcomingDetailsCache.set(url, details);
+                this.upcomingDetailsCache.set(id, details);
+                out.push(item);
+              }
+              return out;
+            } catch {
+              return [];
+            }
+          })()
+        : Promise.resolve([]);
+
+    const wikiPromise = (async (): Promise<MediaItem[]> => {
+      try {
+        const typeHint =
+          filterType === 'series'
+            ? ' телесериал'
+            : filterType === 'cartoons'
+              ? ' мультфильм'
+              : filterType === 'films'
+                ? ' фильм'
+                : '';
+        const res = await appFetch(
+          `https://ru.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+            `${cleanQ}${typeHint}`
+          )}&gsrlimit=6&prop=pageimages|extracts&piprop=thumbnail&pithumbsize=500&exintro=1&explaintext=1&format=json`,
+          {
+            headers: { 'User-Agent': 'HDRezkaDesktop/1.0', Accept: 'application/json' },
+            signal: createTimeoutSignal(3500),
+          }
+        );
+        if (!res.ok) return [];
+        const json: any = await res.json().catch(() => null);
+        const pages = json?.query?.pages ? Object.values(json.query.pages) : [];
+        const out: MediaItem[] = [];
+        for (const page of pages) {
+          const parsed = this.parseWikiUpcomingPage(
+            page,
+            filterType === 'all' ? 'series' : (filterType as ContentType)
+          );
+          if (!parsed) continue;
+          if (filterType !== 'all' && !matchesSearchFilterType(parsed.item, filterType)) continue;
+          if (!matchesQuery(parsed.item.title, parsed.item.origTitle)) continue;
+
+          this.mediaCache.set(parsed.item.url, parsed.item);
+          this.mediaCache.set(parsed.item.id, parsed.item);
+          this.mediaUrlCache.set(parsed.item.id, parsed.item.url);
+          this.upcomingDetailsCache.set(parsed.details.url!, parsed.details);
+          this.upcomingDetailsCache.set(parsed.details.id, parsed.details);
+          out.push(parsed.item);
+        }
+        return out;
+      } catch {
+        return [];
+      }
+    })();
+
+    const [wikiItems, tvItems] = await Promise.all([wikiPromise, tvMazePromise]);
+    return this.dedupeMediaItems([...wikiItems, ...tvItems]).slice(0, 6);
+  }
+
+  public async searchAdvanced(
+    query: string,
+    page = 1,
+    filterType: SearchFilterType = 'all'
+  ): Promise<SearchResult> {
+    if (filterType === 'trailers') {
+      return { items: [], page: 1, hasMore: false };
+    }
+
+    const filterItems = (list: MediaItem[]): MediaItem[] =>
+      filterType === 'all' ? list : list.filter((it) => matchesSearchFilterType(it, filterType));
+
+    const finalize = async (rawItems: MediaItem[], resPage: number, hasMore: boolean): Promise<SearchResult> => {
+      let filtered = filterItems(rawItems);
+      if (page === 1 && !hasStrongSearchMatch(filtered, query)) {
+        const upcoming = await this.searchUpcomingMetadata(query, filterType);
+        if (upcoming.length > 0) {
+          filtered = this.dedupeMediaItems([...upcoming, ...filtered]);
+        }
+      }
+      return { items: filtered, page: resPage, hasMore };
+    };
+
+    const includeAnime = page === 1 && (filterType === 'all' || filterType === 'cartoons');
+    const animePromise = includeAnime ? this.searchAnimeMirrors(query) : Promise.resolve([]);
     if (this.isKinobase() || this.isKinogo() || this.isHdStudio()) {
       const backupOrigin = this.getKinobaseOrigin().includes('kinovod.pro')
         ? 'https://kinobase.org'
@@ -8925,7 +9400,7 @@ export class RezkaProvider implements IProvider {
           : [...kItems, ...kvItems, ...gItems, ...hItems, ...animeItems];
       const merged = this.dedupeMediaItems(primary);
       if (merged.length > 0) {
-        return { items: merged, page: 1, hasMore: false };
+        return await finalize(merged, 1, false);
       }
     }
     try {
@@ -8948,11 +9423,7 @@ export class RezkaProvider implements IProvider {
         const animeItems = await animePromise;
         const merged = this.dedupeMediaItems([...items, ...animeItems]);
         const hasMore = $('.b-navigation__next, a:contains("Вперед"), a:contains("Вперёд")').length > 0;
-        return {
-          items: merged,
-          page,
-          hasMore,
-        };
+        return await finalize(merged, page, hasMore);
       }
     } catch {}
 
@@ -8965,7 +9436,7 @@ export class RezkaProvider implements IProvider {
     ]);
     const combinedAdv = this.dedupeMediaItems([...kItems, ...gItems, ...hItems, ...animeItems]);
     if (combinedAdv.length > 0) {
-      return { items: combinedAdv, page: 1, hasMore: false };
+      return await finalize(combinedAdv, 1, false);
     }
 
     const fastResults = await this.searchFast(query);
@@ -9009,16 +9480,79 @@ export class RezkaProvider implements IProvider {
       }
     }
 
-    return {
-      items,
-      page: 1,
-      hasMore: false,
-    };
+    return await finalize(items, 1, false);
   }
 
   /**
-   * Resolves a playable YouTube/embed trailer for a specific movie/series/anime.
-   * Priority: explicit trailerUrl -> HDRezka official gettrailervideo AJAX -> YouTube search extraction.
+   * Searches playable trailers via Rutube public API (played natively in TrailerModal, zero YouTube iframe).
+   */
+  public async searchTrailers(query: string): Promise<TrailerSearchItem[]> {
+    const cleanQ = query.trim();
+    if (!cleanQ) return [];
+
+    const hasTrailerWord = /трейлер|тизер|trailer|teaser/i.test(cleanQ);
+    const queries = hasTrailerWord
+      ? [cleanQ]
+      : [`${cleanQ} трейлер`, `${cleanQ} тизер`];
+
+    const titleTokens = cleanQ
+      .toLowerCase()
+      .replace(/трейлер|тизер|trailer|teaser/gi, ' ')
+      .replace(/[^a-zа-яёіїєґ0-9\s]+/gi, ' ')
+      .split(/\s+/)
+      .filter((tok) => tok.length >= 2);
+    const yearMatch = cleanQ.match(/\b(19\d{2}|20\d{2})\b/);
+    const queryYear = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
+
+    const seen = new Set<string>();
+    const scored: Array<{ item: TrailerSearchItem; score: number }> = [];
+
+    for (const q of queries) {
+      try {
+        const searchRes = await appFetch(
+          `https://rutube.ru/api/search/video/?query=${encodeURIComponent(q)}&format=json`,
+          {
+            headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'application/json' },
+            signal: createTimeoutSignal(6000),
+          }
+        );
+        if (!searchRes.ok) continue;
+        const searchJson: any = await searchRes.json().catch(() => null);
+        const results: any[] = Array.isArray(searchJson?.results) ? searchJson.results : [];
+        for (const r of results) {
+          const vidId = r?.id ? String(r.id) : '';
+          if (!vidId || r?.is_hidden || r?.is_deleted || seen.has(vidId)) continue;
+          const score = scoreTrailerCandidate(r, titleTokens, queryYear);
+          if (score <= -20) continue;
+          seen.add(vidId);
+          const itemTitle = String(r.title || '').trim();
+          const itemYearMatch = itemTitle.match(/\b(19\d{2}|20\d{2})\b/);
+          scored.push({
+            score,
+            item: {
+              id: vidId,
+              title: itemTitle,
+              poster: typeof r.thumbnail_url === 'string' ? r.thumbnail_url : '',
+              duration: typeof r.duration === 'number' && r.duration > 0 ? r.duration : undefined,
+              year: itemYearMatch ? parseInt(itemYearMatch[1], 10) : undefined,
+              publishedAt: typeof r.publication_ts === 'string' ? r.publication_ts : undefined,
+              source: 'Rutube',
+            },
+          });
+        }
+        if (scored.length >= 8) break;
+      } catch {}
+    }
+
+    return scored
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 16)
+      .map((s) => s.item);
+  }
+
+  /**
+   * Resolves a playable direct HLS/MP4 trailer stream for a specific movie/series/anime or Rutube video ID.
+   * Plays natively in our app's <video> + hls.js player (zero YouTube iframe).
    */
   public async getTrailer(params: {
     mediaId?: string;
@@ -9028,7 +9562,35 @@ export class RezkaProvider implements IProvider {
     url?: string;
     lang?: string;
     trailerUrl?: string;
+    type?: ContentType;
+    rutubeId?: string;
   }): Promise<TrailerResult | null> {
+    // 0. Direct Rutube video ID (e.g. clicked from Search -> Trailers)
+    if (params.rutubeId && params.rutubeId.trim()) {
+      try {
+        const optRes = await appFetch(
+          `https://rutube.ru/api/play/options/${encodeURIComponent(params.rutubeId.trim())}/?no_404=true&referer=https://rutube.ru&format=json`,
+          {
+            headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'application/json' },
+            signal: createTimeoutSignal(5000),
+          }
+        );
+        if (optRes.ok) {
+          const optJson: any = await optRes.json().catch(() => null);
+          const streamUrl = String(optJson?.video_balancer?.m3u8 || optJson?.video_balancer?.default || '').trim();
+          if (streamUrl && /^https?:\/\//i.test(streamUrl)) {
+            return {
+              streamUrl,
+              isHls: /\.m3u8(?:$|[?#])/i.test(streamUrl),
+              poster: typeof optJson?.thumbnail_url === 'string' ? optJson.thumbnail_url : undefined,
+              title: params.title,
+            };
+          }
+        }
+      } catch {}
+      return null;
+    }
+
     // 1. Direct video stream URL already known on details (.m3u8 / .mp4 / .webm)
     if (params.trailerUrl && /\.(?:m3u8|mp4|webm)(?:$|[?#])/i.test(params.trailerUrl.trim())) {
       const streamUrl = params.trailerUrl.trim().startsWith('//')
@@ -9051,35 +9613,27 @@ export class RezkaProvider implements IProvider {
 
     const yearStr = params.year && params.year > 1900 ? ` ${params.year}` : '';
     const queries = [
+      ...(params.type === 'series'
+        ? [`${primaryTitle} сериал${yearStr} трейлер`, ...(yearStr ? [`${primaryTitle} сериал трейлер`] : [])]
+        : params.type === 'cartoons'
+          ? [`${primaryTitle}${yearStr} мультфильм трейлер`]
+          : []),
       `${primaryTitle}${yearStr} трейлер`,
       ...(yearStr ? [`${primaryTitle} трейлер`] : []),
-      ...(secondaryTitle ? [`${secondaryTitle}${yearStr} trailer`, `${secondaryTitle} трейлер`] : []),
+      ...(secondaryTitle
+        ? [
+            ...(params.type === 'series' ? [`${secondaryTitle} series${yearStr} trailer`] : []),
+            `${secondaryTitle}${yearStr} trailer`,
+            `${secondaryTitle} трейлер`,
+          ]
+        : []),
     ];
 
     const titleTokens = `${primaryTitle} ${secondaryTitle}`
       .toLowerCase()
       .replace(/[^a-zа-яёіїєґ0-9\s]+/gi, ' ')
       .split(/\s+/)
-      .filter((tok) => tok.length >= 3);
-
-    const scoreCandidate = (item: any): number => {
-      const t = String(item?.title || '').toLowerCase();
-      const dur = Number(item?.duration || 0);
-      if (!item?.id || !t) return -1000;
-      let score = 0;
-      if (dur >= 30 && dur <= 360) score += 60;
-      else if (dur >= 15 && dur <= 480) score += 20;
-      else score -= 80;
-      if (/официальн\w*\s+трейлер|official\s+trailer|русск\w*\s+трейлер/i.test(t)) score += 70;
-      else if (/трейлер|тизер|trailer|teaser/i.test(t)) score += 45;
-      else score -= 60;
-      if (/обзор|разбор|реакция|мнение|серия\s*\d|смотреть\s+онлайн|полностью|саундтрек|ost\b/i.test(t)) score -= 90;
-      for (const tok of titleTokens) {
-        if (t.includes(tok)) score += 25;
-      }
-      if (yearStr && t.includes(String(params.year))) score += 20;
-      return score;
-    };
+      .filter((tok) => tok.length >= 2);
 
     const triedIds = new Set<string>();
     for (const q of queries) {
@@ -9098,7 +9652,7 @@ export class RezkaProvider implements IProvider {
 
         const ranked = results
           .filter((r) => r?.id && !r?.is_hidden && !r?.is_deleted && !triedIds.has(String(r.id)))
-          .map((r) => ({ item: r, score: scoreCandidate(r) }))
+          .map((r) => ({ item: r, score: scoreTrailerCandidate(r, titleTokens, params.year) }))
           .filter((x) => x.score > -20)
           .sort((a, b) => b.score - a.score)
           .slice(0, 3);

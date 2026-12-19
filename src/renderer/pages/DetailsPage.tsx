@@ -475,6 +475,7 @@ export const DetailsPage: React.FC = () => {
             url: details.url,
             lang: uiLanguage,
             trailerUrl: details.trailerUrl,
+            type: details.type,
           })
         : null;
       if (reqSeq !== trailerReqSeqRef.current) return;

@@ -674,9 +674,17 @@ export function registerIpcHandlers(): void {
     return await provider.searchFast(query);
   });
 
-  ipcMain.handle(IPC_CHANNELS.SEARCH_ADVANCED, async (_, query: string, page = 1) => {
+  ipcMain.handle(IPC_CHANNELS.SEARCH_ADVANCED, async (_, query: string, page = 1, filterType: any = 'all') => {
     const provider = providerManager.getProvider();
-    return await provider.searchAdvanced(query, page);
+    return await provider.searchAdvanced(query, page, filterType);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SEARCH_TRAILERS, async (_, query: string) => {
+    const provider = providerManager.getProvider() as any;
+    if (typeof provider.searchTrailers === 'function') {
+      return await provider.searchTrailers(query);
+    }
+    return [];
   });
 
   ipcMain.handle(IPC_CHANNELS.TRANSLATE_TITLES, async (_, titles: string[], targetLang: 'ru' | 'uk' | 'en') => {
