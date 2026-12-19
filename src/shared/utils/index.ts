@@ -1,4 +1,5 @@
-import type { Season } from '../types';
+import type { MediaDetails, Season, StreamData, Translator, WishlistItem } from '../types';
+import { isCamRipText } from '../constants';
 
 export function formatDuration(seconds: number): string {
   if (isNaN(seconds) || seconds < 0) return '00:00';
@@ -1607,4 +1608,279 @@ export function mergeSeasons(...seasonLists: Array<Season[] | undefined>): Seaso
       title: s.title,
       episodes: Array.from(s.episodes.values()).sort((a, b) => a.episodeId - b.episodeId),
     }));
+}
+
+const MONTH_NAME_TO_INDEX: Record<string, number> = {
+  // Russian
+  янв: 0, январь: 0, января: 0,
+  фев: 1, февраль: 1, февраля: 1,
+  мар: 2, март: 2, марта: 2,
+  апр: 3, апрель: 3, апреля: 3,
+  май: 4, мая: 4,
+  июн: 5, июнь: 5, июня: 5,
+  июл: 6, июль: 6, июля: 6,
+  авг: 7, август: 7, августа: 7,
+  сен: 8, сентябрь: 8, сентября: 8,
+  окт: 9, октябрь: 9, октября: 9,
+  ноя: 10, ноябрь: 10, ноября: 10,
+  дек: 11, декабрь: 11, декабря: 11,
+  // Ukrainian
+  січ: 0, січень: 0, січня: 0,
+  лют: 1, лютий: 1, лютого: 1,
+  бер: 2, березень: 2, березня: 2,
+  кві: 3, квітень: 3, квітня: 3,
+  тра: 4, травень: 4, травня: 4,
+  чер: 5, червень: 5, червня: 5,
+  лип: 6, липень: 6, липня: 6,
+  сер: 7, серпень: 7, серпня: 7,
+  вер: 8, вересень: 8, вересня: 8,
+  жов: 9, жовтень: 9, жовтня: 9,
+  лис: 10, листопад: 10, листопада: 10,
+  гру: 11, грудень: 11, грудня: 11,
+  // English
+  jan: 0, january: 0,
+  feb: 1, february: 1,
+  mar: 2, march: 2,
+  apr: 3, april: 3,
+  may: 4,
+  jun: 5, june: 5,
+  jul: 6, july: 6,
+  aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8,
+  oct: 9, october: 9,
+  nov: 10, november: 10,
+  dec: 11, december: 11,
+};
+
+function buildValidatedDate(year: number, monthIndex: number, day: number): Date | null {
+  if (!Number.isFinite(year) || year < 1900 || year > 2100) return null;
+  if (monthIndex < 0 || monthIndex > 11 || day < 1 || day > 31) return null;
+  const d = new Date(year, monthIndex, day, 12, 0, 0, 0);
+  if (d.getFullYear() !== year || d.getMonth() !== monthIndex || d.getDate() !== day) return null;
+  return d;
+}
+
+/** Parses Russian, Ukrainian, English, ISO (YYYY-MM-DD), or DD.MM.YYYY release dates. */
+export function parseReleaseDate(raw?: string): Date | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const text = raw.replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+
+  // ISO: 2026-12-18
+  const iso = text.match(/\b(19\d{2}|20\d{2})-(\d{1,2})-(\d{1,2})\b/);
+  if (iso) {
+    return buildValidatedDate(parseInt(iso[1], 10), parseInt(iso[2], 10) - 1, parseInt(iso[3], 10));
+  }
+
+  // DD.MM.YYYY or DD/MM/YYYY
+  const dmy = text.match(/\b(\d{1,2})[./](\d{1,2})[./](19\d{2}|20\d{2})\b/);
+  if (dmy) {
+    return buildValidatedDate(parseInt(dmy[3], 10), parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10));
+  }
+
+  // "18 декабря 2026" / "7 января 2027" / "18 Dec 2026"
+  const dayMonthYear = text.match(/\b(\d{1,2})\s+([a-zа-яёіїєґ]+)\.?\s*,?\s*(19\d{2}|20\d{2})\b/i);
+  if (dayMonthYear) {
+    const mIdx = MONTH_NAME_TO_INDEX[dayMonthYear[2].toLowerCase()];
+    if (mIdx !== undefined) {
+      return buildValidatedDate(parseInt(dayMonthYear[3], 10), mIdx, parseInt(dayMonthYear[1], 10));
+    }
+  }
+
+  // "December 18, 2026"
+  const monthDayYear = text.match(/\b([a-zа-яёіїєґ]+)\.?\s+(\d{1,2})\s*,?\s*(19\d{2}|20\d{2})\b/i);
+  if (monthDayYear) {
+    const mIdx = MONTH_NAME_TO_INDEX[monthDayYear[1].toLowerCase()];
+    if (mIdx !== undefined) {
+      return buildValidatedDate(parseInt(monthDayYear[3], 10), mIdx, parseInt(monthDayYear[2], 10));
+    }
+  }
+
+  return null;
+}
+
+const UPCOMING_STATUS_RE =
+  /(?:скоро|анонс|ожидается|ещ[её]\s+не\s+вышел|не\s+вышел|в\s+кино\s+с|только\s+трейлер|трейлер|coming\s+soon|announcement|unreleased)/i;
+const PLACEHOLDER_TRANSLATOR_RE = /^оригинал\s*\/\s*по\s+умолчанию$/i;
+const PLACEHOLDER_RELEASE_DATE_RE =
+  /^(?:неизвестно|невідомо|unknown|tba|tbd|n\/?a|нет|скоро|—|-|\?+|(?:19|20)\d{2}\s*(?:г\.?|год[а]?)?)$/i;
+const CLEAN_DIGITAL_QUALITY_RE =
+  /\b(?:web-?dl|web-?rip|bd-?rip|blu-?ray|hd-?rip|hd-?tv|dvd-?rip|4k|uhd|2160p?|1440p?|1080p?|720p?)\b/i;
+
+/** Strips placeholder values ("Неизвестно", "-", bare 4-digit year) from scraped release dates. */
+export function sanitizeReleaseDate(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned || PLACEHOLDER_RELEASE_DATE_RE.test(cleaned)) return '';
+  return cleaned;
+}
+
+export function hasRealCleanTranslator(translators?: Translator[]): boolean {
+  if (!Array.isArray(translators) || translators.length === 0) return false;
+  return translators.some((tr) => {
+    if (!tr || tr.camrip || isCamRipText(tr.name)) return false;
+    if (tr.id === 0 && PLACEHOLDER_TRANSLATOR_RE.test((tr.name || '').trim())) return false;
+    return true;
+  });
+}
+
+/** Determines whether a movie/series has not yet been released in watchable HD quality. */
+export function detectUnreleasedMedia(params: {
+  year?: number;
+  releaseDate?: string;
+  statusText?: string;
+  qualityText?: string;
+  hasPlayableStream?: boolean;
+  translators?: Translator[];
+  antiBot?: boolean;
+  now?: Date;
+}): boolean {
+  if (params.antiBot) return false;
+  const now = params.now || new Date();
+  const currentYear = now.getFullYear();
+  const hasCleanTr = hasRealCleanTranslator(params.translators);
+  const hasStream = Boolean(params.hasPlayableStream);
+  const qualityIsCamRip = Boolean(params.qualityText && isCamRipText(params.qualityText));
+  const qualityIsCleanDigital = Boolean(
+    params.qualityText && !qualityIsCamRip && CLEAN_DIGITAL_QUALITY_RE.test(params.qualityText)
+  );
+
+  // Explicit TS/CAMRip quality on a current or future year release with no clean voiceover -> not released in good quality.
+  if (qualityIsCamRip && !hasCleanTr && params.year && params.year >= currentYear) {
+    return true;
+  }
+
+  // If a real non-CamRip stream/player and either a clean voiceover or clean digital quality badge exist, it is watchable.
+  if (hasStream && !qualityIsCamRip && (hasCleanTr || qualityIsCleanDigital)) {
+    return false;
+  }
+
+  if (params.statusText && UPCOMING_STATUS_RE.test(params.statusText) && !hasStream) {
+    return true;
+  }
+
+  const parsedDate = parseReleaseDate(params.releaseDate);
+  if (parsedDate && parsedDate.getTime() > now.getTime() && (!hasStream || qualityIsCamRip)) {
+    return true;
+  }
+
+  if (params.year && params.year > currentYear && !hasStream) {
+    return true;
+  }
+
+  if (params.year && params.year === currentYear && !hasStream && !hasCleanTr && !qualityIsCleanDigital) {
+    return true;
+  }
+
+  return false;
+}
+
+function qualityScore(label: string): number {
+  const lower = label.toLowerCase();
+  if (lower.includes('2160') || lower.includes('4k') || lower.includes('uhd')) return 2160;
+  if (lower.includes('1440')) return 1440;
+  if (lower.includes('1080') && lower.includes('ultra')) return 1081;
+  if (lower.includes('1080') || lower.includes('fhd') || lower.includes('full')) return 1080;
+  if (lower.includes('720')) return 720;
+  const numMatch = lower.match(/\b(\d{3,4})p\b/);
+  if (numMatch) return parseInt(numMatch[1], 10);
+  if (/^(?:auto|hd|hls)$/i.test(lower.trim())) return 720;
+  return 0;
+}
+
+/** Checks whether a StreamData response contains a clean, non-CamRip HD (>= 720p) stream. */
+export function hasGoodQualityStream(
+  streamData?: StreamData | null
+): { available: boolean; bestQuality?: string } {
+  if (!streamData || !Array.isArray(streamData.streams) || streamData.streams.length === 0) {
+    return { available: false };
+  }
+  if (isCamRipText(streamData.sourceName)) {
+    return { available: false };
+  }
+
+  let bestScore = 0;
+  let bestLabel: string | undefined;
+
+  for (const s of streamData.streams) {
+    if (!s || (!s.hls && !s.mp4)) continue;
+    const q = (s.quality || '').trim();
+    if (isCamRipText(q)) continue;
+    const score = qualityScore(q);
+    if (score >= 720 && score > bestScore) {
+      bestScore = score;
+      bestLabel = q === 'Auto' || q === 'auto' ? 'HD' : q || 'HD';
+    }
+  }
+
+  return bestScore >= 720 ? { available: true, bestQuality: bestLabel || 'HD' } : { available: false };
+}
+
+/** Probes a single wishlisted item to verify whether it is now available in clean HD quality. */
+export async function checkWishlistItemAvailability(
+  item: WishlistItem,
+  api: {
+    getDetails: (urlOrId: string, meta?: any) => Promise<MediaDetails>;
+    getStream: (params: {
+      mediaId: string;
+      translatorId: number;
+      season?: number;
+      episode?: number;
+      title?: string;
+      origTitle?: string;
+      year?: number;
+      translatorName?: string;
+    }) => Promise<StreamData>;
+  }
+): Promise<{ available: boolean; bestQuality?: string; releaseDate?: string }> {
+  try {
+    const details = await api.getDetails(item.url || item.mediaId, {
+      id: item.mediaId,
+      title: item.title,
+      origTitle: item.origTitle,
+      poster: item.poster,
+      year: item.year,
+      type: item.type,
+      url: item.url,
+    });
+    const cleanDate = sanitizeReleaseDate(details?.releaseDate) || sanitizeReleaseDate(item.releaseDate) || undefined;
+    if (!details || details.antiBot || details.isUnreleased) {
+      return { available: false, releaseDate: cleanDate };
+    }
+
+    const allTranslators = Array.isArray(details.translators) ? details.translators : [];
+    const cleanTranslators = allTranslators.filter(
+      (tr) => tr && !tr.camrip && !isCamRipText(tr.name)
+    );
+    // If every listed voiceover is CamRip/TS, do not probe or notify as HD.
+    if (allTranslators.length > 0 && cleanTranslators.length === 0) {
+      return { available: false, releaseDate: cleanDate };
+    }
+
+    const chosenTr =
+      cleanTranslators.find((tr) => tr.id === details.currentTranslatorId) ||
+      cleanTranslators[0];
+
+    const firstSeason = Array.isArray(details.seasons) && details.seasons.length > 0 ? details.seasons[0] : undefined;
+    const firstEpisode = firstSeason?.episodes?.[0];
+
+    const stream = await api.getStream({
+      mediaId: details.id || item.mediaId,
+      translatorId: chosenTr?.id ?? details.currentTranslatorId ?? 0,
+      ...(firstSeason && firstEpisode ? { season: firstSeason.id, episode: firstEpisode.episodeId } : {}),
+      title: details.title || item.title,
+      origTitle: details.origTitle || item.origTitle,
+      year: details.year || item.year,
+      translatorName: chosenTr?.name,
+    });
+
+    const check = hasGoodQualityStream(stream);
+    return {
+      available: check.available,
+      bestQuality: check.bestQuality,
+      releaseDate: cleanDate,
+    };
+  } catch {
+    return { available: false, releaseDate: sanitizeReleaseDate(item.releaseDate) || undefined };
+  }
 }

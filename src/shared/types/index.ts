@@ -130,6 +130,8 @@ export interface MediaDetails {
   reviews?: MediaReview[];
   url?: string;
   trailerUrl?: string;
+  releaseDate?: string;
+  isUnreleased?: boolean;
   antiBot?: boolean; // site page was behind the bot check; translators are unknown until the user passes it
 }
 
@@ -175,6 +177,21 @@ export interface FavoriteItem {
   year?: number;
   rating?: number;
   addedAt: number;
+}
+
+export interface WishlistItem {
+  mediaId: string;
+  title: string;
+  origTitle?: string;
+  poster: string;
+  type: ContentType;
+  year?: number;
+  url?: string;
+  releaseDate?: string;
+  addedAt: number;
+  lastCheckedAt?: number;
+  notifiedAt?: number;
+  notifiedQuality?: string;
 }
 
 export interface Collection {
@@ -314,6 +331,7 @@ export interface UserSettings {
   hotkeys: HotkeysConfig;
   subtitleStyle?: SubtitleStyle;
   interests?: UserInterestsProfile;
+  wishlist?: WishlistItem[];
   sync?: SyncConfig;
   app: {
     autoLaunch: boolean;

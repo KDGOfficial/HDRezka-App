@@ -258,6 +258,33 @@ export const App: React.FC = () => {
     loadFavorites,
   ]);
 
+  // Background Wishlist HD Release Checker: checks awaited unreleased movies and notifies when HD appears
+  const hasPendingWishlist = Boolean(settings.wishlist?.some((w) => !w.notifiedAt));
+  useEffect(() => {
+    if (!settingsLoaded || !hasPendingWishlist) return;
+    const runCheck = () => {
+      useSettingsStore.getState().checkWishlistReleases({
+        onOpenMedia: (item) => {
+          useMediaStore.getState().openDetails(item.url || item.mediaId, {
+            id: item.mediaId,
+            title: item.title,
+            origTitle: item.origTitle,
+            poster: item.poster,
+            type: item.type,
+            year: item.year,
+            url: item.url || item.mediaId,
+          });
+        },
+      });
+    };
+    const startupTimer = setTimeout(runCheck, 25_000);
+    const periodicTimer = setInterval(runCheck, 60 * 60 * 1000);
+    return () => {
+      clearTimeout(startupTimer);
+      clearInterval(periodicTimer);
+    };
+  }, [settingsLoaded, hasPendingWishlist]);
+
   // Restore scroll position after page/history transitions (keeps scroll intact when returning from Details)
   useEffect(() => {
     if (pendingScrollTop === null) return;
@@ -627,6 +654,15 @@ export const App: React.FC = () => {
           <div className="flex-1 min-w-0 text-left">
             <div className="text-xs font-extrabold text-white leading-snug">{globalNotice.title}</div>
             <p className="text-[11px] text-zinc-200/90 mt-1 leading-relaxed">{globalNotice.message}</p>
+            {globalNotice.actionLabel && globalNotice.onAction && (
+              <button
+                type="button"
+                onClick={globalNotice.onAction}
+                className="mt-2 inline-flex items-center px-3 py-1 rounded-full btn-ember text-white text-[11px] font-extrabold cursor-pointer"
+              >
+                {globalNotice.actionLabel}
+              </button>
+            )}
           </div>
           <button
             type="button"

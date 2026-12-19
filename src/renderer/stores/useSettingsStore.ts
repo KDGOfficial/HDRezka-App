@@ -7,9 +7,11 @@ import {
   ContentType,
   UserInterestsProfile,
   UserProfile,
+  WishlistItem,
 } from '../../shared/types';
 import { DEFAULT_USER_SETTINGS, ANIME_MIRROR_SEEDS, OPEN_MIRROR_SEEDS } from '../../shared/constants';
 import { cacheWinterThemeMode } from '../../shared/winterTheme';
+import { checkWishlistItemAvailability, sanitizeReleaseDate } from '../../shared/utils';
 import { getTranslation } from '../i18n';
 import {
   InteractionKind,
@@ -46,7 +48,14 @@ interface SettingsState {
 
   // Google Drive Reminder & Global Warning Toast
   isGDriveReminderOpen: boolean;
-  globalNotice: { type: 'warning' | 'info' | 'success'; title: string; message: string } | null;
+  globalNotice: {
+    type: 'warning' | 'info' | 'success';
+    title: string;
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null;
+  isCheckingWishlist: boolean;
 
   loadSettings: () => Promise<void>;
   updateSettings: (newSettings: Partial<UserSettings>) => Promise<void>;
@@ -58,8 +67,23 @@ interface SettingsState {
   setProfileModalOpen: (open: boolean) => void;
   bumpLibraryRevision: () => void;
   setGDriveReminderOpen: (open: boolean) => void;
-  showGlobalNotice: (notice: { type: 'warning' | 'info' | 'success'; title: string; message: string }, durationMs?: number) => void;
+  showGlobalNotice: (
+    notice: {
+      type: 'warning' | 'info' | 'success';
+      title: string;
+      message: string;
+      actionLabel?: string;
+      onAction?: () => void;
+    },
+    durationMs?: number
+  ) => void;
   dismissGlobalNotice: () => void;
+  toggleWishlist: (item: Omit<WishlistItem, 'addedAt'>) => Promise<boolean>;
+  removeFromWishlist: (mediaId: string) => Promise<void>;
+  checkWishlistReleases: (options?: {
+    force?: boolean;
+    onOpenMedia?: (item: WishlistItem) => void;
+  }) => Promise<WishlistItem[]>;
   setInterestsModalOpen: (open: boolean) => void;
   saveUserInterests: (favoriteGenres: string[], favoriteTypes: ContentType[], completed?: boolean) => Promise<void>;
   recordTasteSignal: (
@@ -116,6 +140,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   isGDriveReminderOpen: false,
   globalNotice: null,
+  isCheckingWishlist: false,
 
   loadSettings: async () => {
     if (window.api) {
@@ -252,6 +277,159 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       globalNoticeTimer = null;
     }
     set({ globalNotice: null });
+  },
+
+  toggleWishlist: async (item) => {
+    const current = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+    const exists = current.some((w) => w.mediaId === item.mediaId);
+    let next: WishlistItem[];
+    if (exists) {
+      next = current.filter((w) => w.mediaId !== item.mediaId);
+    } else {
+      const cleanDate = sanitizeReleaseDate(item.releaseDate) || undefined;
+      next = [{ ...item, releaseDate: cleanDate, addedAt: Date.now() }, ...current];
+      try {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          Notification.requestPermission().catch(() => {});
+        }
+      } catch {}
+    }
+    await get().updateSettings({ wishlist: next });
+    return !exists;
+  },
+
+  removeFromWishlist: async (mediaId) => {
+    const current = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+    const next = current.filter((w) => w.mediaId !== mediaId);
+    if (next.length !== current.length) {
+      await get().updateSettings({ wishlist: next });
+    }
+  },
+
+  checkWishlistReleases: async (options) => {
+    if (get().isCheckingWishlist || typeof window === 'undefined' || !window.api?.getDetails || !window.api?.getStream) {
+      return [];
+    }
+    const list = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+    const now = Date.now();
+    const minIntervalMs = 30 * 60 * 1000;
+    const candidates = list
+      .filter((item) => !item.notifiedAt && (options?.force || !item.lastCheckedAt || now - item.lastCheckedAt >= minIntervalMs))
+      .sort((a, b) => (a.lastCheckedAt || 0) - (b.lastCheckedAt || 0))
+      .slice(0, options?.force ? 10 : 5);
+    if (candidates.length === 0) {
+      if (options?.force) {
+        const t = getTranslation();
+        get().showGlobalNotice(
+          { type: 'info', title: t.favorites.wishlistCheckNoneTitle, message: t.favorites.wishlistCheckNoneMsg },
+          5000
+        );
+      }
+      return [];
+    }
+
+    set({ isCheckingWishlist: true });
+    const newlyReleased: WishlistItem[] = [];
+    try {
+      const updatedMap = new Map<string, WishlistItem>();
+      for (let i = 0; i < candidates.length; i++) {
+        const item = candidates[i];
+        const res = await checkWishlistItemAvailability(item, {
+          getDetails: window.api.getDetails,
+          getStream: window.api.getStream,
+        });
+        const checkedAt = Date.now();
+        if (res.available) {
+          const updatedItem: WishlistItem = {
+            ...item,
+            releaseDate: res.releaseDate || item.releaseDate,
+            lastCheckedAt: checkedAt,
+            notifiedAt: checkedAt,
+            notifiedQuality: res.bestQuality || 'HD',
+          };
+          updatedMap.set(item.mediaId, updatedItem);
+          newlyReleased.push(updatedItem);
+        } else {
+          updatedMap.set(item.mediaId, {
+            ...item,
+            releaseDate: res.releaseDate || item.releaseDate,
+            lastCheckedAt: checkedAt,
+          });
+        }
+        if (i < candidates.length - 1) {
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+      }
+
+      if (updatedMap.size > 0) {
+        const latestList = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+        const merged = latestList.map((entry) => updatedMap.get(entry.mediaId) || entry);
+        await get().updateSettings({ wishlist: merged });
+      }
+
+      if (newlyReleased.length > 0) {
+        const t = getTranslation();
+        const first = newlyReleased[0];
+        const qualityLabel = first.notifiedQuality || 'HD';
+        const title = t.favorites.wishlistNotifyTitle;
+        const body = t.favorites.wishlistNotifyBody
+          .replace('{title}', first.title)
+          .replace('{quality}', qualityLabel);
+
+        get().showGlobalNotice(
+          {
+            type: 'success',
+            title,
+            message: body,
+            actionLabel: options?.onOpenMedia ? t.favorites.wishlistOpenBtn : undefined,
+            onAction: options?.onOpenMedia
+              ? () => {
+                  get().dismissGlobalNotice();
+                  options.onOpenMedia?.(first);
+                }
+              : undefined,
+          },
+          15000
+        );
+
+        // Send OS desktop notification for each newly released movie
+        try {
+          if (typeof Notification !== 'undefined') {
+            const sendNative = () => {
+              for (const rel of newlyReleased) {
+                const nBody = t.favorites.wishlistNotifyBody
+                  .replace('{title}', rel.title)
+                  .replace('{quality}', rel.notifiedQuality || 'HD');
+                const n = new Notification(title, { body: nBody });
+                if (options?.onOpenMedia) {
+                  n.onclick = () => {
+                    try { window.focus(); } catch {}
+                    options.onOpenMedia?.(rel);
+                  };
+                }
+              }
+            };
+            if (Notification.permission === 'granted') {
+              sendNative();
+            } else if (Notification.permission === 'default') {
+              Notification.requestPermission().then((perm) => {
+                if (perm === 'granted') sendNative();
+              }).catch(() => {});
+            }
+          }
+        } catch {}
+      } else if (options?.force) {
+        const t = getTranslation();
+        get().showGlobalNotice(
+          { type: 'info', title: t.favorites.wishlistCheckNoneTitle, message: t.favorites.wishlistCheckNoneMsg },
+          5000
+        );
+      }
+
+      return newlyReleased;
+    } finally {
+      set({ isCheckingWishlist: false });
+    }
   },
 
   updateSettings: async (newSettings) => {

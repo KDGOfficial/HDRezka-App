@@ -1,0 +1,465 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const esbuild = require('esbuild');
+
+function loadTs(relPath) {
+  const res = esbuild.buildSync({
+    entryPoints: [path.resolve(__dirname, '..', relPath)],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    write: false,
+    external: ['electron', 'sql.js', 'cheerio'],
+  });
+  const mod = { exports: {} };
+  new Function('exports', 'require', 'module', res.outputFiles[0].text)(mod.exports, require, mod);
+  return mod.exports;
+}
+
+test('parseReleaseDate parses Russian, Ukrainian, English, ISO, and dotted dates and rejects invalid ones', () => {
+  const { parseReleaseDate } = loadTs('src/shared/utils/index.ts');
+
+  const ru = parseReleaseDate('18 декабря 2026');
+  assert.ok(ru instanceof Date);
+  assert.equal(ru.getFullYear(), 2026);
+  assert.equal(ru.getMonth(), 11);
+  assert.equal(ru.getDate(), 18);
+
+  const uk = parseReleaseDate('7 січня 2027');
+  assert.ok(uk instanceof Date);
+  assert.equal(uk.getFullYear(), 2027);
+  assert.equal(uk.getMonth(), 0);
+  assert.equal(uk.getDate(), 7);
+
+  const en = parseReleaseDate('December 18, 2026');
+  assert.ok(en instanceof Date);
+  assert.equal(en.getFullYear(), 2026);
+  assert.equal(en.getMonth(), 11);
+  assert.equal(en.getDate(), 18);
+
+  const iso = parseReleaseDate('2027-05-01');
+  assert.ok(iso instanceof Date);
+  assert.equal(iso.getFullYear(), 2027);
+  assert.equal(iso.getMonth(), 4);
+  assert.equal(iso.getDate(), 1);
+
+  const dmy = parseReleaseDate('07.01.2027');
+  assert.ok(dmy instanceof Date);
+  assert.equal(dmy.getFullYear(), 2027);
+  assert.equal(dmy.getMonth(), 0);
+  assert.equal(dmy.getDate(), 7);
+
+  // Invalid dates & empty inputs
+  assert.equal(parseReleaseDate('31 февраля 2026'), null);
+  assert.equal(parseReleaseDate(''), null);
+  assert.equal(parseReleaseDate(undefined), null);
+  assert.equal(parseReleaseDate('2026'), null);
+});
+
+test('detectUnreleasedMedia distinguishes unreleased premieres from released, old, and anti-bot titles', () => {
+  const { detectUnreleasedMedia } = loadTs('src/shared/utils/index.ts');
+  const now = new Date(2026, 4, 10, 12, 0, 0); // May 10, 2026
+
+  // Avengers: Doomsday — current year, placeholder translator, no playable stream
+  assert.equal(
+    detectUnreleasedMedia({
+      year: 2026,
+      releaseDate: '18 декабря 2026',
+      hasPlayableStream: false,
+      translators: [{ id: 0, name: 'Оригинал / По умолчанию', premium: false }],
+      now,
+    }),
+    true
+  );
+
+  // Current year without exact date, no stream, only placeholder translator
+  assert.equal(
+    detectUnreleasedMedia({
+      year: 2026,
+      hasPlayableStream: false,
+      translators: [{ id: 0, name: 'Оригинал / По умолчанию', premium: false }],
+      now,
+    }),
+    true
+  );
+
+  // Future year without playable stream
+  assert.equal(
+    detectUnreleasedMedia({
+      year: 2027,
+      hasPlayableStream: false,
+      translators: [],
+      now,
+    }),
+    true
+  );
+
+  // Explicit upcoming status badge without stream
+  assert.equal(
+    detectUnreleasedMedia({
+      year: 2025,
+      statusText: 'Скоро · В кино с 7 января',
+      hasPlayableStream: false,
+      translators: [],
+      now,
+    }),
+    true
+  );
+
+  // Already released 2026 movie with playable stream & real clean translator
+  assert.equal(
+    detectUnreleasedMedia({
+      year: 2026,
+      releaseDate: '15 февраля 2026',
+      hasPlayableStream: true,
+      translators: [{ id: 56, name: 'Дубляж', premium: false }],
+      now,
+    }),
+    false
+  );
+
+  // Anti-bot page must NOT be falsely marked unreleased
+  assert.equal(
+    detectUnreleasedMedia({
+      year: 2026,
+      releaseDate: '18 декабря 2026',
+      hasPlayableStream: false,
+      translators: [],
+      antiBot: true,
+      now,
+    }),
+    false
+  );
+
+  // Older catalog movie (2020) with missing translators should NOT be marked unreleased
+  assert.equal(
+    detectUnreleasedMedia({
+      year: 2020,
+      hasPlayableStream: false,
+      translators: [{ id: 0, name: 'Оригинал / По умолчанию', premium: false }],
+      now,
+    }),
+    false
+  );
+
+  // Released current-year rezka.ac movie with WEB-DL quality and balancer iframe (placeholder translator) -> released
+  assert.equal(
+    detectUnreleasedMedia({
+      year: 2026,
+      qualityText: 'WEB-DL',
+      hasPlayableStream: true,
+      translators: [{ id: 0, name: 'Оригинал / По умолчанию', premium: false }],
+      now,
+    }),
+    false
+  );
+
+  // Current-year rezka.ac movie with TS (CamRip) quality and balancer iframe -> still unreleased in good quality
+  assert.equal(
+    detectUnreleasedMedia({
+      year: 2026,
+      qualityText: 'TS',
+      hasPlayableStream: true,
+      translators: [{ id: 0, name: 'Оригинал / По умолчанию', premium: false }],
+      now,
+    }),
+    true
+  );
+});
+
+test('sanitizeReleaseDate strips placeholders and bare years while keeping real dates', () => {
+  const { sanitizeReleaseDate } = loadTs('src/shared/utils/index.ts');
+  assert.equal(sanitizeReleaseDate('16 декабря 2026'), '16 декабря 2026');
+  assert.equal(sanitizeReleaseDate('07.01.2027'), '07.01.2027');
+  assert.equal(sanitizeReleaseDate('Неизвестно'), '');
+  assert.equal(sanitizeReleaseDate('TBA'), '');
+  assert.equal(sanitizeReleaseDate('2026'), '');
+  assert.equal(sanitizeReleaseDate('—'), '');
+  assert.equal(sanitizeReleaseDate(undefined), '');
+});
+
+test('hasGoodQualityStream accepts clean HD (>=720p) streams and rejects CamRip or SD-only streams', () => {
+  const { hasGoodQualityStream } = loadTs('src/shared/utils/index.ts');
+
+  assert.deepEqual(hasGoodQualityStream(null), { available: false });
+  assert.deepEqual(hasGoodQualityStream({ streams: [], subtitles: [] }), { available: false });
+
+  // SD-only rejected
+  assert.deepEqual(
+    hasGoodQualityStream({
+      streams: [
+        { quality: '360p', hls: 'https://cdn/360.m3u8', mp4: '' },
+        { quality: '480p', hls: 'https://cdn/480.m3u8', mp4: '' },
+      ],
+      subtitles: [],
+    }),
+    { available: false }
+  );
+
+  // CamRip rejected even if labeled 1080p or in sourceName
+  assert.deepEqual(
+    hasGoodQualityStream({
+      streams: [{ quality: '1080p CAMRip', hls: 'https://cdn/cam.m3u8', mp4: '' }],
+      subtitles: [],
+    }),
+    { available: false }
+  );
+  assert.deepEqual(
+    hasGoodQualityStream({
+      sourceName: 'TS Экранка',
+      streams: [{ quality: '1080p', hls: 'https://cdn/ts.m3u8', mp4: '' }],
+      subtitles: [],
+    }),
+    { available: false }
+  );
+
+  // Clean 1080p Ultra selected over 720p
+  assert.deepEqual(
+    hasGoodQualityStream({
+      streams: [
+        { quality: '720p', hls: 'https://cdn/720.m3u8', mp4: '' },
+        { quality: '1080p Ultra', hls: 'https://cdn/1080u.m3u8', mp4: '' },
+      ],
+      subtitles: [],
+    }),
+    { available: true, bestQuality: '1080p Ultra' }
+  );
+
+  // Clean HLS Auto master counts as HD
+  assert.deepEqual(
+    hasGoodQualityStream({
+      streams: [{ quality: 'Auto', hls: 'https://cdn/master.m3u8', mp4: '' }],
+      subtitles: [],
+    }),
+    { available: true, bestQuality: 'HD' }
+  );
+});
+
+test('checkWishlistItemAvailability skips getStream while unreleased and notifies only on verified HD', async () => {
+  const { checkWishlistItemAvailability } = loadTs('src/shared/utils/index.ts');
+
+  const item = {
+    mediaId: '99999',
+    title: 'Мстители: Доктор Дум',
+    origTitle: 'Avengers: Doomsday',
+    poster: 'https://example.com/p.jpg',
+    type: 'films',
+    year: 2026,
+    url: 'https://rezka.ac/films/99999-avengers-doomsday.html',
+    addedAt: Date.now(),
+  };
+
+  // Case 1: still unreleased -> must NOT call getStream
+  let streamCalled = false;
+  const res1 = await checkWishlistItemAvailability(item, {
+    getDetails: async () => ({
+      ...item,
+      id: item.mediaId,
+      country: 'США',
+      genres: [],
+      description: '',
+      directors: [],
+      actors: [],
+      translators: [{ id: 0, name: 'Оригинал / По умолчанию', premium: false }],
+      similar: [],
+      releaseDate: '18 декабря 2026',
+      isUnreleased: true,
+    }),
+    getStream: async () => {
+      streamCalled = true;
+      return { streams: [], subtitles: [] };
+    },
+  });
+  assert.equal(streamCalled, false);
+  assert.equal(res1.available, false);
+  assert.equal(res1.releaseDate, '18 декабря 2026');
+
+  // Case 2: released on page, but stream is only CAMRip -> still NOT available
+  const res2 = await checkWishlistItemAvailability(item, {
+    getDetails: async () => ({
+      ...item,
+      id: item.mediaId,
+      country: 'США',
+      genres: [],
+      description: '',
+      directors: [],
+      actors: [],
+      translators: [{ id: 56, name: 'Дубляж', premium: false }],
+      currentTranslatorId: 56,
+      similar: [],
+      isUnreleased: false,
+    }),
+    getStream: async () => ({
+      streams: [{ quality: '720p CAMRip', hls: 'https://cdn/cam.m3u8', mp4: '' }],
+      subtitles: [],
+    }),
+  });
+  assert.equal(res2.available, false);
+
+  // Case 3: released on page AND clean 1080p stream verified -> available!
+  const res3 = await checkWishlistItemAvailability(item, {
+    getDetails: async () => ({
+      ...item,
+      id: item.mediaId,
+      country: 'США',
+      genres: [],
+      description: '',
+      directors: [],
+      actors: [],
+      translators: [{ id: 56, name: 'Дубляж', premium: false }],
+      currentTranslatorId: 56,
+      similar: [],
+      isUnreleased: false,
+    }),
+    getStream: async () => ({
+      streams: [{ quality: '1080p', hls: 'https://cdn/1080.m3u8', mp4: '' }],
+      subtitles: [],
+    }),
+  });
+  assert.deepEqual(res3, { available: true, bestQuality: '1080p', releaseDate: undefined });
+
+  // Case 4: page has ONLY CamRip translators -> must NOT call getStream or notify even if stream would be 1080p
+  let camStreamCalled = false;
+  const res4 = await checkWishlistItemAvailability(item, {
+    getDetails: async () => ({
+      ...item,
+      id: item.mediaId,
+      country: 'США',
+      genres: [],
+      description: '',
+      directors: [],
+      actors: [],
+      translators: [{ id: 110, name: 'Дубляж (CAMRip)', camrip: true, premium: false }],
+      currentTranslatorId: 110,
+      similar: [],
+      isUnreleased: false,
+    }),
+    getStream: async () => {
+      camStreamCalled = true;
+      return { streams: [{ quality: '1080p', hls: 'https://cdn/cam-1080.m3u8', mp4: '' }], subtitles: [] };
+    },
+  });
+  assert.equal(camStreamCalled, false);
+  assert.equal(res4.available, false);
+
+  // Case 5: wishlisted series passes first season & episode to getStream
+  let capturedStreamParams = null;
+  const res5 = await checkWishlistItemAvailability(
+    { ...item, type: 'series' },
+    {
+      getDetails: async () => ({
+        ...item,
+        id: item.mediaId,
+        type: 'series',
+        country: 'США',
+        genres: [],
+        description: '',
+        directors: [],
+        actors: [],
+        translators: [{ id: 56, name: 'Дубляж', premium: false }],
+        currentTranslatorId: 56,
+        seasons: [{ id: 1, title: 'Сезон 1', episodes: [{ seasonId: 1, episodeId: 1, title: 'Серия 1' }] }],
+        similar: [],
+        isUnreleased: false,
+      }),
+      getStream: async (params) => {
+        capturedStreamParams = params;
+        return { streams: [{ quality: '1080p', hls: 'https://cdn/s1e1.m3u8', mp4: '' }], subtitles: [] };
+      },
+    }
+  );
+  assert.equal(res5.available, true);
+  assert.equal(capturedStreamParams.season, 1);
+  assert.equal(capturedStreamParams.episode, 1);
+});
+
+test('RezkaProvider.getDetails flags unreleased premiere pages and clears flag on released pages', async () => {
+  const { RezkaProvider } = loadTs('src/core/providers/rezka/provider.ts');
+  const provider = new RezkaProvider();
+  provider.setActiveMirror('https://hdrezka.kim');
+
+  const futureYear = new Date().getFullYear() + 1;
+  const unreleasedHtml = `
+    <html><head><title>Мстители: Доктор Дум</title></head><body>
+      <div class="b-post__title"><h1>Мстители: Доктор Дум</h1></div>
+      <div class="b-post__origtitle">Avengers: Doomsday</div>
+      <div class="b-post__status_wrapper">Скоро</div>
+      <table class="b-post__info">
+        <tr><td>Дата выхода:</td><td>18 декабря ${futureYear}</td></tr>
+        <tr><td>Страна:</td><td>США</td></tr>
+      </table>
+      <div class="b-post__description_text">Мстители вступают в новое сражение.</div>
+    </body></html>
+  `;
+
+  const releasedHtml = `
+    <html><head><title>Интерстеллар</title></head><body>
+      <div class="b-post__title"><h1>Интерстеллар</h1></div>
+      <div class="b-post__origtitle">Interstellar</div>
+      <table class="b-post__info">
+        <tr><td>Дата выхода:</td><td>26 октября 2014</td></tr>
+        <tr><td>Страна:</td><td>США</td></tr>
+      </table>
+      <ul id="translators-list">
+        <li data-translator_id="56" class="active">Дубляж</li>
+      </ul>
+      <script>sof.tv.initCDNMoviesEvents(12345, 56, 0, 0, 0, false, {});</script>
+    </body></html>
+  `;
+
+  provider.fetchHtml = async (url) => (url.includes('99999') ? unreleasedHtml : releasedHtml);
+  provider.fetchKinogoEnrichment = async () => null;
+  provider.fetchCriticReviews = async () => [];
+  provider.fetchKinopoiskReviews = async () => [];
+  provider.probeTranslators = async () => [];
+
+  const unreleasedDetails = await provider.getDetails('https://hdrezka.kim/films/fiction/99999-avengers-doomsday.html');
+  assert.equal(unreleasedDetails.isUnreleased, true);
+  assert.equal(unreleasedDetails.releaseDate, `18 декабря ${futureYear}`);
+
+  const releasedDetails = await provider.getDetails('https://hdrezka.kim/films/fiction/12345-interstellar.html');
+  assert.equal(releasedDetails.isUnreleased, false);
+  assert.equal(releasedDetails.releaseDate, '26 октября 2014');
+});
+
+test('DetailsPage, FavoritesPage, App, and i18n wire unreleased trailer CTA, wishlist, and notifications', () => {
+  const detailsSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/pages/DetailsPage.tsx'), 'utf8');
+  const favoritesSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/pages/FavoritesPage.tsx'), 'utf8');
+  const appSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/App.tsx'), 'utf8');
+  const storeSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/stores/useSettingsStore.ts'), 'utf8');
+  const { translations } = loadTs('src/renderer/i18n/translations.ts');
+
+  assert.match(detailsSrc, /isUnreleased\s*\?/);
+  assert.match(detailsSrc, /t\.details\.watchTrailer/);
+  assert.match(detailsSrc, /handleToggleWishlist/);
+  assert.match(detailsSrc, /t\.details\.unreleasedNotice/);
+  assert.match(detailsSrc, /\(!isUnreleased \|\| seasons\.length > 0\)/);
+
+  assert.match(favoritesSrc, /id:\s*'wishlist'/);
+  assert.match(favoritesSrc, /checkWishlistReleases/);
+  assert.match(favoritesSrc, /removeFromWishlist/);
+
+  assert.match(appSrc, /checkWishlistReleases/);
+  assert.match(appSrc, /globalNotice\.actionLabel/);
+  assert.match(storeSrc, /\.sort\(\(a,\s*b\)\s*=>\s*\(a\.lastCheckedAt \|\| 0\) - \(b\.lastCheckedAt \|\| 0\)\)/);
+  assert.match(storeSrc, /wishlistCheckNoneTitle/);
+
+  for (const locale of ['ru', 'uk', 'en']) {
+    const d = translations[locale].details;
+    const f = translations[locale].favorites;
+    assert.ok(d.watchTrailer, `${locale}.details.watchTrailer missing`);
+    assert.ok(d.unreleasedBadge, `${locale}.details.unreleasedBadge missing`);
+    assert.ok(d.premiereDate.includes('{date}'), `${locale}.details.premiereDate missing {date}`);
+    assert.ok(d.unreleasedNotice, `${locale}.details.unreleasedNotice missing`);
+    assert.ok(d.addToWishlist && d.inWishlist, `${locale}.details wishlist labels missing`);
+    assert.ok(d.wishlistAddedMsg.includes('{title}'), `${locale}.details.wishlistAddedMsg missing {title}`);
+    assert.ok(f.wishlist && f.wishlistCheckNow && f.wishlistWaiting && f.wishlistReady, `${locale}.favorites wishlist labels missing`);
+    assert.ok(f.wishlistCheckNoneTitle && f.wishlistCheckNoneMsg, `${locale}.favorites wishlistCheckNone strings missing`);
+    assert.ok(
+      f.wishlistNotifyBody.includes('{title}') && f.wishlistNotifyBody.includes('{quality}'),
+      `${locale}.favorites.wishlistNotifyBody missing placeholders`
+    );
+  }
+});

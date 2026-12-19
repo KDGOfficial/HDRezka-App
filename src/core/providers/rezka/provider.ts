@@ -17,7 +17,7 @@ import {
   MediaReview,
   TrailerResult,
 } from '../../../shared/types';
-import { normalizeTrailerUrl, cleanMirrorDisplayTitle, detectTranslatorLanguage } from '../../../shared/utils';
+import { normalizeTrailerUrl, cleanMirrorDisplayTitle, detectTranslatorLanguage, detectUnreleasedMedia, sanitizeReleaseDate } from '../../../shared/utils';
 import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, BROWSER_USER_AGENT, encodeCollapsCdnUrl, restoreCollapsLogicalUrl } from '../../../shared/constants';
 import { extractItemGenreIds, normalizeGenreToId } from '../../../shared/recommendations';
 import { parseStreamData } from './decoder';
@@ -961,7 +961,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.22.2';
+  public version = '0.23.0';
 
   public static readonly ANILIBERTY_GENRE_IDS: Record<string, number> = {
     action: 14,
@@ -4378,6 +4378,21 @@ export class RezkaProvider implements IProvider {
         ...(kinogoEnrich?.comments || []),
       ];
 
+      const hasKinobaseStream = Boolean(
+        playerData?.file ||
+        collapsEnrich?.getEpisodeData?.()?.hls ||
+        collapsEnrich?.translators?.length ||
+        collapsEnrich?.seasons?.length ||
+        kinogoEnrich?.translators?.length ||
+        kinogoEnrich?.seasons?.length
+      );
+      const isUnreleased = detectUnreleasedMedia({
+        year,
+        hasPlayableStream: hasKinobaseStream,
+        translators,
+        antiBot: false,
+      });
+
       return {
         id,
         title,
@@ -4402,6 +4417,7 @@ export class RezkaProvider implements IProvider {
         similar: [],
         reviews,
         url: filmUrl,
+        isUnreleased,
         antiBot: false,
       };
     } catch {
@@ -4723,6 +4739,7 @@ export class RezkaProvider implements IProvider {
       let origTitle = meta?.origTitle || '';
       let country = meta?.country || '';
       let year = meta?.year || 0;
+      let releaseDate = '';
       const genres: string[] = [];
       const directors: string[] = [];
       let actors: string[] = [];
@@ -4737,6 +4754,8 @@ export class RezkaProvider implements IProvider {
             .filter(Boolean)
             .forEach((g) => genres.push(g));
         } else if (txt.startsWith('Дата выхода:')) {
+          const rawDate = sanitizeReleaseDate(txt.replace(/^Дата выхода:/, ''));
+          if (rawDate) releaseDate = rawDate;
           const ym = txt.match(/\b(19\d{2}|20\d{2})\b/);
           if (ym) year = parseInt(ym[1], 10);
         } else if (txt.startsWith('Оригинал:')) {
@@ -4819,6 +4838,21 @@ export class RezkaProvider implements IProvider {
       const type: ContentType =
         seasons.length > 0 || filmUrl.includes('/serial/') ? 'series' : meta?.type || 'films';
 
+      const hasHdStudioStream = Boolean(
+        collaps?.getEpisodeData?.()?.hls ||
+        collaps?.translators?.length ||
+        collaps?.seasons?.length ||
+        kinogoEnrich?.translators?.length ||
+        kinogoEnrich?.seasons?.length
+      );
+      const isUnreleased = detectUnreleasedMedia({
+        year,
+        releaseDate,
+        hasPlayableStream: hasHdStudioStream,
+        translators: hasHdStudioStream ? translators : [],
+        antiBot: false,
+      });
+
       return {
         id,
         title,
@@ -4840,6 +4874,8 @@ export class RezkaProvider implements IProvider {
         similar: [],
         reviews: [...kpReviews, ...criticReviews, ...(kinogoEnrich?.comments || [])],
         url: filmUrl,
+        ...(releaseDate ? { releaseDate } : {}),
+        isUnreleased,
         antiBot: false,
       };
     } catch {
@@ -5885,6 +5921,34 @@ export class RezkaProvider implements IProvider {
       const finalPoster = poster || kbEnrich?.poster || '';
       const fallbackBackdrop = kbEnrich?.poster || finalPoster;
 
+      const kinogoPremiereMatch = movieInfoText.match(/Премьера[^:]*:\s*([^:]+?)(?=\s*(?:Жанры:|Длительность:|Лучшее|Озвучки|Смотреть|Сняли|Вышел|$))/i);
+      const releaseDate = sanitizeReleaseDate(kinogoPremiereMatch?.[1]);
+      const kinogoStatusText = $('.quality, .label, .status, .movie__quality').text().replace(/\s+/g, ' ').trim();
+      const hasTrailerOnlyMarker = Boolean($('.js-player-trailer, .video__trailer').length);
+      const kinogoQualityMatch = html.match(/Качество[^<:]*:\s*(?:<[^>]+>\s*)*([^<\n]{2,40})/i);
+      const kinogoQualityText = hasTrailerOnlyMarker
+        ? ''
+        : (kinogoQualityMatch?.[1]?.trim() || meta?.info || '');
+      const hasKinogoStream = Boolean(
+        kinogoCollaps?.getEpisodeData?.()?.hls ||
+        kinogoCollaps?.translators?.length ||
+        kinogoCollaps?.seasons?.length ||
+        tree?.translators?.length ||
+        tree?.seasons?.length ||
+        kbTranslators.length ||
+        siblingKinogo?.seasons?.length ||
+        (!hasTrailerOnlyMarker && Boolean(kinogoCollapsUrl || /cinemar\.cc\/embed\//i.test(html)))
+      );
+      const isUnreleased = detectUnreleasedMedia({
+        year,
+        releaseDate,
+        statusText: kinogoStatusText,
+        qualityText: kinogoQualityText,
+        hasPlayableStream: hasKinogoStream,
+        translators: hasKinogoStream ? translators : [],
+        antiBot: false,
+      });
+
       return {
         id,
         title,
@@ -5909,6 +5973,8 @@ export class RezkaProvider implements IProvider {
         similar: [],
         reviews: [...kpReviews, ...criticReviews, ...userComments],
         url: filmUrl,
+        ...(releaseDate ? { releaseDate } : {}),
+        isUnreleased,
         antiBot: false,
       };
     } catch {
@@ -6921,6 +6987,8 @@ export class RezkaProvider implements IProvider {
 
     // Parse info table
     let year = 0;
+    let releaseDate = '';
+    let qualityText = '';
     let country = '';
     let duration = '';
     let ageRating = '';
@@ -6932,9 +7000,14 @@ export class RezkaProvider implements IProvider {
       const rowText = $(row).text();
       const tdText = $(row).find('td').last().text().trim();
 
-      if (rowText.includes('Дата выхода') || rowText.includes('Год')) {
+      if (rowText.includes('Дата выхода') || rowText.includes('Премьера') || rowText.includes('Год')) {
+        if ((rowText.includes('Дата выхода') || rowText.includes('Премьера')) && tdText && !releaseDate) {
+          releaseDate = sanitizeReleaseDate(tdText);
+        }
         const yMatch = tdText.match(/\b(19\d{2}|20\d{2})\b/);
-        if (yMatch) year = parseInt(yMatch[1], 10);
+        if (yMatch && !year) year = parseInt(yMatch[1], 10);
+      } else if (rowText.includes('В качестве') || rowText.includes('Качество')) {
+        if (tdText && !qualityText) qualityText = tdText.replace(/\s+/g, ' ').trim();
       } else if (rowText.includes('Страна')) {
         country = tdText;
       } else if (rowText.includes('Жанр')) {
@@ -7198,6 +7271,44 @@ export class RezkaProvider implements IProvider {
     const kpReviews = kpReviewsRes.status === 'fulfilled' ? kpReviewsRes.value : [];
     const rezkaComments = this.parseRezkaComments(html);
 
+    const statusText = [
+      $('.b-post__status_wrapper').text(),
+      $('.b-post__infolast').text(),
+      $('.b-post__quality').text(),
+    ]
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const hasCdnInit = Boolean(matchTr || /initCDN(?:Series|Movies)Events\s*\(/i.test(html));
+    const hasBalancerIframe = $('iframe[src], iframe[data-src]')
+      .toArray()
+      .some((el) => {
+        const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
+        if (!src || src === 'about:blank') return false;
+        return !/(?:youtube\.com|youtu\.be|youtube-nocookie|vimeo\.com|rutube\.ru|trailer)/i.test(src);
+      });
+    const hasPlayableStream = Boolean(
+      hasCdnInit ||
+      hasBalancerIframe ||
+      rezkaEmbedCollaps?.getEpisodeData?.()?.hls ||
+      rezkaEmbedCollaps?.translators?.length ||
+      rezkaEmbedCollaps?.seasons?.length ||
+      collapsData?.getEpisodeData?.()?.hls ||
+      collapsData?.translators?.length ||
+      collapsData?.seasons?.length ||
+      kinogoEnrich?.translators?.length ||
+      kinogoEnrich?.seasons?.length
+    );
+    const isUnreleased = detectUnreleasedMedia({
+      year,
+      releaseDate,
+      statusText,
+      qualityText,
+      hasPlayableStream,
+      translators,
+      antiBot: false,
+    });
+
     if (id && title) {
       this.mediaCache.set(id, { id, title, origTitle, year, type, url: targetUrl, poster });
     }
@@ -7226,6 +7337,8 @@ export class RezkaProvider implements IProvider {
       similar,
       reviews: [...kpReviews, ...criticReviews, ...rezkaComments],
       url: targetUrl,
+      ...(releaseDate ? { releaseDate } : {}),
+      isUnreleased,
     };
   } catch (err) {
     console.warn('[RezkaProvider] Failed to fetch details, returning fallback:', err);

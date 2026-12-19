@@ -15,6 +15,9 @@ import {
   Award,
   Clapperboard,
   Users,
+  Bell,
+  BellRing,
+  CalendarClock,
 } from 'lucide-react';
 import { MediaDetails, Season, TrailerResult } from '../../shared/types';
 import { useMediaStore } from '../stores/useMediaStore';
@@ -54,7 +57,8 @@ export const DetailsPage: React.FC = () => {
   } = useMediaStore();
   const { openPlayer } = usePlayerStore();
   const isPlayerOpen = usePlayerStore((s) => s.isOpen);
-  const { isFindingMirrors, isCheckingMirrors } = useSettingsStore();
+  const { isFindingMirrors, isCheckingMirrors, toggleWishlist, showGlobalNotice } = useSettingsStore();
+  const wishlist = useSettingsStore((s) => s.settings.wishlist || []);
   const activeMirror = useSettingsStore((s) => s.settings.app.activeMirror);
   const uiLanguage = useSettingsStore((s) => s.settings.language || 'ru');
   const isSearchingMirrors = isFindingMirrors || isCheckingMirrors;
@@ -525,8 +529,33 @@ export const DetailsPage: React.FC = () => {
   if (!details) return null;
 
   const isFav = favorites.some((f) => f.mediaId === details.id);
+  const isWishlisted = wishlist.some((w) => w.mediaId === details.id);
+  const isUnreleased = Boolean(details.isUnreleased && !details.antiBot);
   const isSeriesLike =
     details.type === 'series' || details.type === 'animation' || details.type === 'cartoons' || seasons.length > 0;
+
+  const handleToggleWishlist = async () => {
+    const added = await toggleWishlist({
+      mediaId: details.id,
+      title: details.title,
+      origTitle: details.origTitle,
+      poster: details.poster,
+      type: details.type,
+      year: details.year,
+      url: details.url,
+      releaseDate: details.releaseDate,
+    });
+    if (added) {
+      showGlobalNotice(
+        {
+          type: 'info',
+          title: t.details.wishlistAddedTitle,
+          message: t.details.wishlistAddedMsg.replace('{title}', displayTitle || details.title),
+        },
+        5000
+      );
+    }
+  };
 
   return (
     <div className="w-full pb-20 text-left select-none animate-fadeIn">
@@ -558,8 +587,8 @@ export const DetailsPage: React.FC = () => {
           {/* Poster Card with Ember Rim */}
           <button
             type="button"
-            onClick={() => handleWatch()}
-            aria-label={`${t.details.watch} ${details.title}`}
+            onClick={() => (isUnreleased ? handleOpenTrailer() : handleWatch())}
+            aria-label={`${isUnreleased ? t.details.watchTrailer : t.details.watch} ${details.title}`}
             className="w-40 sm:w-44 md:w-52 lg:w-56 flex-shrink-0 group relative cursor-pointer rounded-[20px] p-[2px] bg-gradient-to-br from-white/25 via-brand-ember/55 to-brand-crimson/55 shadow-[0_24px_60px_rgba(0,0,0,0.9)] mx-auto md:mx-0 md:self-start"
           >
             <div className="relative rounded-[18px] overflow-hidden bg-dark-surface aspect-[2/3]">
@@ -590,9 +619,18 @@ export const DetailsPage: React.FC = () => {
                   </span>
                 </div>
               )}
+              {isUnreleased && (
+                <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-amber-500/90 text-black font-display font-black text-[10px] uppercase tracking-wider shadow-lg">
+                  {t.details.unreleasedBadge}
+                </span>
+              )}
               <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                 <div className="w-16 h-16 rounded-[18px] play-squircle flex items-center justify-center">
-                  <Play className="w-7 h-7 fill-white text-white ml-0.5" aria-hidden="true" />
+                  {isUnreleased ? (
+                    <Clapperboard className="w-7 h-7 text-white" aria-hidden="true" />
+                  ) : (
+                    <Play className="w-7 h-7 fill-white text-white ml-0.5" aria-hidden="true" />
+                  )}
                 </div>
               </div>
             </div>
@@ -698,64 +736,114 @@ export const DetailsPage: React.FC = () => {
 
             {/* Bottom Block: Action Buttons aligned flush with bottom of poster */}
             <div className="space-y-3 pt-2">
+            {isUnreleased && (
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/35 flex items-start gap-2.5 max-w-2xl">
+                <CalendarClock className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="text-xs text-amber-100/95 leading-relaxed">
+                  <div className="font-display font-extrabold text-amber-300 mb-0.5">
+                    {details.releaseDate
+                      ? t.details.premiereDate.replace('{date}', details.releaseDate)
+                      : details.year
+                        ? `${t.details.unreleasedBadge} · ${details.year}`
+                        : t.details.unreleasedBadge}
+                  </div>
+                  <p className="text-[11px] text-zinc-200/90">{t.details.unreleasedNotice}</p>
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center flex-wrap gap-2 sm:gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleWatch()}
-                className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3 sm:py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
-              >
-                <Play className="w-4 h-4 fill-white" aria-hidden="true" />
-                <span>
-                  {resumableTime > 0
-                    ? isSeriesLike && lastWatch?.season && lastWatch?.episode
-                      ? `${t.history.resume} · ${t.details.seasonShort}${lastWatch.season} ${t.details.episodeShort}${lastWatch.episode} (${formatDuration(resumableTime)})`
-                      : `${t.history.resume} (${formatDuration(resumableTime)})`
-                    : t.details.watch}
-                </span>
-              </button>
+              {isUnreleased ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleOpenTrailer}
+                    className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3 sm:py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
+                  >
+                    <Clapperboard className="w-4 h-4" aria-hidden="true" />
+                    <span>{t.details.watchTrailer}</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleOpenTrailer}
-                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] hover:border-brand-orange/45 text-zinc-200 hover:text-white text-xs font-bold active:scale-95 cursor-pointer"
-                title={t.details.trailer}
-              >
-                <Clapperboard className="w-4 h-4 text-brand-orange" aria-hidden="true" />
-                <span>{t.details.trailer}</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleWishlist}
+                    aria-pressed={isWishlisted}
+                    title={t.details.wishlistTooltip}
+                    className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full border active:scale-95 text-xs font-bold cursor-pointer ${
+                      isWishlisted
+                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-300 shadow-glow-sm'
+                        : 'bg-white/[0.08] hover:bg-white/[0.15] border-brand-orange/45 text-zinc-100 hover:text-white'
+                    }`}
+                  >
+                    {isWishlisted ? (
+                      <BellRing className="w-4 h-4 text-amber-300" aria-hidden="true" />
+                    ) : (
+                      <Bell className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+                    )}
+                    <span>{isWishlisted ? t.details.inWishlist : t.details.addToWishlist}</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleWatch()}
+                    className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3 sm:py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
+                  >
+                    <Play className="w-4 h-4 fill-white" aria-hidden="true" />
+                    <span>
+                      {resumableTime > 0
+                        ? isSeriesLike && lastWatch?.season && lastWatch?.episode
+                          ? `${t.history.resume} · ${t.details.seasonShort}${lastWatch.season} ${t.details.episodeShort}${lastWatch.episode} (${formatDuration(resumableTime)})`
+                          : `${t.history.resume} (${formatDuration(resumableTime)})`
+                        : t.details.watch}
+                    </span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const wt = useWatchTogetherStore.getState();
-                  const activeSeason = seasons.find((s) => s.id === selectedSeasonId) || seasons[0];
-                  const wtMedia = {
-                    mediaId: details.id,
-                    title: details.title,
-                    origTitle: details.origTitle,
-                    poster: details.poster,
-                    year: details.year,
-                    type: details.type,
-                    url: details.url,
-                    season: activeSeason ? activeSeason.id : undefined,
-                    episode: activeSeason?.episodes?.[0]?.episodeId,
-                  };
-                  if (wt.room) {
-                    if (wt.canControlPlayback()) {
-                      wt.setRoomMedia(wtMedia, { autoPlay: true, startPositionSec: 0 });
-                    } else {
-                      wt.addToQueue(wtMedia);
-                    }
-                  } else {
-                    wt.setPendingMediaForRoom(wtMedia);
-                  }
-                  useMediaStore.getState().setPage('watchTogether');
-                }}
-                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-brand-ember/40 text-zinc-100 active:scale-95 text-xs font-bold cursor-pointer"
-              >
-                <Users className="w-4 h-4 text-brand-orange" aria-hidden="true" />
-                <span>{t.watchTogether.watchTogetherCardBtn}</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenTrailer}
+                    className="flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] hover:border-brand-orange/45 text-zinc-200 hover:text-white text-xs font-bold active:scale-95 cursor-pointer"
+                    title={t.details.trailer}
+                  >
+                    <Clapperboard className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+                    <span>{t.details.trailer}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const wt = useWatchTogetherStore.getState();
+                      const activeSeason = seasons.find((s) => s.id === selectedSeasonId) || seasons[0];
+                      const wtMedia = {
+                        mediaId: details.id,
+                        title: details.title,
+                        origTitle: details.origTitle,
+                        poster: details.poster,
+                        year: details.year,
+                        type: details.type,
+                        url: details.url,
+                        season: activeSeason ? activeSeason.id : undefined,
+                        episode: activeSeason?.episodes?.[0]?.episodeId,
+                      };
+                      if (wt.room) {
+                        if (wt.canControlPlayback()) {
+                          wt.setRoomMedia(wtMedia, { autoPlay: true, startPositionSec: 0 });
+                        } else {
+                          wt.addToQueue(wtMedia);
+                        }
+                      } else {
+                        wt.setPendingMediaForRoom(wtMedia);
+                      }
+                      useMediaStore.getState().setPage('watchTogether');
+                    }}
+                    className="flex items-center gap-2 px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-brand-ember/40 text-zinc-100 active:scale-95 text-xs font-bold cursor-pointer"
+                  >
+                    <Users className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+                    <span>{t.watchTogether.watchTogetherCardBtn}</span>
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -801,6 +889,23 @@ export const DetailsPage: React.FC = () => {
               >
                 <Plus className="w-4 h-4" />
               </button>
+
+              {!isUnreleased && (
+                <button
+                  type="button"
+                  onClick={handleToggleWishlist}
+                  aria-pressed={isWishlisted}
+                  aria-label={isWishlisted ? t.details.inWishlist : t.details.addToWishlist}
+                  title={t.details.wishlistTooltip}
+                  className={`p-2.5 sm:p-3.5 rounded-full border active:scale-95 cursor-pointer ${
+                    isWishlisted
+                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-300 shadow-glow-sm'
+                      : 'bg-white/[0.07] hover:bg-white/[0.13] border-white/[0.12] text-zinc-200'
+                  }`}
+                >
+                  {isWishlisted ? <BellRing className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -859,27 +964,29 @@ export const DetailsPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Unified Voiceover, Seasons & Episodes Navigation */}
-      <SeriesNavigationPanel
-        translators={details.translators}
-        selectedTranslatorId={selectedTranslatorId}
-        onTranslatorChange={handleTranslatorChange}
-        seasons={seasons}
-        selectedSeasonId={selectedSeasonId}
-        onSeasonChange={setSelectedSeasonId}
-        loadingEpisodes={loadingEpisodes}
-        onSelectEpisode={(sId, epId) => handleWatch(sId, epId)}
-        lastWatchedSeason={lastWatch?.season}
-        lastWatchedEpisode={lastWatch?.episode}
-        isSeriesLike={isSeriesLike}
-        mediaTitle={displayTitle || details.title}
-        mediaType={details.type}
-        mediaCountry={details.country}
-        mediaGenres={details.genres}
-        mediaReviews={details.reviews}
-        currentTranslatorId={details.currentTranslatorId}
-        uiLanguage={uiLanguage}
-      />
+      {/* Unified Voiceover, Seasons & Episodes Navigation (hidden for unreleased movies with no episodes) */}
+      {(!isUnreleased || seasons.length > 0) && (
+        <SeriesNavigationPanel
+          translators={details.translators}
+          selectedTranslatorId={selectedTranslatorId}
+          onTranslatorChange={handleTranslatorChange}
+          seasons={seasons}
+          selectedSeasonId={selectedSeasonId}
+          onSeasonChange={setSelectedSeasonId}
+          loadingEpisodes={loadingEpisodes}
+          onSelectEpisode={(sId, epId) => handleWatch(sId, epId)}
+          lastWatchedSeason={lastWatch?.season}
+          lastWatchedEpisode={lastWatch?.episode}
+          isSeriesLike={isSeriesLike}
+          mediaTitle={displayTitle || details.title}
+          mediaType={details.type}
+          mediaCountry={details.country}
+          mediaGenres={details.genres}
+          mediaReviews={details.reviews}
+          currentTranslatorId={details.currentTranslatorId}
+          uiLanguage={uiLanguage}
+        />
+      )}
 
       <TrailerModal
         isOpen={isTrailerOpen}

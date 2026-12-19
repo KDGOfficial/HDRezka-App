@@ -53,7 +53,7 @@ const SAMPLE_COLLAPS_SERIES_HTML = `
   </script>
 `;
 
-test('v0.22.2 Collaps rotates 422 api.datavex.ws to working api.kinogram.best and remembers preferred host', async () => {
+test('v0.23.0 Collaps rotates 422 api.datavex.ws to working api.kinogram.best and remembers preferred host', async () => {
   const provider = new RezkaProvider('https://rezka.ac', ['https://rezka.ac', 'https://kinogo.film', 'https://kinogo.biz']);
   const origFetch = globalThis.fetch;
   let datavexHits = 0;
@@ -117,7 +117,7 @@ test('v0.22.2 Collaps rotates 422 api.datavex.ws to working api.kinogram.best an
   }
 });
 
-test('v0.22.2 Kinogo uses embedded clean Collaps directly and NEVER falls back to ad-bearing HDVB (Pinco Casino)', async () => {
+test('v0.23.0 Kinogo uses embedded clean Collaps directly and NEVER falls back to ad-bearing HDVB (Pinco Casino)', async () => {
   const provider = new RezkaProvider('https://kinogo.biz', ['https://kinogo.biz', 'https://kinogo.film']);
   const origFetch = globalThis.fetch;
   let hdvbHits = 0;
@@ -189,7 +189,7 @@ test('v0.22.2 Kinogo uses embedded clean Collaps directly and NEVER falls back t
   }
 });
 
-test('v0.22.2 isAdTranslatorName filters casino-branded dubs when clean alternatives exist', () => {
+test('v0.23.0 isAdTranslatorName filters casino-branded dubs when clean alternatives exist', () => {
   assert.equal(isAdTranslatorName('Pinco Casino Studio'), true);
   assert.equal(isAdTranslatorName('1xBet'), true);
   assert.equal(isAdTranslatorName('Dragon Money Studio'), true);
@@ -206,8 +206,8 @@ test('v0.22.2 isAdTranslatorName filters casino-branded dubs when clean alternat
   );
 });
 
-test('v0.22.2 OPEN_MIRROR_SEEDS, mirrors.json, checkMirrors (.shortstory), and window/Android kinogram.best CDN headers are wired', async () => {
-  assert.equal(APP_VERSION, '0.22.2');
+test('v0.23.0 OPEN_MIRROR_SEEDS, mirrors.json, checkMirrors (.shortstory), and window/Android kinogram.best CDN headers are wired', async () => {
+  assert.equal(APP_VERSION, '0.23.0');
   assert.ok(OPEN_MIRROR_SEEDS.includes('https://kinogo.biz'), 'OPEN_MIRROR_SEEDS must include https://kinogo.biz');
 
   const mirrorsJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../mirrors.json'), 'utf8'));
@@ -235,7 +235,7 @@ test('v0.22.2 OPEN_MIRROR_SEEDS, mirrors.json, checkMirrors (.shortstory), and w
   }
 });
 
-test('v0.22.2 kinogo.biz uses /filmy/, /serialy/, /multfilmy/ routes and parses .movie_poster, .movie__info, .description__block & comments', async () => {
+test('v0.23.0 kinogo.biz uses /filmy/, /serialy/, /multfilmy/ routes and parses .movie_poster, .movie__info, .description__block & comments', async () => {
   const provider = new RezkaProvider('https://kinogo.biz', ['https://kinogo.biz']);
   const origFetch = globalThis.fetch;
   const requestedPaths = [];
@@ -292,7 +292,7 @@ test('v0.22.2 kinogo.biz uses /filmy/, /serialy/, /multfilmy/ routes and parses 
   }
 });
 
-test('v0.22.2 resolveKinogoUrl & getKinogoStream fail over to kinogo.biz clean Collaps when kinogo.film returns unrelated hits', async () => {
+test('v0.23.0 resolveKinogoUrl & getKinogoStream fail over to kinogo.biz clean Collaps when kinogo.film returns unrelated hits', async () => {
   const provider = new RezkaProvider('http://hdstudio.org', ['http://hdstudio.org', 'https://kinogo.film', 'https://kinogo.biz']);
   const origFetch = globalThis.fetch;
 
