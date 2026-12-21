@@ -19,11 +19,11 @@ function loadTsModule(relPath) {
   return mod.exports;
 }
 
-test('v0.30.2 StartupSplash loading menu, instant boot placeholder, and animations are wired', () => {
+test('v0.30.3 StartupSplash loading menu, instant boot placeholder, and animations are wired', () => {
   const { APP_VERSION } = loadTsModule('src/shared/constants/index.ts');
   const { translations } = loadTsModule('src/renderer/i18n/translations.ts');
 
-  assert.equal(APP_VERSION, '0.30.2');
+  assert.equal(APP_VERSION, '0.30.3');
 
   for (const loc of ['ru', 'uk', 'en']) {
     const sp = translations[loc].splash;

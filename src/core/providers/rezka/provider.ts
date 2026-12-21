@@ -1141,13 +1141,67 @@ export function mergeStreamQualities(
   );
 }
 
+export function isBrokenMirrorHtml(html: string, hasStructuralCards = false): boolean {
+  if (!html) return true;
+  const lower = html.toLowerCase();
+  // Unconditional block/error/parking signatures even when mirrored keywords appear elsewhere
+  if (
+    lower.includes('ошибка доступа (105)') ||
+    lower.includes('доступ к информационному ресурсу ограничен') ||
+    lower.includes('единый реестр доменных имен') ||
+    lower.includes('по решению органов государственной власти') ||
+    lower.includes('error establishing a database connection') ||
+    lower.includes('account suspended') ||
+    lower.includes('domain is for sale') ||
+    lower.includes('this domain has expired') ||
+    lower.includes('sedoparking') ||
+    lower.includes('sorry, you have been blocked')
+  ) {
+    return true;
+  }
+  const titleMatch = lower.match(/<title[^>]*>([\s\S]*?)<\/title>/);
+  const title = titleMatch ? titleMatch[1] : '';
+  const checkTarget = hasStructuralCards ? title : `${title} ${lower}`;
+  return (
+    checkTarget.includes('502 bad gateway') ||
+    checkTarget.includes('503 service unavailable') ||
+    checkTarget.includes('504 gateway time-out') ||
+    checkTarget.includes('500 internal server error') ||
+    checkTarget.includes('технические работы') ||
+    checkTarget.includes('сайт временно недоступен') ||
+    checkTarget.includes('доступ к ресурсу ограничен') ||
+    checkTarget.includes('buy this domain') ||
+    checkTarget.includes('domain is parked') ||
+    checkTarget.includes('website is blocked')
+  );
+}
+
+/**
+ * Filter strictly to verified working mirrors (available, no anti-bot verification, valid latency)
+ * and sort by lowest ping ascending (2ms tie-breaker for HDRezka only on near-identical pings).
+ */
+export function sortWorkingMirrorsByLatency(
+  statuses: MirrorStatus[],
+  isRezkaOpenFn?: (url: string) => boolean
+): MirrorStatus[] {
+  const clean = statuses.filter(
+    (s) => s && s.isAvailable && !s.needsVerification && Number.isFinite(s.latencyMs) && s.latencyMs < 99999
+  );
+  const score = (s: MirrorStatus) => s.latencyMs - (isRezkaOpenFn?.(s.url) ? 2 : 0);
+  return clean.slice().sort((a, b) => {
+    const diff = score(a) - score(b);
+    return diff !== 0 ? diff : a.latencyMs - b.latencyMs;
+  });
+}
+
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.30.2';
+  public version = '0.30.3';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
+  private translatorCollapsUrlCache = new Map<string, string>();
   private releaseDateLookupCache = new Map<string, { value: ReleaseDateLookupResult; ts: number }>();
   private releaseDateLookupInFlight = new Map<string, Promise<ReleaseDateLookupResult>>();
 
@@ -1356,6 +1410,17 @@ export class RezkaProvider implements IProvider {
       html.includes('cf-browser-verification') ||
       html.includes('challenge-running') ||
       html.includes('Attention Required! | Cloudflare') ||
+      html.includes('<title>Just a moment...</title>') ||
+      html.includes('cf-turnstile') ||
+      html.includes('challenges.cloudflare.com') ||
+      html.includes('__cf_chl_opt') ||
+      html.includes('_cf_chl_tk') ||
+      html.includes('Checking if the site connection is secure') ||
+      html.includes('Enable JavaScript and cookies to continue') ||
+      html.includes('ddos-guard') ||
+      html.includes('check.ddos-guard.net') ||
+      html.includes('Checking your browser before accessing') ||
+      html.includes('smartcaptcha') ||
       html.includes('b-antibot') ||
       html.includes('within.website') ||
       html.includes('Время сессии истекло') ||
@@ -1504,9 +1569,33 @@ export class RezkaProvider implements IProvider {
     return { url: cleanUrl, isJsonApi: false };
   }
 
+  private hasRealStructuralCards(cleanUrl: string, text: string): boolean {
+    if (this.isHdStudio(cleanUrl)) {
+      return text.includes('item-box') && this.parseHdStudioItems(text).length > 0;
+    }
+    if (this.isKinogo(cleanUrl)) {
+      return (
+        (text.includes('shortStory') || text.includes('shortstory')) &&
+        this.parseKinogoItems(text, 'films', cleanUrl).length > 0
+      );
+    }
+    if (this.isKinobase(cleanUrl)) {
+      return /(?:\/film\/|\/serial\/|class=["'][^"']*\bitem\b)/i.test(text);
+    }
+    if (this.isAnimeGo(cleanUrl) || this.isUaKino(cleanUrl)) {
+      return /(?:animes-list-item|anime-grid-lazy|movie-item|short-item|deck-item|\/anime\/|\/films\/|\/seriesss\/)/i.test(text);
+    }
+    return text.includes('b-content__inline_item') || text.includes('b-post__title');
+  }
+
+  private hasOperationalMirrorCards(cleanUrl: string, text: string): boolean {
+    if (text.length <= 4000) return true;
+    return this.hasRealStructuralCards(cleanUrl, text);
+  }
+
   public async checkMirrors(mirrorsToCheck?: string[], probeTimeoutOverrideMs?: number): Promise<MirrorStatus[]> {
     const list = mirrorsToCheck && mirrorsToCheck.length > 0 ? mirrorsToCheck : this.mirrors;
-    const probeTimeoutMs = probeTimeoutOverrideMs ?? Math.min(Math.max(this.timeoutMs, 5000), 7000);
+    const probeTimeoutMs = probeTimeoutOverrideMs ?? Math.min(Math.max(this.timeoutMs, 3500), 5000);
     const checkOne = async (mirror: string): Promise<MirrorStatus> => {
       const cleanUrl = mirror.replace(/\/$/, '');
       if (isBadMirrorUrl(cleanUrl)) {
@@ -1529,22 +1618,65 @@ export class RezkaProvider implements IProvider {
           headers,
           signal: createTimeoutSignal(probeTimeoutMs),
         });
-        const latency = Date.now() - rootT0;
         const text = await rootRes.text();
-        const isBlocked = this.isAntiBot(text);
+        // Measure full response time (including body transfer) so stalled mirrors never report low ping
+        const latency = Date.now() - rootT0;
+
+        const finalUrlRaw = unwrapCapacitorProxyUrl(rootRes.url || '');
+        let finalOrigin = cleanUrl;
+        let redirectedToCheck = false;
+        if (finalUrlRaw) {
+          try {
+            const parsedFinal = new URL(finalUrlRaw);
+            finalOrigin = parsedFinal.origin;
+            if (parsedFinal.hostname === 'localhost' && !cleanUrl.includes('localhost')) {
+              return {
+                url: cleanUrl,
+                isAvailable: false,
+                latencyMs: 99999,
+                lastChecked: Date.now(),
+                needsVerification: false,
+              };
+            }
+            if (isBadMirrorUrl(parsedFinal.origin)) {
+              return {
+                url: cleanUrl,
+                isAvailable: false,
+                latencyMs: 99999,
+                lastChecked: Date.now(),
+                needsVerification: false,
+              };
+            }
+            redirectedToCheck =
+              /\/check(?:[/?#]|$)/i.test(parsedFinal.pathname) ||
+              /\/cdn-cgi\/challenge/i.test(parsedFinal.pathname);
+          } catch {}
+        }
+
+        const isBlocked = redirectedToCheck || this.isAntiBot(text);
         const isChallengeStatus =
           isBlocked &&
           (rootRes.status === 401 || rootRes.status === 403 || rootRes.status === 429 || rootRes.status === 503);
 
         if (probe.isJsonApi) {
-          const hasApiPayload =
-            rootRes.ok &&
-            !isBlocked &&
-            text.length > 20 &&
-            (text.includes('"id"') ||
-              text.includes('"anime_id"') ||
-              text.includes('"data"') ||
-              text.includes('"response"'));
+          let hasApiPayload = false;
+          if (rootRes.ok && !isBlocked && text.length > 2) {
+            try {
+              const parsed = JSON.parse(text);
+              if (Array.isArray(parsed)) {
+                hasApiPayload = parsed.length > 0;
+              } else if (parsed && typeof parsed === 'object' && !parsed.error) {
+                const listPayload = Array.isArray(parsed.data)
+                  ? parsed.data
+                  : Array.isArray(parsed.response)
+                    ? parsed.response
+                    : null;
+                hasApiPayload = listPayload ? listPayload.length > 0 : Boolean(parsed.id || parsed.anime_id);
+              }
+            } catch {
+              hasApiPayload = false;
+            }
+          }
           const isAvail = hasApiPayload || ((rootRes.ok || isChallengeStatus) && isBlocked && text.length > 200);
           return {
             url: cleanUrl,
@@ -1575,8 +1707,11 @@ export class RezkaProvider implements IProvider {
           text.includes('anime_id') ||
           lowerText.includes('animego') ||
           lowerText.includes('uakino');
+        const hasCards = hasRezkaContent && this.hasOperationalMirrorCards(finalOrigin, text);
+        const hasRealCards = hasRezkaContent && this.hasRealStructuralCards(finalOrigin, text);
+        const isBroken = isBrokenMirrorHtml(text, hasRealCards);
         const isFakeLogin = text.includes('Вход на HDrezka') || (text.includes('card-face') && !hasRezkaContent);
-        const isLiveRezka = (hasRezkaContent || isBlocked) && !isFakeLogin;
+        const isLiveRezka = ((hasRezkaContent && hasCards && !isBroken) || isBlocked) && !isFakeLogin;
         const isLiveSite = isLiveRezka && text.length > 200;
         const isAvail = (rootRes.ok || isChallengeStatus) && isLiveSite;
         return {
@@ -1612,33 +1747,32 @@ export class RezkaProvider implements IProvider {
     }
 
     const statuses = await this.checkMirrors();
-
-    // Preserve active mirror if it's currently available and does not require bot verification
-    const activeStatus = statuses.find(s => s.url === this.activeMirror);
-    if (activeStatus && activeStatus.isAvailable && !activeStatus.needsVerification) {
+    const isRezkaOpen = (url: string) =>
+      !this.isKinobase(url) && !this.isKinogo(url) && !this.isHdStudio(url) && !this.isAnimeMirror(url);
+    const mainStatuses = statuses.filter((s) => !this.isAnimeMirror(s.url));
+    const clean = sortWorkingMirrorsByLatency(mainStatuses, isRezkaOpen);
+    if (clean.length > 0) {
+      this.setActiveMirror(clean[0].url);
       return this.activeMirror;
     }
 
-    const available = statuses.filter(s => s.isAvailable);
-    if (available.length > 0) {
-      available.sort((a, b) => {
+    const available = mainStatuses
+      .filter((s) => s.isAvailable)
+      .sort((a, b) => {
         if (a.needsVerification !== b.needsVerification) {
           return a.needsVerification ? 1 : -1;
         }
         return a.latencyMs - b.latencyMs;
       });
-      // If active mirror is available and shares best verification status with lowest latency, retain it
-      if (activeStatus && activeStatus.isAvailable && activeStatus.needsVerification === available[0].needsVerification) {
-        return this.activeMirror;
-      }
-      this.activeMirror = available[0].url;
+    if (available.length > 0) {
+      this.setActiveMirror(available[0].url);
       return this.activeMirror;
     }
 
     return this.activeMirror;
   }
 
-  /** Remove protected (anti-bot) and unreachable mirrors when >= 1 open mirror works, promoting unblocked HDRezka mirrors first. */
+  /** Remove protected (anti-bot), broken, and unreachable mirrors when >= 1 working mirror responds; always activate the lowest-ping working mirror. */
   public async pruneProtectedMirrors(mirrorsToCheck?: string[]): Promise<string> {
     const targetList =
       mirrorsToCheck && mirrorsToCheck.length > 0
@@ -1647,30 +1781,21 @@ export class RezkaProvider implements IProvider {
     const statuses = await this.checkMirrors(targetList);
     const isRezkaOpen = (url: string) =>
       !this.isKinobase(url) && !this.isKinogo(url) && !this.isHdStudio(url) && !this.isAnimeMirror(url);
-    const mainClean = statuses
-      .filter((s) => !this.isAnimeMirror(s.url) && s.isAvailable && !s.needsVerification)
-      .sort((a, b) => {
-        const aRezka = isRezkaOpen(a.url) ? 0 : 1;
-        const bRezka = isRezkaOpen(b.url) ? 0 : 1;
-        if (aRezka !== bRezka) return aRezka - bRezka;
-        return a.latencyMs - b.latencyMs;
-      });
-    const clean = mainClean;
+    const mainStatuses = statuses.filter((s) => !this.isAnimeMirror(s.url));
+    const clean = sortWorkingMirrorsByLatency(mainStatuses, isRezkaOpen);
 
     if (clean.length > 0) {
       this.mirrors = clean.map((s) => s.url);
-      if (isRezkaOpen(clean[0].url) || !this.mirrors.includes(this.activeMirror)) {
-        this.activeMirror = clean[0].url;
-      }
+      this.setActiveMirror(clean[0].url);
       return this.activeMirror;
     }
 
     // Keep reachable protected mirrors only when zero open mirrors respond; drop dead timeouts
-    const reachable = statuses.filter((s) => s.isAvailable).sort((a, b) => a.latencyMs - b.latencyMs);
+    const reachable = mainStatuses.filter((s) => s.isAvailable).sort((a, b) => a.latencyMs - b.latencyMs);
     if (reachable.length > 0) {
       this.mirrors = reachable.map((s) => s.url);
       if (!this.mirrors.includes(this.activeMirror)) {
-        this.activeMirror = reachable[0].url;
+        this.setActiveMirror(reachable[0].url);
       }
     }
     return this.activeMirror;
@@ -1766,7 +1891,9 @@ export class RezkaProvider implements IProvider {
               text.includes('shortStory') ||
               text.includes('shortstory') ||
               text.includes('kinogo');
-            if (hasSite) {
+            const hasCards = hasSite && this.hasOperationalMirrorCards(final.origin, text);
+            const hasRealCards = hasSite && this.hasRealStructuralCards(final.origin, text);
+            if (hasSite && hasCards && !isBrokenMirrorHtml(text, hasRealCards)) {
               verifiedNewMirrors.push(final.origin);
             }
           } catch {}
@@ -3682,7 +3809,11 @@ export class RezkaProvider implements IProvider {
         }
       } catch {}
     }
-    return this.isKinogo(this.activeMirror) ? this.activeMirror.replace(/\/$/, '') : 'https://kinogo.film';
+    if (this.isKinogo(this.activeMirror)) {
+      return this.activeMirror.replace(/\/$/, '');
+    }
+    const workingKinogo = this.mirrors.find((m) => this.isKinogo(m));
+    return workingKinogo ? workingKinogo.replace(/\/$/, '') : 'https://kinogo.film';
   }
 
   private parseKinobaseItems(html: string, defaultType: ContentType = 'films', origin = 'https://kinobase.org'): MediaItem[] {
@@ -5728,21 +5859,29 @@ export class RezkaProvider implements IProvider {
       }
 
       const inferredType: ContentType = filmUrl.includes('/serial/') ? 'series' : meta?.type || 'films';
-      const [collapsRes, kinogoEnrichRes, criticReviewsRes, kpReviewsRes] = await Promise.allSettled([
-        embedUrl || kpId ? this.fetchCollapsPlayerData(embedUrl || kpId!) : Promise.resolve(null),
-        this.fetchKinogoEnrichment({ title, origTitle, year, type: inferredType }, undefined, 3500),
-        this.fetchCriticReviews(title, year, { ratingImdb, genres, directors }),
-        this.fetchKinopoiskReviews(title, year, origTitle, kpId || html),
-      ]);
+      const [collapsRes, kinogoEnrichRes, rezkaEnrichRes, lordfilmEnrichRes, criticReviewsRes, kpReviewsRes] =
+        await Promise.allSettled([
+          embedUrl || kpId ? this.fetchCollapsPlayerData(embedUrl || kpId!) : Promise.resolve(null),
+          this.fetchKinogoEnrichment({ title, origTitle, year, type: inferredType }, undefined, 3500),
+          this.fetchRezkaOpenEnrichment({ title, origTitle, year, type: inferredType }, undefined, 3500),
+          this.fetchLordfilmEnrichment({ title, origTitle, year, type: inferredType, country }, 3500),
+          this.fetchCriticReviews(title, year, { ratingImdb, genres, directors }),
+          this.fetchKinopoiskReviews(title, year, origTitle, kpId || html),
+        ]);
 
       const collaps = collapsRes.status === 'fulfilled' ? collapsRes.value : null;
       const kinogoEnrich = kinogoEnrichRes.status === 'fulfilled' ? kinogoEnrichRes.value : null;
+      const rezkaEnrich = rezkaEnrichRes.status === 'fulfilled' ? rezkaEnrichRes.value : null;
+      const lordfilmEnrich = lordfilmEnrichRes.status === 'fulfilled' ? lordfilmEnrichRes.value : null;
+      const bestEnrichCollaps = [kinogoEnrich, rezkaEnrich]
+        .filter((e): e is NonNullable<typeof e> & { collapsUrl: string } => Boolean(e?.collapsUrl))
+        .sort((a, b) => (b.seasons?.length || 0) - (a.seasons?.length || 0))[0];
       if (
-        kinogoEnrich?.collapsUrl &&
-        (!embedUrl || (kinogoEnrich.seasons?.length || 0) > (collaps?.seasons?.length || 0))
+        bestEnrichCollaps?.collapsUrl &&
+        (!embedUrl || (bestEnrichCollaps.seasons?.length || 0) > (collaps?.seasons?.length || 0))
       ) {
-        this.collapsEmbedUrlCache.set(id, kinogoEnrich.collapsUrl);
-        this.collapsEmbedUrlCache.set(filmUrl, kinogoEnrich.collapsUrl);
+        this.collapsEmbedUrlCache.set(id, bestEnrichCollaps.collapsUrl);
+        this.collapsEmbedUrlCache.set(filmUrl, bestEnrichCollaps.collapsUrl);
       }
       const criticReviews = criticReviewsRes.status === 'fulfilled' ? criticReviewsRes.value : [];
       const kpReviews = kpReviewsRes.status === 'fulfilled' ? kpReviewsRes.value : [];
@@ -5754,21 +5893,30 @@ export class RezkaProvider implements IProvider {
       let translators = kinogoEnrich?.translators?.length
         ? this.mergeCrossMirrorTranslators(baseTranslators, kinogoEnrich.translators, 1000)
         : baseTranslators;
+      if (kinogoEnrich?.collapsUrl && kinogoEnrich?.translators?.length) {
+        this.recordCrossMirrorCollapsTranslators([id, filmUrl], baseTranslators, translators, kinogoEnrich.collapsUrl);
+      }
+      if (rezkaEnrich?.translators?.length) {
+        const beforeRezka = translators;
+        translators = this.mergeCrossMirrorTranslators(translators, rezkaEnrich.translators, 3000);
+        this.recordCrossMirrorCollapsTranslators([id, filmUrl], beforeRezka, translators, rezkaEnrich.collapsUrl);
+      }
 
-      let seasons = mergeSeasons(collaps?.seasons, kinogoEnrich?.seasons);
-      const needsLordfilmEnrich =
-        !collaps?.translators?.length &&
-        !kinogoEnrich?.translators?.length &&
-        (seasons.length === 0 || !collaps?.getEpisodeData?.()?.hls);
-      const lordfilmEnrich = needsLordfilmEnrich
-        ? await this.fetchLordfilmEnrichment({ title, origTitle, year, type: inferredType, country }, 4500).catch(() => null)
-        : null;
+      let seasons = mergeSeasons(collaps?.seasons, kinogoEnrich?.seasons, rezkaEnrich?.seasons);
+      const hasPrimaryTranslators = Boolean(
+        collaps?.translators?.length || kinogoEnrich?.translators?.length || rezkaEnrich?.translators?.length
+      );
       if (lordfilmEnrich?.translators?.length) {
-        translators = this.mergeCrossMirrorTranslators(
-          collaps?.translators?.length || kinogoEnrich?.translators?.length ? translators : [],
-          lordfilmEnrich.translators,
-          5000
-        );
+        const lfTrs = hasRealCleanTranslator(translators)
+          ? lordfilmEnrich.translators.filter((t) => !t.camrip && !isCamRipText(t.name))
+          : lordfilmEnrich.translators;
+        if (lfTrs.length > 0) {
+          translators = this.mergeCrossMirrorTranslators(
+            hasPrimaryTranslators ? translators : [],
+            lfTrs,
+            5000
+          );
+        }
       }
       if (lordfilmEnrich?.seasons?.length) {
         seasons = mergeSeasons(seasons, lordfilmEnrich.seasons);
@@ -5780,6 +5928,7 @@ export class RezkaProvider implements IProvider {
       const hasRealHdStudioTranslators = Boolean(
         collaps?.translators?.length ||
         kinogoEnrich?.translators?.length ||
+        rezkaEnrich?.translators?.length ||
         lordfilmEnrich?.translators?.length
       );
       const hasHdStudioStream = Boolean(
@@ -5788,6 +5937,8 @@ export class RezkaProvider implements IProvider {
         collaps?.seasons?.length ||
         kinogoEnrich?.translators?.length ||
         kinogoEnrich?.seasons?.length ||
+        rezkaEnrich?.translators?.length ||
+        rezkaEnrich?.seasons?.length ||
         lordfilmHasCleanStream
       );
       const isUnreleased = detectUnreleasedMedia({
@@ -6176,10 +6327,121 @@ export class RezkaProvider implements IProvider {
 
   private getKinogoCandidateBases(excludeOrigin?: string): string[] {
     const primary = this.getKinogoBaseUrl();
+    const workingKinogo = this.mirrors.filter((m) => this.isKinogo(m)).map((m) => m.replace(/\/$/, ''));
     const exclude = excludeOrigin ? excludeOrigin.replace(/\/$/, '').toLowerCase() : '';
-    return Array.from(new Set([primary, 'https://kinogo.film', 'https://kinogo.biz'])).filter(
+    return Array.from(new Set([primary, ...workingKinogo, 'https://kinogo.film', 'https://kinogo.biz'])).filter(
       (b) => b.replace(/\/$/, '').toLowerCase() !== exclude
     );
+  }
+
+  private getRezkaOpenCandidateBases(excludeOrigin?: string): string[] {
+    const exclude = excludeOrigin ? excludeOrigin.replace(/\/$/, '').toLowerCase() : '';
+    const isRezkaFamily = (m: string) =>
+      !this.isKinobase(m) && !this.isKinogo(m) && !this.isHdStudio(m) && !this.isAnimeMirror(m);
+    return Array.from(
+      new Set(this.mirrors.filter((m) => isRezkaFamily(m)).map((m) => m.replace(/\/$/, '')))
+    ).filter((b) => b.toLowerCase() !== exclude);
+  }
+
+  private async searchRezkaOnBase(base: string, cleanQ: string, timeoutMs = 4000): Promise<MediaItem[]> {
+    const storyUrl = `${base}/?do=search&subaction=search&story=${encodeURIComponent(cleanQ)}`;
+    const classicUrl = `${base}/search/?do=search&subaction=search&q=${encodeURIComponent(cleanQ)}`;
+    // rezka.ac / rezka.ai are DLE mirrors that serve 404 on /search/?q= and 200 on /?do=search&subaction=search&story=
+    const urls = this.isRezkaOpenMirror(base) ? [storyUrl, classicUrl] : [classicUrl, storyUrl];
+    for (const url of urls) {
+      try {
+        const res = await appFetch(url, {
+          headers: this.getHeaders(base),
+          signal: createTimeoutSignal(timeoutMs),
+        });
+        if (!res.ok) continue;
+        const html = await res.text();
+        if (!html || this.isAntiBot(html)) continue;
+        const $ = cheerio.load(html);
+        const items: MediaItem[] = [];
+        $('.b-content__inline_item').each((_, el) => {
+          const item = this.parseItem($(el), $, base);
+          if (item) items.push(item);
+        });
+        if (items.length > 0) return items;
+      } catch {}
+    }
+    return [];
+  }
+
+  private async searchRezkaOpen(query: string, timeoutMs = 4000, excludeOrigin?: string): Promise<MediaItem[]> {
+    const cleanQ = query.trim();
+    if (!cleanQ) return [];
+    const bases = this.getRezkaOpenCandidateBases(excludeOrigin);
+    for (const base of bases) {
+      const items = await this.searchRezkaOnBase(base, cleanQ, timeoutMs);
+      if (items.length > 0) return items;
+    }
+    return [];
+  }
+
+  private async fetchRezkaOpenEnrichment(
+    meta: Partial<MediaItem>,
+    excludeOrigin?: string,
+    timeoutMs = 3500
+  ): Promise<{
+    translators: Translator[];
+    seasons?: Season[];
+    collapsUrl?: string;
+    filmUrl?: string;
+  } | null> {
+    const query = cleanTitleForSearch(meta?.title || meta?.origTitle || '');
+    if (!query) return null;
+    const bases = this.getRezkaOpenCandidateBases(excludeOrigin);
+    if (bases.length === 0) return null;
+
+    for (const base of bases) {
+      try {
+        const results = await this.searchRezkaOnBase(base, query, timeoutMs);
+        if (results.length === 0) continue;
+        const matched = pickBestMirrorMatch(results, meta);
+        if (!matched?.url) continue;
+        const pageRes = await appFetch(matched.url, {
+          headers: this.getHeaders(base),
+          signal: createTimeoutSignal(timeoutMs),
+        });
+        if (!pageRes.ok) continue;
+        const html = await pageRes.text();
+        if (!html || this.isAntiBot(html)) continue;
+        const $ = cheerio.load(html);
+
+        const nativeTranslators: Translator[] = [];
+        $('#translators-list .b-translator__item').each((_, el) => {
+          const tid = parseInt($(el).attr('data-translator_id') || '0', 10);
+          const name = $(el).text().trim() || $(el).attr('title')?.trim() || '';
+          if (tid && name) {
+            nativeTranslators.push({ id: tid, name, premium: false });
+          }
+        });
+
+        const em = html.match(COLLAPS_EMBED_URL_RE);
+        const collapsUrl = em
+          ? (em[0].startsWith('//') ? `https:${em[0]}` : em[0]).split('?')[0]
+          : undefined;
+        const collaps = collapsUrl ? await this.fetchCollapsPlayerData(collapsUrl).catch(() => null) : null;
+        const translators = collaps?.translators?.length
+          ? nativeTranslators.length > 0
+            ? this.mergeCrossMirrorTranslators(collaps.translators, nativeTranslators, 0)
+            : collaps.translators
+          : nativeTranslators;
+        const seasons = collaps?.seasons;
+
+        if (translators.length > 0 || seasons?.length || collapsUrl) {
+          return {
+            translators: this.filterCamRipTranslators(translators),
+            seasons,
+            collapsUrl,
+            filmUrl: matched.url,
+          };
+        }
+      } catch {}
+    }
+    return null;
   }
 
   private async searchKinogoOnBase(base: string, cleanQ: string): Promise<MediaItem[]> {
@@ -6829,25 +7091,39 @@ export class RezkaProvider implements IProvider {
         ? mergeSeasons(kinogoCollaps?.seasons, tree?.seasons, kbEnrich?.seasons, collapsEnrich?.seasons)
         : kinogoCollaps?.seasons || tree?.seasons;
 
-      // If this Kinogo domain lacks a player (e.g. kinogo.biz DMCA) or a series only has <= 1 season, check the sibling Kinogo host
+      // Enrich voiceovers & seasons in parallel from sibling Kinogo, working Rezka open mirrors, and Lordfilm CDN
       const isSeriesLikeKinogo =
         isSeries || inferredKinogoType === 'series' || inferredKinogoType === 'animation';
       const needsSiblingKinogo = isSeriesLikeKinogo
         ? !initialMergedSeasons || initialMergedSeasons.length <= 1
         : !kinogoCollaps && !tree?.translators?.length;
-      const siblingKinogo = needsSiblingKinogo
-        ? await this.fetchKinogoEnrichment(
-            { title, origTitle: meta?.origTitle, year, type: inferredKinogoType },
-            base,
-            4500
-          ).catch(() => null)
-        : null;
+      const [siblingKinogoRes, rezkaEnrichRes, lordfilmEnrichRes] = await Promise.allSettled([
+        needsSiblingKinogo
+          ? this.fetchKinogoEnrichment(
+              { title, origTitle: meta?.origTitle, year, type: inferredKinogoType },
+              base,
+              4500
+            )
+          : Promise.resolve(null),
+        this.fetchRezkaOpenEnrichment({ title, origTitle: meta?.origTitle, year, type: inferredKinogoType }, base, 3500),
+        this.fetchLordfilmEnrichment(
+          { title, origTitle: meta?.origTitle, year, type: inferredKinogoType, country },
+          4000
+        ),
+      ]);
+      const siblingKinogo = siblingKinogoRes.status === 'fulfilled' ? siblingKinogoRes.value : null;
+      const rezkaEnrich = rezkaEnrichRes.status === 'fulfilled' ? rezkaEnrichRes.value : null;
+      const lordfilmEnrich = lordfilmEnrichRes.status === 'fulfilled' ? lordfilmEnrichRes.value : null;
+
+      const bestKinogoCrossCollaps = [siblingKinogo, rezkaEnrich]
+        .filter((e): e is NonNullable<typeof e> & { collapsUrl: string } => Boolean(e?.collapsUrl))
+        .sort((a, b) => (b.seasons?.length || 0) - (a.seasons?.length || 0))[0];
       if (
-        siblingKinogo?.collapsUrl &&
-        (!kinogoCollapsUrl || (siblingKinogo.seasons?.length || 0) > (kinogoCollaps?.seasons?.length || 0))
+        bestKinogoCrossCollaps?.collapsUrl &&
+        (!kinogoCollapsUrl || (bestKinogoCrossCollaps.seasons?.length || 0) > (kinogoCollaps?.seasons?.length || 0))
       ) {
-        this.collapsEmbedUrlCache.set(id, siblingKinogo.collapsUrl);
-        this.collapsEmbedUrlCache.set(filmUrl, siblingKinogo.collapsUrl);
+        this.collapsEmbedUrlCache.set(id, bestKinogoCrossCollaps.collapsUrl);
+        this.collapsEmbedUrlCache.set(filmUrl, bestKinogoCrossCollaps.collapsUrl);
       }
 
       const baseTranslators = kinogoCollaps?.translators?.length
@@ -6856,7 +7132,9 @@ export class RezkaProvider implements IProvider {
           ? tree.translators
           : siblingKinogo?.translators?.length
             ? siblingKinogo.translators
-            : [{ id: 1, name: 'Дубляж', premium: false }];
+            : rezkaEnrich?.translators?.length
+              ? rezkaEnrich.translators
+              : [{ id: 1, name: 'Дубляж', premium: false }];
       let translators = kbTranslators.length > 0
         ? this.mergeCrossMirrorTranslators(baseTranslators, kbTranslators, 2000)
         : baseTranslators;
@@ -6864,11 +7142,18 @@ export class RezkaProvider implements IProvider {
         translators = this.mergeCrossMirrorTranslators(translators, collapsEnrich.translators, 3000);
       }
       if (siblingKinogo?.translators?.length) {
+        const beforeSibling = translators;
         translators = this.mergeCrossMirrorTranslators(translators, siblingKinogo.translators, 3000);
+        this.recordCrossMirrorCollapsTranslators([id, filmUrl], beforeSibling, translators, siblingKinogo.collapsUrl);
+      }
+      if (rezkaEnrich?.translators?.length) {
+        const beforeRezka = translators;
+        translators = this.mergeCrossMirrorTranslators(translators, rezkaEnrich.translators, 3000);
+        this.recordCrossMirrorCollapsTranslators([id, filmUrl], beforeRezka, translators, rezkaEnrich.collapsUrl);
       }
       translators = this.filterCamRipTranslators(translators);
 
-      let mergedSeasons = mergeSeasons(initialMergedSeasons, siblingKinogo?.seasons);
+      let mergedSeasons = mergeSeasons(initialMergedSeasons, siblingKinogo?.seasons, rezkaEnrich?.seasons);
 
       const kinogoQualityMatch = html.match(/Качество[^<:]*:\s*(?:<[^>]+>\s*)*([^<\n]{2,40})/i);
       const rawKinogoQuality = kinogoQualityMatch?.[1]?.trim() || meta?.info || '';
@@ -6876,24 +7161,20 @@ export class RezkaProvider implements IProvider {
         kinogoCollaps?.translators?.length ||
         tree?.translators?.length ||
         siblingKinogo?.translators?.length ||
+        rezkaEnrich?.translators?.length ||
         kbTranslators.length
       );
 
-      // When Collaps (e.g. HTTP 422) and Cinemar both failed to provide seasons/voiceovers, or Kinogo only has TS/CamRip, enrich from Lordfilm CDN
-      const needsLordfilmEnrich = isSeriesLikeKinogo
-        ? mergedSeasons.length === 0
-        : (!kinogoCollaps && !tree?.translators?.length && !siblingKinogo?.translators?.length) ||
-          (isCamRipText(rawKinogoQuality) && (!hasRealTranslatorsBeforeLordfilm || !hasRealCleanTranslator(translators)));
-      const lordfilmEnrich = needsLordfilmEnrich
-        ? await this.fetchLordfilmEnrichment(
-            { title, origTitle: meta?.origTitle, year, type: inferredKinogoType, country },
-            4500
-          ).catch(() => null)
-        : null;
       if (lordfilmEnrich?.translators?.length) {
-        translators = this.filterCamRipTranslators(
-          this.mergeCrossMirrorTranslators(hasRealTranslatorsBeforeLordfilm ? translators : [], lordfilmEnrich.translators, 5000)
-        );
+        const lfTrs =
+          hasRealTranslatorsBeforeLordfilm && hasRealCleanTranslator(translators)
+            ? lordfilmEnrich.translators.filter((t) => !t.camrip && !isCamRipText(t.name))
+            : lordfilmEnrich.translators;
+        if (lfTrs.length > 0) {
+          translators = this.filterCamRipTranslators(
+            this.mergeCrossMirrorTranslators(hasRealTranslatorsBeforeLordfilm ? translators : [], lfTrs, 5000)
+          );
+        }
       }
       if (lordfilmEnrich?.seasons?.length) {
         mergedSeasons = mergeSeasons(mergedSeasons, lordfilmEnrich.seasons);
@@ -8360,25 +8641,30 @@ export class RezkaProvider implements IProvider {
       this.kpIdCache.set(targetUrl, rezkaEmbedUrl);
     }
 
-    const [loadedRes, collapsRes, kinogoEnrichRes, criticReviewsRes, kpReviewsRes] = await Promise.allSettled([
-      isSeriesLike && !rezkaEmbedUrl
-        ? this.getSeriesEpisodes(id, currentTranslatorId || 56).catch(() => [] as Season[])
-        : Promise.resolve([] as Season[]),
-      rezkaEmbedCollaps
-        ? Promise.resolve(rezkaEmbedCollaps)
-        : rezkaKpId
-          ? this.fetchCollapsPlayerData(rezkaKpId)
+    const [loadedRes, collapsRes, kinogoEnrichRes, lordfilmRezkaRes, criticReviewsRes, kpReviewsRes] =
+      await Promise.allSettled([
+        isSeriesLike && !rezkaEmbedUrl
+          ? this.getSeriesEpisodes(id, currentTranslatorId || 56).catch(() => [] as Season[])
+          : Promise.resolve([] as Season[]),
+        rezkaEmbedCollaps
+          ? Promise.resolve(rezkaEmbedCollaps)
+          : rezkaKpId
+            ? this.fetchCollapsPlayerData(rezkaKpId)
+            : Promise.resolve(null),
+        title
+          ? this.fetchKinogoEnrichment({ title, origTitle, year, type }, undefined, 4000)
           : Promise.resolve(null),
-      title
-        ? this.fetchKinogoEnrichment({ title, origTitle, year, type }, undefined, 4000)
-        : Promise.resolve(null),
-      this.fetchCriticReviews(title, year, { ratingRezka, ratingImdb, ratingKp, genres, directors }),
-      this.fetchKinopoiskReviews(title, year, origTitle, html),
-    ]);
+        title && type !== 'animation'
+          ? this.fetchLordfilmEnrichment({ title, origTitle, year, type, country }, 4000)
+          : Promise.resolve(null),
+        this.fetchCriticReviews(title, year, { ratingRezka, ratingImdb, ratingKp, genres, directors }),
+        this.fetchKinopoiskReviews(title, year, origTitle, html),
+      ]);
 
     const loaded = loadedRes.status === 'fulfilled' ? loadedRes.value : [];
     const collapsData = collapsRes.status === 'fulfilled' ? collapsRes.value : null;
     const kinogoEnrich = kinogoEnrichRes.status === 'fulfilled' ? kinogoEnrichRes.value : null;
+    const lordfilmRezka = lordfilmRezkaRes.status === 'fulfilled' ? lordfilmRezkaRes.value : null;
     if (
       kinogoEnrich?.collapsUrl &&
       (!rezkaEmbedUrl || (kinogoEnrich.seasons?.length || 0) > (collapsData?.seasons?.length || 0))
@@ -8407,24 +8693,18 @@ export class RezkaProvider implements IProvider {
 
     const hasCdnInit = Boolean(matchTr || /initCDN(?:Series|Movies)Events\s*\(/i.test(html));
 
-    // Fallback enrichment from Lordfilm CDN when Collaps/Kinogo/HDRezka returned no seasons/streams or only TS/CamRip
-    const needsLordfilmRezka =
-      (!seasons || seasons.length === 0) && isSeriesLike
-        ? true
-        : this.isRezkaOpenMirror(pageOrigin) &&
-          ((!rezkaEmbedCollaps && !collapsData && !kinogoEnrich?.translators?.length) ||
-            (isCamRipText(qualityText) && !hasRealCleanTranslator(translators)));
-    const lordfilmRezka =
-      needsLordfilmRezka && title
-        ? await this.fetchLordfilmEnrichment({ title, origTitle, year, type, country }, 4500).catch(() => null)
-        : null;
     const lordfilmHasCleanStream = this.hasCleanLordfilmStream(lordfilmRezka);
     if (lordfilmRezka?.translators?.length) {
-      const merged = this.mergeCrossMirrorTranslators(translators, lordfilmRezka.translators, 5000);
-      translators.length = 0;
-      translators.push(...merged);
-      if (!translators.some((t) => t.id === currentTranslatorId) && translators.length > 0) {
-        currentTranslatorId = translators[0].id;
+      const lfTrs = hasRealCleanTranslator(translators)
+        ? lordfilmRezka.translators.filter((t) => !t.camrip && !isCamRipText(t.name))
+        : lordfilmRezka.translators;
+      if (lfTrs.length > 0) {
+        const merged = this.mergeCrossMirrorTranslators(translators, lfTrs, 5000);
+        translators.length = 0;
+        translators.push(...merged);
+        if (!translators.some((t) => t.id === currentTranslatorId) && translators.length > 0) {
+          currentTranslatorId = translators[0].id;
+        }
       }
     }
     if (lordfilmRezka?.seasons?.length) {
@@ -8740,6 +9020,24 @@ export class RezkaProvider implements IProvider {
     return cachedSeasons?.length ? mergeSeasons(cachedSeasons) : [];
   }
 
+  private recordCrossMirrorCollapsTranslators(
+    keys: Array<string | undefined>,
+    before: Translator[],
+    after: Translator[],
+    collapsUrl?: string
+  ): void {
+    if (!collapsUrl) return;
+    const prevIds = new Set(before.map((t) => t.id));
+    const added = after.filter((t) => !prevIds.has(t.id));
+    if (added.length === 0) return;
+    for (const k of keys) {
+      if (!k) continue;
+      for (const tr of added) {
+        this.translatorCollapsUrlCache.set(`${k}:${tr.id}`, collapsUrl);
+      }
+    }
+  }
+
   private mergeCrossMirrorTranslators(
     primary: Translator[],
     secondary: Translator[],
@@ -8751,11 +9049,17 @@ export class RezkaProvider implements IProvider {
     const base = isGenericSingle && cleanSecondary.length > 0 ? [] : [...primary];
     const norm = (s: string) => s.toLowerCase().replace(/\s*\([^)]*\)/g, '').trim();
     const existingNames = new Set(base.map((t) => norm(t.name)));
+    const existingIds = new Set(base.map((t) => t.id));
 
     for (const tr of cleanSecondary) {
       if (!existingNames.has(norm(tr.name))) {
         existingNames.add(norm(tr.name));
-        base.push({ ...tr, id: offset + tr.id });
+        let nextId = offset + tr.id;
+        while (existingIds.has(nextId)) {
+          nextId += 1;
+        }
+        existingIds.add(nextId);
+        base.push({ ...tr, id: nextId });
       }
     }
     return base.length > 0 ? base : primary;
@@ -9118,15 +9422,18 @@ export class RezkaProvider implements IProvider {
     const forceKinobaseByOffset = params.translatorId !== undefined && params.translatorId >= 2000 && params.translatorId < 3000;
     const forceCollapsByOffset = params.translatorId !== undefined && params.translatorId >= 3000 && params.translatorId < 4000;
     const forceYummyByOffset = params.translatorId !== undefined && params.translatorId >= 4000 && params.translatorId < 5000;
-    const normalizedTrId = forceYummyByOffset
-      ? params.translatorId! - 4000
-      : forceCollapsByOffset
-        ? params.translatorId! - 3000
-        : forceKinobaseByOffset
-          ? params.translatorId! - 2000
-          : forceKinogoByOffset
-            ? params.translatorId! - 1000
-            : params.translatorId;
+    const forceLordfilmByOffset = params.translatorId !== undefined && params.translatorId >= 5000 && params.translatorId < 6000;
+    const normalizedTrId = forceLordfilmByOffset
+      ? params.translatorId! - 5000
+      : forceYummyByOffset
+        ? params.translatorId! - 4000
+        : forceCollapsByOffset
+          ? params.translatorId! - 3000
+          : forceKinobaseByOffset
+            ? params.translatorId! - 2000
+            : forceKinogoByOffset
+              ? params.translatorId! - 1000
+              : params.translatorId;
 
     // A specific dubbing name must never be silently overridden by another mirror's generic default track during quality upgrade
     const genericTrRe = /^(?:дубляж|оригинал\s*\/\s*дубляж|дубляж\s*\/\s*оригинал|оригинал\s*\/\s*по\s+умолчанию|по\s+умолчанию)$/i;
@@ -9237,6 +9544,7 @@ export class RezkaProvider implements IProvider {
       !forceKinogoByOffset &&
       !forceKinobaseByOffset &&
       !forceYummyByOffset &&
+      !forceLordfilmByOffset &&
       (forceCollapsByOffset ||
         this.isHdStudio(params.mediaId) ||
         this.isHdStudio(cachedUrl) ||
@@ -9251,6 +9559,19 @@ export class RezkaProvider implements IProvider {
     let kinogoUrlCache: string | null | undefined;
 
     const runMirrorSearch = async (strictMatch: boolean): Promise<StreamData | null> => {
+      let triedLordfilm = false;
+      if (forceLordfilmByOffset && (metaForResolve.title || metaForResolve.origTitle)) {
+        triedLordfilm = true;
+        const lfStream = await this.getLordfilmStream(metaForResolve, {
+          season: params.season,
+          episode: params.episode,
+          translatorId: params.translatorId,
+          translatorName: params.translatorName,
+          strictTranslatorMatch: strictMatch,
+        });
+        if (lfStream && considerStream(lfStream)) return state.best;
+      }
+
       let triedCollaps = false;
       if (isHdStudioItem) {
         triedCollaps = true;
@@ -9433,7 +9754,7 @@ export class RezkaProvider implements IProvider {
       }
 
       // Universal Lordfilm CDN fallback (balancer-api 1080p multi-audio HLS + bd.shizahd.pro 4K/1080p) when Collaps/Kinogo/Kinobase fail
-      if ((!state.best || getMaxQualityScore(state.best.streams) < 1080) && (metaForResolve.title || metaForResolve.origTitle)) {
+      if (!triedLordfilm && (!state.best || getMaxQualityScore(state.best.streams) < 1080) && (metaForResolve.title || metaForResolve.origTitle)) {
         const lfStream = await this.getLordfilmStream(metaForResolve, {
           season: params.season,
           episode: params.episode,
@@ -9543,11 +9864,27 @@ export class RezkaProvider implements IProvider {
 
     // Direct Collaps embed fast-path for open mirrors (rezka.ac / rezka.ai via api.embf.net)
     const cachedUrlForEmbed = cachedItem?.url || this.mediaUrlCache.get(params.mediaId) || this.mediaUrlCache.get(normId);
+    const trCollapsEmbed =
+      this.translatorCollapsUrlCache.get(`${params.mediaId}:${trIdNum}`) ||
+      (normId ? this.translatorCollapsUrlCache.get(`${normId}:${trIdNum}`) : undefined) ||
+      (cachedUrlForEmbed ? this.translatorCollapsUrlCache.get(`${cachedUrlForEmbed}:${trIdNum}`) : undefined);
+    if (trCollapsEmbed && !isLordfilmOffset && !isYummyOffset) {
+      const trEmbedStream = await this.getCollapsStream(trCollapsEmbed, {
+        season: params.season,
+        episode: params.episode,
+        translatorName: params.translatorName,
+        translatorId: params.translatorId,
+        strictTranslatorMatch: hasSpecificTranslator,
+      });
+      if (trEmbedStream && trEmbedStream.streams.length > 0) {
+        return trEmbedStream;
+      }
+    }
     let cachedCollapsEmbed =
       this.collapsEmbedUrlCache.get(params.mediaId) ||
       this.collapsEmbedUrlCache.get(normId) ||
       (cachedUrlForEmbed ? this.collapsEmbedUrlCache.get(cachedUrlForEmbed) : undefined);
-    if (!cachedCollapsEmbed && !isKinogoOffset && !isKinobaseOffset && !isYummyOffset && cachedUrlForEmbed && /rezka\.(?:ac|ai)/i.test(cachedUrlForEmbed)) {
+    if (!cachedCollapsEmbed && !isKinogoOffset && !isKinobaseOffset && !isYummyOffset && !isLordfilmOffset && cachedUrlForEmbed && /rezka\.(?:ac|ai)/i.test(cachedUrlForEmbed)) {
       try {
         const pageHtml = await this.fetchHtml(cachedUrlForEmbed, 1);
         const em = pageHtml.match(COLLAPS_EMBED_URL_RE);
@@ -9558,13 +9895,13 @@ export class RezkaProvider implements IProvider {
         }
       } catch {}
     }
-    if (cachedCollapsEmbed && !isKinogoOffset && !isKinobaseOffset && !isYummyOffset) {
+    if (cachedCollapsEmbed && !isKinogoOffset && !isKinobaseOffset && !isYummyOffset && !isLordfilmOffset) {
       const embedStream = await this.getCollapsStream(cachedCollapsEmbed, {
         season: params.season,
         episode: params.episode,
         translatorName: params.translatorName,
         translatorId: params.translatorId,
-        strictTranslatorMatch: hasSpecificTranslator && !isCollapsOffset,
+        strictTranslatorMatch: hasSpecificTranslator && (!isCollapsOffset || Boolean(trCollapsEmbed)),
       });
       if (embedStream && embedStream.streams.length > 0) {
         return embedStream;
@@ -9829,18 +10166,21 @@ export class RezkaProvider implements IProvider {
   public async searchFast(query: string) {
     if (!query.trim()) return [];
     const animePromise = this.searchAnimeMirrors(query);
-    if (this.isKinobase() || this.isKinogo() || this.isHdStudio()) {
-      const [kItems, gItems, hItems, animeItems] = await Promise.all([
+    if (this.isKinobase() || this.isKinogo() || this.isHdStudio() || this.isRezkaOpenMirror()) {
+      const [kItems, gItems, hItems, rItems, animeItems] = await Promise.all([
         this.searchKinobase(query),
         this.searchKinogo(query),
         this.searchHdStudio(query),
+        this.searchRezkaOpen(query),
         animePromise,
       ]);
       const primary = this.isHdStudio()
-        ? [...hItems, ...kItems, ...gItems, ...animeItems]
+        ? [...hItems, ...rItems, ...gItems, ...kItems, ...animeItems]
         : this.isKinogo()
-          ? [...gItems, ...kItems, ...hItems, ...animeItems]
-          : [...kItems, ...gItems, ...hItems, ...animeItems];
+          ? [...gItems, ...rItems, ...hItems, ...kItems, ...animeItems]
+          : this.isRezkaOpenMirror()
+            ? [...rItems, ...hItems, ...gItems, ...kItems, ...animeItems]
+            : [...kItems, ...rItems, ...gItems, ...hItems, ...animeItems];
       const merged = this.dedupeMediaItems(primary);
       if (merged.length > 0) return merged.slice(0, 15);
     }
@@ -10695,25 +11035,28 @@ export class RezkaProvider implements IProvider {
       const backupOrigin = this.getKinobaseOrigin().includes('kinovod.pro')
         ? 'https://kinobase.org'
         : 'https://kinovod.pro';
-      const [kItems, gItems, hItems, animeItems] = await Promise.all([
+      const [kItems, gItems, hItems, rItems, animeItems] = await Promise.all([
         this.searchKinobase(query),
         page === 1 ? this.searchKinogo(query) : Promise.resolve([]),
         page === 1 ? this.searchHdStudio(query) : Promise.resolve([]),
+        page === 1 ? this.searchRezkaOpen(query) : Promise.resolve([]),
         animePromise,
       ]);
       const kvItems = kItems.length === 0 && page === 1 ? await this.searchKinobase(query, backupOrigin) : [];
       const primary = this.isHdStudio()
-        ? [...hItems, ...kItems, ...kvItems, ...gItems, ...animeItems]
+        ? [...hItems, ...rItems, ...gItems, ...kItems, ...kvItems, ...animeItems]
         : this.isKinogo()
-          ? [...gItems, ...kItems, ...kvItems, ...hItems, ...animeItems]
-          : [...kItems, ...kvItems, ...gItems, ...hItems, ...animeItems];
+          ? [...gItems, ...rItems, ...hItems, ...kItems, ...kvItems, ...animeItems]
+          : [...kItems, ...kvItems, ...rItems, ...gItems, ...hItems, ...animeItems];
       const merged = this.dedupeMediaItems(primary);
       if (merged.length > 0) {
         return await finalize(merged, 1, false);
       }
     }
     try {
-      const url = `${this.activeMirror}/search/?do=search&subaction=search&q=${encodeURIComponent(query)}&page=${page}`;
+      const url = this.isRezkaOpenMirror(this.activeMirror)
+        ? `${this.activeMirror}/?do=search&subaction=search&story=${encodeURIComponent(query)}&search_start=${page}`
+        : `${this.activeMirror}/search/?do=search&subaction=search&q=${encodeURIComponent(query)}&page=${page}`;
       const html = await this.fetchHtml(url, 0, Math.min(this.timeoutMs, 8000));
       if (this.isAntiBot(html)) throw new Error('Anti-bot challenge');
       const $ = cheerio.load(html);

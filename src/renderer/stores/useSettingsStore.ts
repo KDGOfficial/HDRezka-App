@@ -104,7 +104,7 @@ interface SettingsState {
   checkMirrors: () => Promise<void>;
   findOnlineMirrors: () => Promise<number>;
   verifyMirror: (targetUrl?: string) => Promise<boolean>;
-  setActiveMirror: (mirror: string) => Promise<void>;
+  setActiveMirror: (mirror: string) => Promise<boolean>;
   removeCustomMirror: (mirror: string) => Promise<void>;
 
   checkForUpdates: (notifyIfAvailable?: boolean) => Promise<UpdateInfo | null>;
@@ -855,21 +855,49 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   setActiveMirror: async (mirror) => {
-    if (window.api) {
-      try {
-        await window.api.setActiveMirror(mirror);
-        set((state) => ({
-          settings: {
-            ...state.settings,
-            app: {
-              ...state.settings.app,
-              activeMirror: mirror,
+    if (!window.api) return false;
+    let cleanUrl = '';
+    try {
+      const parsed = new URL((mirror || '').trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+      cleanUrl = `${parsed.origin}${parsed.pathname === '/' ? '' : parsed.pathname}`.replace(/\/$/, '');
+    } catch {
+      return false;
+    }
+    try {
+      const t0 = Date.now();
+      const applied = await window.api.setActiveMirror(cleanUrl);
+      const elapsed = Math.max(1, Date.now() - t0);
+      const s = await window.api.getSettings();
+      const accepted =
+        typeof applied === 'string'
+          ? applied.replace(/\/$/, '').toLowerCase() === cleanUrl.toLowerCase()
+          : Boolean(applied);
+      set((state) => {
+        if (!accepted || state.mirrorsStatus.some((m) => m.url.toLowerCase() === cleanUrl.toLowerCase())) {
+          return { settings: s };
+        }
+        return {
+          settings: s,
+          mirrorsStatus: [
+            ...state.mirrorsStatus,
+            {
+              url: cleanUrl,
+              isAvailable: true,
+              latencyMs: elapsed,
+              lastChecked: Date.now(),
+              needsVerification: false,
             },
-          },
-        }));
-      } catch (err) {
-        console.error('Failed to set active mirror:', err);
+          ],
+        };
+      });
+      if (!accepted) {
+        await get().checkMirrors();
       }
+      return accepted;
+    } catch (err) {
+      console.error('Failed to set active mirror:', err);
+      return false;
     }
   },
 

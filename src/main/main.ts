@@ -267,15 +267,14 @@ if (!gotTheLock) {
     const settings = db.getSettings();
     const provider = ProviderManager.getInstance().getProvider();
 
-    // Seed verified open mirrors and strip dead/phishing entries
+    // Preserve pruned lowest-ping working mirrors and strip dead/phishing entries (seed only when empty)
     const userMirrors = settings.app?.mirrors || [];
-    const cleanedMirrors = userMirrors.filter((m) => !isBadMirrorUrl(m));
-    const baseMirrors = cleanedMirrors.length > 0 ? cleanedMirrors : DEFAULT_MIRRORS;
-    const finalMirrors = Array.from(new Set([...OPEN_MIRROR_SEEDS, ...baseMirrors]));
+    const cleanedMirrors = Array.from(new Set(userMirrors.filter((m) => !isBadMirrorUrl(m))));
+    const finalMirrors = cleanedMirrors.length > 0 ? cleanedMirrors : [...OPEN_MIRROR_SEEDS];
     provider.setMirrors(finalMirrors);
 
     const currentMirror = settings.app?.activeMirror;
-    const isBad = isBadMirrorUrl(currentMirror || '');
+    const isBad = !currentMirror || isBadMirrorUrl(currentMirror) || !finalMirrors.includes(currentMirror);
     const workingMirror = isBad ? (finalMirrors[0] || OPEN_MIRROR_SEEDS[0]) : currentMirror;
     provider.setActiveMirror(workingMirror);
 
@@ -310,11 +309,10 @@ if (!gotTheLock) {
       }
     };
 
-    // Discover fresh mirrors, prune protected/unreachable ones, and persist clean mirror list
+    // Discover fresh mirrors, prune protected/unreachable ones, and persist lowest-ping mirror list
     provider
       .findOnlineMirrors()
-      .then(() => provider.pruneProtectedMirrors())
-      .then(persistBestMirror)
+      .then(() => persistBestMirror(provider.getActiveMirror()))
       .catch(() => {
         provider.pruneProtectedMirrors().then(persistBestMirror).catch(() => {});
       });

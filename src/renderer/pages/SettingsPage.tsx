@@ -234,24 +234,26 @@ export const SettingsPage: React.FC = () => {
     });
   };
 
-  const handleAddCustomMirror = () => {
+  const handleAddCustomMirror = async () => {
     if (!customMirror.trim()) return;
     let url = customMirror.trim();
     if (!url.startsWith('http')) url = 'https://' + url;
     url = url.replace(/\/$/, '');
+    setCustomMirror('');
 
-    const currentMirrors = settings.app.mirrors || [];
-    if (!currentMirrors.includes(url)) {
-      const updatedMirrors = [...currentMirrors, url];
-      updateSettings({
-        app: {
-          ...settings.app,
-          mirrors: updatedMirrors,
-        },
-      });
-      setActiveMirror(url);
-      setCustomMirror('');
-      checkMirrors();
+    const accepted = await setActiveMirror(url);
+    if (!accepted) {
+      setFindMirrorsStatus(t.settings.mirrorUnavailableNotice);
+      setTimeout(() => setFindMirrorsStatus(null), 4500);
+    }
+  };
+
+  const handleSelectMainMirror = async (mirror: string, isWorking: boolean) => {
+    if (!isWorking) return;
+    const accepted = await setActiveMirror(mirror);
+    if (!accepted) {
+      setFindMirrorsStatus(t.settings.mirrorUnavailableNotice);
+      setTimeout(() => setFindMirrorsStatus(null), 4500);
     }
   };
 
@@ -1078,88 +1080,117 @@ export const SettingsPage: React.FC = () => {
             ) : null;
           })()}
 
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-display font-extrabold uppercase tracking-wider text-zinc-400">
-                {t.settings.mainMirrors}
-              </span>
-              <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
-                {settings.app.mirrors?.length || 0}
-              </span>
-            </div>
+          {(() => {
+            const rawMainMirrors = settings.app.mirrors || [];
+            const workingMainMirrors = rawMainMirrors
+              .filter((mirror) => {
+                const st = mirrorsStatus.find((m) => m.url === mirror);
+                return !st || (st.isAvailable && !st.needsVerification);
+              })
+              .sort((a, b) => {
+                const sa = mirrorsStatus.find((m) => m.url === a);
+                const sb = mirrorsStatus.find((m) => m.url === b);
+                if (sa && sb) return sa.latencyMs - sb.latencyMs;
+                if (sa) return -1;
+                if (sb) return 1;
+                return 0;
+              });
+            const displayedMainMirrors =
+              workingMainMirrors.length > 0 ? workingMainMirrors : rawMainMirrors;
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {settings.app.mirrors?.map((mirror) => {
-                const isActive = settings.app.activeMirror === mirror;
-                const status = mirrorsStatus.find((m) => m.url === mirror);
-                return (
-                  <div
-                    key={mirror}
-                    onClick={() => setActiveMirror(mirror)}
-                    className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer group ${
-                      isActive
-                        ? 'bg-brand-crimson/15 border-brand-ember text-white shadow-glow-sm'
-                        : 'bg-white/[0.04] border-white/[0.07] hover:border-white/20 text-zinc-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 truncate min-w-0 mr-2">
-                      <span
-                        className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                          status?.isAvailable
-                            ? status.needsVerification
-                              ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]'
-                              : 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
-                            : 'bg-rose-500'
+            return (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-display font-extrabold uppercase tracking-wider text-zinc-400">
+                    {t.settings.mainMirrors}
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                    {workingMainMirrors.length}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {displayedMainMirrors.map((mirror) => {
+                    const isActive = settings.app.activeMirror === mirror;
+                    const status = mirrorsStatus.find((m) => m.url === mirror);
+                    const isWorking = !status || (status.isAvailable && !status.needsVerification);
+                    return (
+                      <div
+                        key={mirror}
+                        onClick={() => handleSelectMainMirror(mirror, isWorking)}
+                        aria-disabled={!isWorking}
+                        className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all group ${
+                          !isWorking
+                            ? 'bg-white/[0.02] border-white/[0.05] text-zinc-500 opacity-70 cursor-not-allowed'
+                            : isActive
+                              ? 'bg-brand-crimson/15 border-brand-ember text-white shadow-glow-sm cursor-pointer'
+                              : 'bg-white/[0.04] border-white/[0.07] hover:border-white/20 text-zinc-300 cursor-pointer'
                         }`}
-                      />
-                      <span className="text-xs font-bold truncate font-mono">{mirror}</span>
-                    </div>
+                      >
+                        <div className="flex items-center gap-2.5 truncate min-w-0 mr-2">
+                          <span
+                            className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                              !status
+                                ? isCheckingMirrors
+                                  ? 'bg-zinc-500 animate-pulse'
+                                  : 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
+                                : status.isAvailable
+                                  ? status.needsVerification
+                                    ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]'
+                                    : 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
+                                  : 'bg-rose-500'
+                            }`}
+                          />
+                          <span className="text-xs font-bold truncate font-mono">{mirror}</span>
+                        </div>
 
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      {status && (
-                        <span className="text-[10px] text-zinc-400 font-mono tabular-nums">
-                          {status.isAvailable && status.latencyMs < 99999
-                            ? `${status.latencyMs}ms${status.needsVerification ? ' (' + (t.settings.protection || 'защита') + ')' : ''}`
-                            : t.settings.error}
-                        </span>
-                      )}
-                      {status?.needsVerification && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleVerifyMirror(mirror);
-                          }}
-                          className="px-2.5 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/35 text-[10px] font-bold cursor-pointer"
-                          title={t.details.passVerification}
-                        >
-                          {t.details.passVerification}
-                        </button>
-                      )}
-                      {isActive && (
-                        <span className="px-2 py-0.5 rounded-full btn-ember text-white text-[9px] font-black uppercase">
-                          {t.settings.active}
-                        </span>
-                      )}
-                      {settings.app.mirrors && settings.app.mirrors.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeCustomMirror(mirror);
-                          }}
-                          className="p-1 rounded-full hover:bg-rose-500/20 text-zinc-500 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
-                          title={t.settings.deleteMirror}
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          {status && (
+                            <span className="text-[10px] text-zinc-400 font-mono tabular-nums">
+                              {status.isAvailable && status.latencyMs < 99999
+                                ? `${status.latencyMs}ms${status.needsVerification ? ' (' + (t.settings.protection || 'защита') + ')' : ''}`
+                                : t.settings.error}
+                            </span>
+                          )}
+                          {status?.needsVerification && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleVerifyMirror(mirror);
+                              }}
+                              className="px-2.5 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/35 text-[10px] font-bold cursor-pointer"
+                              title={t.details.passVerification}
+                            >
+                              {t.details.passVerification}
+                            </button>
+                          )}
+                          {isActive && isWorking && (
+                            <span className="px-2 py-0.5 rounded-full btn-ember text-white text-[9px] font-black uppercase">
+                              {t.settings.active}
+                            </span>
+                          )}
+                          {displayedMainMirrors.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeCustomMirror(mirror);
+                              }}
+                              className="p-1 rounded-full hover:bg-rose-500/20 text-zinc-500 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
+                              title={t.settings.deleteMirror}
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {(() => {
             const mainMirrorSet = new Set(settings.app.mirrors || []);

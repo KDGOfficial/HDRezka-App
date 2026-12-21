@@ -23,7 +23,7 @@ export interface IProvider {
   setActiveMirror(mirror: string): void;
   getMirrors(): string[];
   setMirrors(mirrors: string[]): void;
-  checkMirrors(mirrorsToCheck?: string[]): Promise<MirrorStatus[]>;
+  checkMirrors(mirrorsToCheck?: string[], probeTimeoutOverrideMs?: number): Promise<MirrorStatus[]>;
   pruneProtectedMirrors(mirrorsToCheck?: string[]): Promise<string>;
   findOnlineMirrors(): Promise<{ added: string[]; all: string[] }>;
   selectBestMirror(): Promise<string>;

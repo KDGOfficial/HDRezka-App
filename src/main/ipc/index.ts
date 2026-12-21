@@ -18,7 +18,7 @@ import {
   getBuiltInGoogleOAuthConfig,
 } from '../../shared/googleDriveSync';
 import { ProviderManager } from '../../core/providers/manager';
-import { clearStaleAnubisCookies } from '../../core/providers/rezka/provider';
+import { clearStaleAnubisCookies, sortWorkingMirrorsByLatency } from '../../core/providers/rezka/provider';
 import { translateTitlesBatch, fetchSubtitleTrack, collectVoiceoverSubtitles } from '../../core/providers/rezka/localization';
 import { matchSubtitleLanguageCode } from '../../shared/utils';
 import { AppDatabase } from '../database';
@@ -764,27 +764,18 @@ export function registerIpcHandlers(): void {
         const diff = rank(a) - rank(b);
         return diff !== 0 ? diff : a.latencyMs - b.latencyMs;
       });
-    const cleanStatuses = mainStatuses.filter((s) => s.isAvailable && !s.needsVerification);
+    const isRezkaOpen = (url: string) =>
+      !animeSet.has(url) &&
+      !url.includes('kinobase.org') &&
+      !url.includes('kinovod.pro') &&
+      !url.includes('kinogo.') &&
+      !url.includes('hdstudio.org');
+    const sortedClean = sortWorkingMirrorsByLatency(mainStatuses, isRezkaOpen);
 
-    if (cleanStatuses.length > 0) {
-      const isRezkaOpen = (url: string) =>
-        !animeSet.has(url) &&
-        !url.includes('kinobase.org') &&
-        !url.includes('kinovod.pro') &&
-        !url.includes('kinogo.') &&
-        !url.includes('hdstudio.org');
-      const sortedClean = cleanStatuses.slice().sort((a, b) => {
-        const aRezka = isRezkaOpen(a.url) ? 0 : 1;
-        const bRezka = isRezkaOpen(b.url) ? 0 : 1;
-        if (aRezka !== bRezka) return aRezka - bRezka;
-        return a.latencyMs - b.latencyMs;
-      });
+    if (sortedClean.length > 0) {
       const prunedMirrors = sortedClean.map((s) => s.url);
-      const nextActive = isRezkaOpen(sortedClean[0].url)
-        ? sortedClean[0].url
-        : prunedMirrors.includes(provider.getActiveMirror())
-          ? provider.getActiveMirror()
-          : prunedMirrors[0];
+      // Always activate the lowest-ping verified working mirror
+      const nextActive = sortedClean[0].url;
       provider.setMirrors(prunedMirrors);
       provider.setActiveMirror(nextActive);
       if (
@@ -802,11 +793,27 @@ export function registerIpcHandlers(): void {
       return [...sortedClean, ...animeStatuses];
     }
 
+    const reachableMain = mainStatuses
+      .filter((s) => s.isAvailable)
+      .sort((a, b) => a.latencyMs - b.latencyMs);
+    const fallbackMirrors = reachableMain.length > 0 ? reachableMain.map((s) => s.url) : mainMirrors;
+    const fallbackActive = fallbackMirrors.includes(curSettings.app?.activeMirror)
+      ? curSettings.app.activeMirror
+      : (fallbackMirrors[0] || curSettings.app?.activeMirror);
+    provider.setMirrors(fallbackMirrors);
+    if (fallbackActive) provider.setActiveMirror(fallbackActive);
     if (
       !curSettings.app?.mirrors ||
-      mainMirrors.join('|') !== curSettings.app.mirrors.join('|')
+      fallbackMirrors.join('|') !== curSettings.app.mirrors.join('|') ||
+      fallbackActive !== curSettings.app?.activeMirror
     ) {
-      db.saveSettings({ app: { ...curSettings.app, mirrors: mainMirrors } });
+      db.saveSettings({
+        app: {
+          ...curSettings.app,
+          activeMirror: fallbackActive,
+          mirrors: fallbackMirrors,
+        },
+      });
     }
     return [...mainStatuses, ...animeStatuses];
   });
@@ -814,7 +821,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.FIND_ONLINE_MIRRORS, async () => {
     const provider = providerManager.getProvider();
     const result = await provider.findOnlineMirrors();
-    const best = await provider.pruneProtectedMirrors();
+    const best = provider.getActiveMirror();
     const curSettings = db.getSettings();
     const merged = Array.from(
       new Set([...(provider.getMirrors() || [])].filter((m) => !isBadMirrorUrl(m)))
@@ -843,10 +850,43 @@ export function registerIpcHandlers(): void {
     return { ...result, all: provider.getMirrors() };
   });
 
-  ipcMain.handle(IPC_CHANNELS.SET_ACTIVE_MIRROR, (_, mirror: string) => {
+  ipcMain.handle(IPC_CHANNELS.SET_ACTIVE_MIRROR, async (_, mirror: string) => {
     const provider = providerManager.getProvider();
-    provider.setActiveMirror(mirror);
-    db.saveSettings({ app: { ...db.getSettings().app, activeMirror: mirror } });
+    let cleanUrl = '';
+    try {
+      const parsed = new URL((mirror || '').trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return provider.getActiveMirror();
+      }
+      cleanUrl = `${parsed.origin}${parsed.pathname === '/' ? '' : parsed.pathname}`.replace(/\/$/, '');
+    } catch {
+      return provider.getActiveMirror();
+    }
+    const animeSet = new Set(ANIME_MIRROR_SEEDS.map((m) => m.replace(/\/$/, '').toLowerCase()));
+    if (!cleanUrl || isBadMirrorUrl(cleanUrl) || animeSet.has(cleanUrl.toLowerCase())) {
+      return provider.getActiveMirror();
+    }
+    const [status] = await provider.checkMirrors([cleanUrl]);
+    const curSettings = db.getSettings();
+    const curMirrors = curSettings.app?.mirrors || [];
+    if (!status || !status.isAvailable || status.needsVerification) {
+      // Drop broken/protected mirror from selectable list and retain current working mirror
+      const pruned = curMirrors.filter((m) => m.replace(/\/$/, '').toLowerCase() !== cleanUrl.toLowerCase());
+      if (pruned.length > 0 && pruned.length !== curMirrors.length) {
+        provider.setMirrors(pruned);
+        db.saveSettings({ app: { ...curSettings.app, mirrors: pruned } });
+      }
+      return provider.getActiveMirror();
+    }
+    const hasExact = curMirrors.some((m) => m.replace(/\/$/, '').toLowerCase() === cleanUrl.toLowerCase());
+    const nextMirrors = hasExact
+      ? curMirrors.map((m) => (m.replace(/\/$/, '').toLowerCase() === cleanUrl.toLowerCase() ? cleanUrl : m))
+      : [...curMirrors, cleanUrl];
+    provider.setMirrors(nextMirrors);
+    provider.setActiveMirror(cleanUrl);
+    db.saveSettings({
+      app: { ...curSettings.app, activeMirror: cleanUrl, mirrors: nextMirrors },
+    });
     return provider.getActiveMirror();
   });
 
@@ -1232,12 +1272,13 @@ export function registerIpcHandlers(): void {
     const s = db.getSettings();
     if (s.app?.mirrors) {
       const cleaned = s.app.mirrors.filter((m) => !isBadMirrorUrl(m));
-      const seeded = Array.from(new Set([...OPEN_MIRROR_SEEDS, ...cleaned]));
-      const nextActive = cleaned.length === 0 || isBadMirrorUrl(s.app.activeMirror)
-        ? seeded[0]
-        : s.app.activeMirror;
-      if (seeded.join('|') !== s.app.mirrors.join('|') || nextActive !== s.app.activeMirror) {
-        return db.saveSettings({ app: { ...s.app, activeMirror: nextActive, mirrors: seeded } });
+      const finalMirrors = cleaned.length > 0 ? cleaned : [...OPEN_MIRROR_SEEDS];
+      const nextActive =
+        !s.app.activeMirror || isBadMirrorUrl(s.app.activeMirror) || !finalMirrors.includes(s.app.activeMirror)
+          ? finalMirrors[0]
+          : s.app.activeMirror;
+      if (finalMirrors.join('|') !== s.app.mirrors.join('|') || nextActive !== s.app.activeMirror) {
+        return db.saveSettings({ app: { ...s.app, activeMirror: nextActive, mirrors: finalMirrors } });
       }
     }
     return s;
@@ -1245,6 +1286,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.SAVE_SETTINGS, (_, settings: Partial<UserSettings>) => {
     const updated = db.saveSettings(settings);
+    if (settings.app?.mirrors) {
+      providerManager.getProvider().setMirrors(settings.app.mirrors.filter((m) => !isBadMirrorUrl(m)));
+    }
     if (settings.app?.activeMirror) {
       providerManager.getProvider().setActiveMirror(settings.app.activeMirror);
     }

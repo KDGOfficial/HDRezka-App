@@ -1,5 +1,5 @@
 import { ProviderManager } from '../core/providers/manager';
-import { appFetch, createTimeoutSignal } from '../core/providers/rezka/provider';
+import { appFetch, createTimeoutSignal, sortWorkingMirrorsByLatency } from '../core/providers/rezka/provider';
 import { translateTitlesBatch, fetchSubtitleTrack } from '../core/providers/rezka/localization';
 import { areSameWatchHistoryMedia, deduplicateWatchHistory } from '../shared/utils';
 import {
@@ -845,27 +845,18 @@ export function createMobileApi() {
           const diff = rank(a) - rank(b);
           return diff !== 0 ? diff : a.latencyMs - b.latencyMs;
         });
-      const cleanStatuses = mainStatuses.filter((s) => s.isAvailable && !s.needsVerification);
+      const isRezkaOpen = (url: string) =>
+        !animeSet.has(url) &&
+        !url.includes('kinobase.org') &&
+        !url.includes('kinovod.pro') &&
+        !url.includes('kinogo.') &&
+        !url.includes('hdstudio.org');
+      const sortedClean = sortWorkingMirrorsByLatency(mainStatuses, isRezkaOpen);
 
-      if (cleanStatuses.length > 0) {
-        const isRezkaOpen = (url: string) =>
-          !animeSet.has(url) &&
-          !url.includes('kinobase.org') &&
-          !url.includes('kinovod.pro') &&
-          !url.includes('kinogo.') &&
-          !url.includes('hdstudio.org');
-        const sortedClean = cleanStatuses.slice().sort((a, b) => {
-          const aRezka = isRezkaOpen(a.url) ? 0 : 1;
-          const bRezka = isRezkaOpen(b.url) ? 0 : 1;
-          if (aRezka !== bRezka) return aRezka - bRezka;
-          return a.latencyMs - b.latencyMs;
-        });
+      if (sortedClean.length > 0) {
         const prunedMirrors = sortedClean.map((s) => s.url);
-        const nextActive = isRezkaOpen(sortedClean[0].url)
-          ? sortedClean[0].url
-          : prunedMirrors.includes(provider.getActiveMirror())
-            ? provider.getActiveMirror()
-            : prunedMirrors[0];
+        // Always activate the lowest-ping verified working mirror
+        const nextActive = sortedClean[0].url;
         provider.setMirrors(prunedMirrors);
         provider.setActiveMirror(nextActive);
         if (
@@ -879,17 +870,62 @@ export function createMobileApi() {
         return [...sortedClean, ...animeStatuses];
       }
 
-      if (mainMirrors.join('|') !== (store.settings.app.mirrors || []).join('|')) {
-        store.settings.app.mirrors = mainMirrors;
+      const reachableMain = mainStatuses
+        .filter((s) => s.isAvailable)
+        .sort((a, b) => a.latencyMs - b.latencyMs);
+      const fallbackMirrors = reachableMain.length > 0 ? reachableMain.map((s) => s.url) : mainMirrors;
+      const fallbackActive = fallbackMirrors.includes(store.settings.app.activeMirror)
+        ? store.settings.app.activeMirror
+        : (fallbackMirrors[0] || store.settings.app.activeMirror);
+      provider.setMirrors(fallbackMirrors);
+      if (fallbackActive) provider.setActiveMirror(fallbackActive);
+      if (
+        fallbackMirrors.join('|') !== (store.settings.app.mirrors || []).join('|') ||
+        fallbackActive !== store.settings.app.activeMirror
+      ) {
+        store.settings.app.mirrors = fallbackMirrors;
+        store.settings.app.activeMirror = fallbackActive;
         persistStore();
       }
       return [...mainStatuses, ...animeStatuses];
     },
     setActiveMirror: async (mirror: string) => {
-      providerManager.getProvider().setActiveMirror(mirror);
-      store.settings.app.activeMirror = mirror;
+      const provider = providerManager.getProvider();
+      let cleanUrl = '';
+      try {
+        const parsed = new URL((mirror || '').trim());
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return provider.getActiveMirror();
+        }
+        cleanUrl = `${parsed.origin}${parsed.pathname === '/' ? '' : parsed.pathname}`.replace(/\/$/, '');
+      } catch {
+        return provider.getActiveMirror();
+      }
+      const animeSet = new Set(ANIME_MIRROR_SEEDS.map((m) => m.replace(/\/$/, '').toLowerCase()));
+      if (!cleanUrl || isStaleProxyMirror(cleanUrl) || animeSet.has(cleanUrl.toLowerCase())) {
+        return provider.getActiveMirror();
+      }
+      const [status] = await provider.checkMirrors([cleanUrl], 4000);
+      const curMirrors = store.settings.app.mirrors || [];
+      if (!status || !status.isAvailable || status.needsVerification) {
+        const pruned = curMirrors.filter((m) => m.replace(/\/$/, '').toLowerCase() !== cleanUrl.toLowerCase());
+        if (pruned.length > 0 && pruned.length !== curMirrors.length) {
+          provider.setMirrors(pruned);
+          store.settings.app.mirrors = pruned;
+          persistStore();
+        }
+        return provider.getActiveMirror();
+      }
+      const hasExact = curMirrors.some((m) => m.replace(/\/$/, '').toLowerCase() === cleanUrl.toLowerCase());
+      const nextMirrors = hasExact
+        ? curMirrors.map((m) => (m.replace(/\/$/, '').toLowerCase() === cleanUrl.toLowerCase() ? cleanUrl : m))
+        : [...curMirrors, cleanUrl];
+      provider.setMirrors(nextMirrors);
+      provider.setActiveMirror(cleanUrl);
+      store.settings.app.activeMirror = cleanUrl;
+      store.settings.app.mirrors = nextMirrors;
       persistStore();
-      return true;
+      return provider.getActiveMirror();
     },
     verifyMirror: async (targetUrl?: string) => {
       if (targetUrl) await openExternalUrl(targetUrl);
@@ -1149,6 +1185,9 @@ export function createMobileApi() {
         },
         app: { ...store.settings.app, ...(partial.app || {}) },
       };
+      if (partial.app?.mirrors) {
+        providerManager.getProvider().setMirrors(partial.app.mirrors.filter((m) => !isStaleProxyMirror(m)));
+      }
       if (partial.app?.activeMirror) {
         providerManager.getProvider().setActiveMirror(partial.app.activeMirror);
       }
