@@ -23,6 +23,15 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
   const [loading, setLoading] = useState<boolean>(true);
   const catalogReqSeqRef = useRef(0);
   const pendingScrollResetRef = useRef(false);
+  const nextPagePrefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (nextPagePrefetchTimerRef.current) {
+        clearTimeout(nextPagePrefetchTimerRef.current);
+      }
+    };
+  }, []);
 
   const scrollCatalogToTop = () => {
     const mainEl = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('[data-main-scroll]') : null;
@@ -65,6 +74,10 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
 
   const loadCatalog = async () => {
     if (!window.api) return;
+    if (nextPagePrefetchTimerRef.current) {
+      clearTimeout(nextPagePrefetchTimerRef.current);
+      nextPagePrefetchTimerRef.current = null;
+    }
     const reqSeq = ++catalogReqSeqRef.current;
     setLoading(true);
     try {
@@ -79,6 +92,19 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({ initialType = 'films' 
       setHasMore(res.hasMore);
       if (res.items?.length && window.api?.prefetchDetails) {
         window.api.prefetchDetails(res.items.slice(0, 6));
+      }
+      if (res.hasMore) {
+        const nextFilter = {
+          type: contentType,
+          genre: selectedGenre || undefined,
+          sort: selectedSort,
+          page: page + 1,
+        };
+        nextPagePrefetchTimerRef.current = setTimeout(() => {
+          if (reqSeq === catalogReqSeqRef.current) {
+            window.api?.getCatalog(nextFilter).catch(() => {});
+          }
+        }, 250);
       }
     } catch (err) {
       if (reqSeq === catalogReqSeqRef.current) console.error('Failed to load catalog:', err);

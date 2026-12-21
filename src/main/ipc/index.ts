@@ -769,7 +769,8 @@ export function registerIpcHandlers(): void {
       !url.includes('kinobase.org') &&
       !url.includes('kinovod.pro') &&
       !url.includes('kinogo.') &&
-      !url.includes('hdstudio.org');
+      !url.includes('hdstudio.org') &&
+      !url.includes('mover.uz');
     const sortedClean = sortWorkingMirrorsByLatency(mainStatuses, isRezkaOpen);
 
     if (sortedClean.length > 0) {

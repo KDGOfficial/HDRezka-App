@@ -560,6 +560,12 @@ public class StreamProxyServer {
             return;
         }
 
+        if (lower.contains("mover.uz")) {
+            conn.setRequestProperty("Referer", "https://mover.uz/");
+            conn.setRequestProperty("Origin", "https://mover.uz");
+            return;
+        }
+
         if (lower.contains("okcdn.ru") || lower.contains("vkuser.net")) {
             return;
         }

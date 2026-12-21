@@ -38,7 +38,7 @@ import {
   extractWikidataReleaseDate,
   extractWikipediaReleaseDate,
 } from '../../../shared/utils';
-import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, BROWSER_USER_AGENT, encodeCollapsCdnUrl, restoreCollapsLogicalUrl } from '../../../shared/constants';
+import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, isAdUrl, BROWSER_USER_AGENT, encodeCollapsCdnUrl, restoreCollapsLogicalUrl } from '../../../shared/constants';
 import { extractItemGenreIds, normalizeGenreToId } from '../../../shared/recommendations';
 import { parseStreamData } from './decoder';
 import {
@@ -1197,7 +1197,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.30.3';
+  public version = '0.30.4';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -1325,6 +1325,10 @@ export class RezkaProvider implements IProvider {
   private animeMirrorLinkCache: Map<string, { yummyId?: string; anilibertyId?: string; anime365Id?: string }> = new Map();
   private detailsCache: Map<string, { ts: number; data: MediaDetails }> = new Map();
   private inFlightDetails: Map<string, Promise<MediaDetails>> = new Map();
+  private catalogCache: Map<string, { ts: number; data: SearchResult }> = new Map();
+  private inFlightCatalog: Map<string, Promise<SearchResult>> = new Map();
+  private upcomingCache: { ts: number; data: SearchResult } | null = null;
+  private moverStreamCache: Map<string, { ts: number; streams: VideoQualityStream[]; title?: string }> = new Map();
   private homeSectionsCache: { mirror: string; ts: number; data: any } | null = null;
   private inFlightHomeSections: { mirror: string; promise: Promise<any> } | null = null;
   private inFlightFindMirrors: Promise<{ added: string[]; all: string[] }> | null = null;
@@ -1440,6 +1444,8 @@ export class RezkaProvider implements IProvider {
       this.activeMirror = normalized;
       this.homeSectionsCache = null;
       this.inFlightHomeSections = null;
+      this.catalogCache.clear();
+      this.inFlightCatalog.clear();
       this.detailsCache.clear();
     }
   }
@@ -1566,10 +1572,20 @@ export class RezkaProvider implements IProvider {
     if (this.isAnimeVost(lower)) {
       return { url: `${cleanUrl}/v1/last?page=1&quantity=1`, isJsonApi: true };
     }
+    if (this.isMoverUz(lower)) {
+      return { url: `${cleanUrl}/video/cinema`, isJsonApi: false };
+    }
     return { url: cleanUrl, isJsonApi: false };
   }
 
   private hasRealStructuralCards(cleanUrl: string, text: string): boolean {
+    if (this.isMoverUz(cleanUrl)) {
+      return (
+        text.includes('video-item') &&
+        /\/watch\/[A-Za-z0-9_-]+/.test(text) &&
+        this.parseMoverUzItems(text, 'films').length > 0
+      );
+    }
     if (this.isHdStudio(cleanUrl)) {
       return text.includes('item-box') && this.parseHdStudioItems(text).length > 0;
     }
@@ -1703,6 +1719,8 @@ export class RezkaProvider implements IProvider {
           text.includes('shortstory') ||
           text.includes('shortstoryHeader') ||
           text.includes('kinogo') ||
+          text.includes('video-item') ||
+          lowerText.includes('mover.uz') ||
           text.includes('YummyAnime') ||
           text.includes('anime_id') ||
           lowerText.includes('animego') ||
@@ -1748,7 +1766,7 @@ export class RezkaProvider implements IProvider {
 
     const statuses = await this.checkMirrors();
     const isRezkaOpen = (url: string) =>
-      !this.isKinobase(url) && !this.isKinogo(url) && !this.isHdStudio(url) && !this.isAnimeMirror(url);
+      !this.isKinobase(url) && !this.isKinogo(url) && !this.isHdStudio(url) && !this.isMoverUz(url) && !this.isAnimeMirror(url);
     const mainStatuses = statuses.filter((s) => !this.isAnimeMirror(s.url));
     const clean = sortWorkingMirrorsByLatency(mainStatuses, isRezkaOpen);
     if (clean.length > 0) {
@@ -1780,7 +1798,7 @@ export class RezkaProvider implements IProvider {
         : [...this.mirrors];
     const statuses = await this.checkMirrors(targetList);
     const isRezkaOpen = (url: string) =>
-      !this.isKinobase(url) && !this.isKinogo(url) && !this.isHdStudio(url) && !this.isAnimeMirror(url);
+      !this.isKinobase(url) && !this.isKinogo(url) && !this.isHdStudio(url) && !this.isMoverUz(url) && !this.isAnimeMirror(url);
     const mainStatuses = statuses.filter((s) => !this.isAnimeMirror(s.url));
     const clean = sortWorkingMirrorsByLatency(mainStatuses, isRezkaOpen);
 
@@ -2155,6 +2173,17 @@ export class RezkaProvider implements IProvider {
     const raw = args.length > 0 ? args[0] : this.activeMirror;
     const target = (raw || '').toLowerCase();
     return target.includes('kinogo.');
+  }
+
+  private isMoverUz(...args: [urlOrMirror?: string]): boolean {
+    const raw = args.length > 0 ? args[0] : this.activeMirror;
+    const target = (raw || '').toLowerCase();
+    if (!target) return false;
+    return /(?:^|\/\/)(?:[a-z0-9-]+\.)?mover\.uz(?:\/|$)/i.test(target) || /^mover-[a-z0-9_-]+$/i.test(target);
+  }
+
+  private hasWorkingKinobase(): boolean {
+    return this.mirrors.some((m) => this.isKinobase(m));
   }
 
   private isYummyAnime(urlOrMirror?: string): boolean {
@@ -6180,6 +6209,428 @@ export class RezkaProvider implements IProvider {
     };
   }
 
+  public decodeMoverPlayerjsFile(encoded: string): VideoQualityStream[] {
+    if (!encoded || typeof encoded !== 'string') return [];
+    let raw = encoded.trim();
+    if (!raw.startsWith('#2')) return [];
+    raw = raw.slice(2);
+
+    const candidates = [
+      raw.replace(/\/\/.{32}/g, ''),
+      raw.replace(/\/\/[A-Za-z0-9+/=]{16,40}/g, ''),
+    ];
+    let fileStr = '';
+    for (const cand of candidates) {
+      try {
+        const jsonText = Buffer.from(cand, 'base64').toString('utf8').trim();
+        if (!jsonText.startsWith('{')) continue;
+        const parsed = JSON.parse(jsonText);
+        if (parsed && typeof parsed.file === 'string' && parsed.file.trim()) {
+          fileStr = parsed.file.trim();
+          break;
+        }
+      } catch {}
+    }
+    if (!fileStr) return [];
+
+    const qualityOrder: Record<string, number> = {
+      '2160p': 6,
+      '1440p': 5,
+      '1080p Ultra': 4,
+      '1080p': 3,
+      '720p': 2,
+      '480p': 1,
+      '360p': 0,
+    };
+    const streams: VideoQualityStream[] = [];
+    const matches = Array.from(fileStr.matchAll(/\[([^\]]+)\](https?:\/\/[^\s,"']+)/gi));
+    for (const m of matches) {
+      const quality = m[1].trim();
+      const url = m[2].trim();
+      if (!url || isAdUrl(url)) continue;
+      const isHls = /\.m3u8(?:$|\?)/i.test(url);
+      streams.push({
+        quality,
+        hls: isHls ? url : '',
+        mp4: isHls ? '' : url,
+      });
+    }
+    if (streams.length === 0 && /^https?:\/\//i.test(fileStr) && !isAdUrl(fileStr)) {
+      const isHls = /\.m3u8(?:$|\?)/i.test(fileStr);
+      streams.push({ quality: '720p', hls: isHls ? fileStr : '', mp4: isHls ? '' : fileStr });
+    }
+    return streams.sort((a, b) => (qualityOrder[b.quality] ?? -1) - (qualityOrder[a.quality] ?? -1));
+  }
+
+  private async fetchMoverUzPage(url: string, timeoutMs = 4500, referer = 'https://mover.uz/'): Promise<string | null> {
+    try {
+      const res = await appFetch(url, {
+        headers: {
+          ...this.getHeaders('https://mover.uz'),
+          Referer: referer,
+        },
+        signal: createTimeoutSignal(timeoutMs),
+      });
+      if (!res.ok) return null;
+      const html = await res.text();
+      if (!html || this.isAntiBot(html) || isBrokenMirrorHtml(html)) return null;
+      return html;
+    } catch {
+      return null;
+    }
+  }
+
+  private parseMoverDurationSeconds(raw: string): number | null {
+    const clean = (raw || '').trim();
+    const parts = clean.split(':').map((p) => parseInt(p, 10));
+    if (parts.length < 2 || parts.some((n) => Number.isNaN(n))) return null;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return null;
+  }
+
+  private parseMoverUzItems(html: string, defaultType: ContentType = 'films'): MediaItem[] {
+    if (!html) return [];
+    const $ = cheerio.load(html);
+    const items: MediaItem[] = [];
+    const seen = new Set<string>();
+
+    $('.video-item').each((_, el) => {
+      const anchor = $(el).find('h5.title a[href*="/watch/"], .image a[href*="/watch/"], a[href*="/watch/"]').first();
+      const href = (anchor.attr('href') || '').trim();
+      const codeMatch = href.match(/\/watch\/([A-Za-z0-9_-]+)/);
+      if (!codeMatch) return;
+      const code = codeMatch[1];
+      const id = `mover-${code}`;
+      if (seen.has(id)) return;
+      seen.add(id);
+
+      const durationText = $(el).find('.duration').first().text().trim();
+      const durationSec = this.parseMoverDurationSeconds(durationText);
+      // Skip short trailers/clips (< 10 min) on main cinema/series/cartoon listings
+      if (
+        durationSec !== null &&
+        durationSec < 600 &&
+        (defaultType === 'films' || defaultType === 'series' || defaultType === 'cartoons')
+      ) {
+        return;
+      }
+
+      const rawTitle = (
+        $(el).find('h5.title a').first().attr('title') ||
+        $(el).find('h5.title a').first().text() ||
+        $(el).find('img').first().attr('alt') ||
+        ''
+      )
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!rawTitle) return;
+
+      const yearMatch = rawTitle.match(/\b(19\d{2}|20\d{2})\b/);
+      const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
+      const title = cleanMirrorDisplayTitle(
+        rawTitle
+          .replace(/\s*\|\s*(?:Фильм|Сериал|Мультфильм|Аниме|ТВ[- ]?шоу|Шоу)(?:\s*\d{4})?\s*$/i, '')
+          .replace(/\s*[-–]\s*\d+\s*Серия(?:\s*\[END\])?/i, '')
+      );
+      if (!title) return;
+
+      let poster = $(el).find('.image img').first().attr('src') || '';
+      if (poster.includes('dotgrey') || poster.includes('noavatar')) poster = '';
+      if (poster && !poster.startsWith('http')) {
+        poster = `https://mover.uz${poster.startsWith('/') ? '' : '/'}${poster}`;
+      }
+
+      let type: ContentType = defaultType;
+      if (/сериал|\bсерия\b|\bсезон\b/i.test(rawTitle)) type = 'series';
+      else if (/аниме/i.test(rawTitle)) type = 'animation';
+      else if (/мультфильм|мультсериал/i.test(rawTitle)) type = 'cartoons';
+      else if (/шоу|выпуск|передача/i.test(rawTitle)) type = 'shows';
+
+      const fullUrl = `https://mover.uz/watch/${code}`;
+      const item: MediaItem = {
+        id,
+        title,
+        url: fullUrl,
+        poster,
+        year,
+        type,
+        info: durationText ? `Mover • ${durationText}` : 'Mover.uz',
+      };
+      this.mediaCache.set(fullUrl, item);
+      this.mediaCache.set(id, item);
+      this.mediaUrlCache.set(id, fullUrl);
+      items.push(item);
+    });
+
+    return this.filterNonCamRipItems(items);
+  }
+
+  private async getMoverUzHomeSections() {
+    try {
+      const [cinemaHtml, animeHtml, tvHtml] = await Promise.all([
+        this.fetchMoverUzPage('https://mover.uz/video/cinema'),
+        this.fetchMoverUzPage('https://mover.uz/video/anime'),
+        this.fetchMoverUzPage('https://mover.uz/video/tv'),
+      ]);
+      const cinemaItems = cinemaHtml ? this.parseMoverUzItems(cinemaHtml, 'films') : [];
+      const animeItems = animeHtml ? this.parseMoverUzItems(animeHtml, 'animation') : [];
+      const tvItems = tvHtml ? this.parseMoverUzItems(tvHtml, 'shows') : [];
+      if (cinemaItems.length === 0 && animeItems.length === 0 && tvItems.length === 0) {
+        return null;
+      }
+
+      const popular = (cinemaItems.length > 0 ? cinemaItems : [...animeItems, ...tvItems]).slice(0, 16);
+      const topMovies = cinemaItems.filter((i) => i.type === 'films').slice(0, 16);
+      const topSeries = cinemaItems.filter((i) => i.type === 'series').slice(0, 16);
+      const newReleases = cinemaItems.filter((i) => (i.year || 0) >= 2024).slice(0, 16);
+      const recommendations = [...topMovies.slice(0, 8), ...animeItems.slice(0, 8)].slice(0, 16);
+      const hero = topMovies[0] || popular[0] || animeItems[0];
+
+      return {
+        hero,
+        popular,
+        newReleases: newReleases.length > 0 ? newReleases : popular,
+        topMovies: topMovies.length > 0 ? topMovies : popular,
+        topSeries: topSeries.length > 0 ? topSeries : popular,
+        recommendations: recommendations.length > 0 ? recommendations : popular,
+        expected: newReleases.length > 0 ? newReleases : popular,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async getMoverUzCatalog(filter: CatalogFilter): Promise<SearchResult | null> {
+    try {
+      const normalizedGenre = filter.genre ? normalizeGenreToId(filter.genre) || filter.genre : undefined;
+      if (filter.type === 'erotica' || normalizedGenre) {
+        return null;
+      }
+
+      let path = '/video/cinema';
+      if (filter.type === 'animation') {
+        path = filter.page > 1 ? `/video/anime?page=${filter.page}` : '/video/anime';
+      } else if (filter.type === 'shows') {
+        path = filter.page > 1 ? `/video/tv?page=${filter.page}` : '/video/tv';
+      } else if (filter.page === 1 && filter.sort === 'last') {
+        path = '/video/cinema';
+      } else {
+        path = `/video/cinema/interesting?page=${filter.page}`;
+      }
+
+      const html = await this.fetchMoverUzPage(`https://mover.uz${path}`);
+      if (!html) return null;
+      const items = this.parseMoverUzItems(html, filter.type);
+      if (items.length === 0) return null;
+
+      return {
+        items,
+        page: filter.page,
+        hasMore: html.includes(`page=${filter.page + 1}`),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async searchMoverUz(query: string): Promise<MediaItem[]> {
+    const cleanQ = query.trim();
+    if (!cleanQ) return [];
+    const html = await this.fetchMoverUzPage(
+      `https://mover.uz/search?val=${encodeURIComponent(cleanQ)}`,
+      4000
+    );
+    return html ? this.parseMoverUzItems(html, 'films') : [];
+  }
+
+  private async resolveMoverUzUrl(urlOrId: string, meta?: Partial<MediaItem>): Promise<string | null> {
+    for (const c of [urlOrId, meta?.url, this.mediaUrlCache.get(urlOrId)]) {
+      if (!c) continue;
+      const codeM = c.match(/^(?:mover-|https?:\/\/(?:[a-z0-9-]+\.)?mover\.uz\/watch\/)([A-Za-z0-9_-]+)/i);
+      if (codeM?.[1]) return `https://mover.uz/watch/${codeM[1]}`;
+    }
+    const query = cleanTitleForSearch(meta?.title || meta?.origTitle || '');
+    if (!query) return null;
+    const results = await this.searchMoverUz(query);
+    const matched = pickBestMirrorMatch(results, meta);
+    return matched ? matched.url : null;
+  }
+
+  private async getMoverUzDetails(urlOrId: string, meta?: Partial<MediaItem>): Promise<MediaDetails | null> {
+    try {
+      const watchUrl = await this.resolveMoverUzUrl(urlOrId, meta);
+      if (!watchUrl) return null;
+      const codeMatch = watchUrl.match(/\/watch\/([A-Za-z0-9_-]+)/);
+      if (!codeMatch) return null;
+      const code = codeMatch[1];
+      const id = `mover-${code}`;
+      this.mediaUrlCache.set(id, watchUrl);
+
+      const [watchHtml, embedHtml] = await Promise.all([
+        this.fetchMoverUzPage(watchUrl, 4500),
+        this.fetchMoverUzPage(`https://mover.uz/video/embed/${code}`, 4500, watchUrl),
+      ]);
+      if (!watchHtml && !embedHtml) return null;
+
+      const $ = cheerio.load(watchHtml || '');
+      const rawTitle =
+        $('meta[property="og:title"]').attr('content') ||
+        $('h1').first().text().trim() ||
+        meta?.title ||
+        '';
+      let title = cleanMirrorDisplayTitle(
+        rawTitle.replace(/\s*\|\s*(?:Фильм|Сериал|Мультфильм|Аниме|ТВ[- ]?шоу|Шоу)(?:\s*\d{4})?\s*$/i, '')
+      );
+      let origTitle = meta?.origTitle || '';
+      let year = meta?.year || 0;
+      let country = meta?.country || '';
+      let description = '';
+      const genres: string[] = [];
+      const directors: string[] = [];
+      let actors: string[] = [];
+
+      const descText = ($('.description').first().text() || $('meta[property="og:description"]').attr('content') || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const extractField = (label: string, stopLabels: string[]): string => {
+        const stop = stopLabels.join('|');
+        const re = new RegExp(`${label}\\s*:\\s*([\\s\\S]*?)(?=\\s*(?:${stop})\\s*:|$)`, 'i');
+        const m = descText.match(re);
+        return m?.[1]?.trim() || '';
+      };
+      const allLabels = [
+        'Название',
+        'Оригинальное название',
+        'Год выпуска',
+        'Жанр',
+        'Выпущено',
+        'Режиссер',
+        'В ролях',
+        'О фильме',
+      ];
+      const fTitle = extractField('Название', allLabels);
+      if (fTitle) title = cleanMirrorDisplayTitle(fTitle);
+      const fOrig = extractField('Оригинальное название', allLabels);
+      if (fOrig) origTitle = fOrig;
+      const fYear = extractField('Год выпуска', allLabels);
+      const ym = fYear.match(/\b(19\d{2}|20\d{2})\b/) || rawTitle.match(/\b(19\d{2}|20\d{2})\b/);
+      if (ym) year = parseInt(ym[1], 10);
+      const fGenre = extractField('Жанр', allLabels);
+      if (fGenre) {
+        fGenre.split(',').map((g) => g.trim()).filter(Boolean).forEach((g) => genres.push(g));
+      }
+      const fCountry = extractField('Выпущено', allLabels);
+      if (fCountry) country = fCountry;
+      const fDirector = extractField('Режиссер', allLabels);
+      if (fDirector) {
+        fDirector.split(',').map((d) => d.trim()).filter(Boolean).forEach((d) => directors.push(d));
+      }
+      const fActors = extractField('В ролях', allLabels);
+      if (fActors) {
+        actors = fActors.split(',').map((a) => a.trim()).filter(Boolean);
+      }
+      const fAbout = extractField('О фильме', allLabels);
+      description = fAbout || descText;
+
+      if (!title) return null;
+
+      let poster = $('meta[property="og:image"]').attr('content') || meta?.poster || '';
+      if (poster && !poster.startsWith('http')) {
+        poster = `https://mover.uz${poster.startsWith('/') ? '' : '/'}${poster}`;
+      }
+
+      const pjsMatch = (embedHtml || '').match(/new\s+Playerjs\s*\(\s*['"](#2[^'"]+)['"]/);
+      const moverStreams = pjsMatch?.[1] ? this.decodeMoverPlayerjsFile(pjsMatch[1]) : [];
+      if (moverStreams.length > 0) {
+        const entry = { ts: Date.now(), streams: moverStreams, title };
+        this.moverStreamCache.set(id, entry);
+        this.moverStreamCache.set(watchUrl, entry);
+      }
+
+      let translators: Translator[] = moverStreams.length > 0
+        ? [{ id: 1, name: 'Дубляж (Mover)', premium: false }]
+        : [];
+      let type: ContentType = meta?.type || 'films';
+      if (/сериал/i.test(rawTitle)) type = 'series';
+      else if (/аниме/i.test(rawTitle) || genres.some((g) => /аниме/i.test(g))) type = 'animation';
+      else if (/мульт/i.test(rawTitle) || genres.some((g) => /мульт/i.test(g))) type = 'cartoons';
+
+      const baseMeta: Partial<MediaItem> = { id, title, origTitle, year: year || undefined, type, poster };
+      const [lordfilmInfo, kinogoInfo, rezkaOpenInfo] = await Promise.all([
+        this.fetchLordfilmEnrichment(baseMeta, 3500).catch(() => null),
+        this.fetchKinogoEnrichment(baseMeta, undefined, 3500).catch(() => null),
+        this.fetchRezkaOpenEnrichment(baseMeta, undefined, 3500).catch(() => null),
+      ]);
+
+      if (lordfilmInfo?.translators?.length) {
+        translators = this.mergeCrossMirrorTranslators(translators, lordfilmInfo.translators, 5000);
+      }
+      if (kinogoInfo?.translators?.length) {
+        translators = this.mergeCrossMirrorTranslators(translators, kinogoInfo.translators, 1000);
+      }
+      if (rezkaOpenInfo?.translators?.length) {
+        const before = translators;
+        translators = this.mergeCrossMirrorTranslators(translators, rezkaOpenInfo.translators, 3000);
+        this.recordCrossMirrorCollapsTranslators([id, watchUrl], before, translators, rezkaOpenInfo.collapsUrl);
+      }
+      if (translators.length === 0) {
+        translators = [{ id: 1, name: 'Дубляж / Оригинал', premium: false }];
+      }
+
+      const seasons = mergeSeasons(lordfilmInfo?.seasons, kinogoInfo?.seasons, rezkaOpenInfo?.seasons);
+      const isUnreleased =
+        isUpcomingMediaItem({ title, year: year || undefined, type, url: watchUrl }) ||
+        (moverStreams.length === 0 && !lordfilmInfo?.hasCleanStream && seasons.length === 0);
+
+      const details: MediaDetails = {
+        id,
+        title,
+        origTitle,
+        poster,
+        year: year || new Date().getFullYear(),
+        country,
+        genres,
+        type,
+        description,
+        directors,
+        actors,
+        translators,
+        seasons,
+        similar: [],
+        url: watchUrl,
+        isUnreleased,
+      };
+      this.mediaCache.set(id, { id, title, origTitle, poster, year: year || undefined, type, url: watchUrl });
+      this.mediaCache.set(watchUrl, { id, title, origTitle, poster, year: year || undefined, type, url: watchUrl });
+      return details;
+    } catch {
+      return null;
+    }
+  }
+
+  private async getMoverUzStream(urlOrId: string, meta?: Partial<MediaItem>): Promise<StreamData | null> {
+    const watchUrl = await this.resolveMoverUzUrl(urlOrId, meta);
+    if (!watchUrl) return null;
+    const codeMatch = watchUrl.match(/\/watch\/([A-Za-z0-9_-]+)/);
+    if (!codeMatch) return null;
+    const id = `mover-${codeMatch[1]}`;
+
+    const cached = this.moverStreamCache.get(id) || this.moverStreamCache.get(watchUrl);
+    if (cached && Date.now() - cached.ts < 15 * 60 * 1000 && cached.streams.length > 0) {
+      return { streams: cached.streams, subtitles: [], sourceName: 'Mover.uz' };
+    }
+
+    const embedHtml = await this.fetchMoverUzPage(`https://mover.uz/video/embed/${codeMatch[1]}`, 4500, watchUrl);
+    const pjsMatch = (embedHtml || '').match(/new\s+Playerjs\s*\(\s*['"](#2[^'"]+)['"]/);
+    const streams = pjsMatch?.[1] ? this.decodeMoverPlayerjsFile(pjsMatch[1]) : [];
+    if (streams.length === 0) return null;
+
+    this.moverStreamCache.set(id, { ts: Date.now(), streams, title: meta?.title });
+    this.moverStreamCache.set(watchUrl, { ts: Date.now(), streams, title: meta?.title });
+    return { streams, subtitles: [], sourceName: 'Mover.uz' };
+  }
+
   private async getKinogoHomeSections() {
     try {
       const base = this.getKinogoBaseUrl();
@@ -6337,7 +6788,7 @@ export class RezkaProvider implements IProvider {
   private getRezkaOpenCandidateBases(excludeOrigin?: string): string[] {
     const exclude = excludeOrigin ? excludeOrigin.replace(/\/$/, '').toLowerCase() : '';
     const isRezkaFamily = (m: string) =>
-      !this.isKinobase(m) && !this.isKinogo(m) && !this.isHdStudio(m) && !this.isAnimeMirror(m);
+      !this.isKinobase(m) && !this.isKinogo(m) && !this.isHdStudio(m) && !this.isMoverUz(m) && !this.isAnimeMirror(m);
     return Array.from(
       new Set(this.mirrors.filter((m) => isRezkaFamily(m)).map((m) => m.replace(/\/$/, '')))
     ).filter((b) => b.toLowerCase() !== exclude);
@@ -7421,7 +7872,10 @@ export class RezkaProvider implements IProvider {
     }
     const promise = Promise.all([
       this.getHomeSectionsUncached(),
-      this.getUpcomingCatalog({ type: 'upcoming', page: 1 }).catch(() => null),
+      Promise.race([
+        this.getUpcomingCatalog({ type: 'upcoming', page: 1 }).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]),
     ])
       .then(([raw, upcomingRes]) => {
         if (!raw) return raw;
@@ -7471,36 +7925,45 @@ export class RezkaProvider implements IProvider {
   }
 
   private async fetchFallbackHomeSections(
-    order: Array<'kinobase' | 'kinogo' | 'hdstudio'> = ['kinobase', 'kinogo', 'hdstudio']
+    order: Array<'kinobase' | 'kinogo' | 'hdstudio' | 'mover'> = ['kinogo', 'hdstudio', 'mover', 'kinobase']
   ) {
-    const runners: Record<'kinobase' | 'kinogo' | 'hdstudio', Promise<any>> = {
-      kinobase: order.includes('kinobase') ? this.getKinobaseHomeSections().catch(() => null) : Promise.resolve(null),
-      kinogo: order.includes('kinogo') ? this.getKinogoHomeSections().catch(() => null) : Promise.resolve(null),
-      hdstudio: order.includes('hdstudio') ? this.getHdStudioHomeSections().catch(() => null) : Promise.resolve(null),
+    const activeOrder = order.filter((k) => k !== 'kinobase' || this.hasWorkingKinobase());
+    const runners: Record<'kinobase' | 'kinogo' | 'hdstudio' | 'mover', Promise<any>> = {
+      kinobase: activeOrder.includes('kinobase') ? this.getKinobaseHomeSections().catch(() => null) : Promise.resolve(null),
+      kinogo: activeOrder.includes('kinogo') ? this.getKinogoHomeSections().catch(() => null) : Promise.resolve(null),
+      hdstudio: activeOrder.includes('hdstudio') ? this.getHdStudioHomeSections().catch(() => null) : Promise.resolve(null),
+      mover: activeOrder.includes('mover') ? this.getMoverUzHomeSections().catch(() => null) : Promise.resolve(null),
     };
-    const results = await Promise.all(order.map((k) => runners[k]));
+    const results = await Promise.all(activeOrder.map((k) => runners[k]));
     return results.find(Boolean) || null;
   }
 
   private async getHomeSectionsUncached() {
+    if (this.isMoverUz()) {
+      const mHome =
+        (await this.getMoverUzHomeSections()) ||
+        (await this.fetchFallbackHomeSections(['kinogo', 'hdstudio', 'kinobase']));
+      if (mHome) return mHome;
+      return FALLBACK_HOME_SECTIONS;
+    }
     if (this.isHdStudio()) {
       const hHome =
         (await this.getHdStudioHomeSections()) ||
-        (await this.fetchFallbackHomeSections(['kinobase', 'kinogo']));
+        (await this.fetchFallbackHomeSections(['kinogo', 'mover', 'kinobase']));
       if (hHome) return hHome;
       return FALLBACK_HOME_SECTIONS;
     }
     if (this.isKinobase()) {
       const kHome =
         (await this.getKinobaseHomeSections()) ||
-        (await this.fetchFallbackHomeSections(['kinogo', 'hdstudio']));
+        (await this.fetchFallbackHomeSections(['kinogo', 'hdstudio', 'mover']));
       if (kHome) return kHome;
       return FALLBACK_HOME_SECTIONS;
     }
     if (this.isKinogo()) {
       const gHome =
         (await this.getKinogoHomeSections()) ||
-        (await this.fetchFallbackHomeSections(['kinobase', 'hdstudio']));
+        (await this.fetchFallbackHomeSections(['hdstudio', 'mover', 'kinobase']));
       if (gHome) return gHome;
       return FALLBACK_HOME_SECTIONS;
     }
@@ -7508,7 +7971,7 @@ export class RezkaProvider implements IProvider {
       const html = await this.fetchHtml(this.activeMirror, 0, Math.min(this.timeoutMs, 6000));
       if (this.isAntiBot(html)) {
         console.warn('[RezkaProvider] Active mirror protected by anti-bot. Trying Kinobase / Kinogo / HDStudio fallback.');
-        const kHome = await this.fetchFallbackHomeSections(['kinobase', 'kinogo', 'hdstudio']);
+        const kHome = await this.fetchFallbackHomeSections(['kinogo', 'hdstudio', 'mover', 'kinobase']);
         if (kHome) return kHome;
         return await this.fetchLiveRezkaHomeSections();
       }
@@ -7527,7 +7990,7 @@ export class RezkaProvider implements IProvider {
 
       if (allItems.length === 0) {
         console.warn('[RezkaProvider] Parsed 0 items from mirror. Trying Kinobase / Kinogo / HDStudio fallback.');
-        const kHome = await this.fetchFallbackHomeSections(['kinobase', 'kinogo', 'hdstudio']);
+        const kHome = await this.fetchFallbackHomeSections(['kinogo', 'hdstudio', 'mover', 'kinobase']);
         if (kHome) return kHome;
         return await this.fetchLiveRezkaHomeSections();
       }
@@ -7585,7 +8048,7 @@ export class RezkaProvider implements IProvider {
       };
     } catch (err) {
       console.warn('[RezkaProvider] Error fetching home sections, trying Kinobase / Kinogo / HDStudio:', err);
-      const kHome = await this.fetchFallbackHomeSections(['kinobase', 'kinogo', 'hdstudio']);
+      const kHome = await this.fetchFallbackHomeSections(['kinogo', 'hdstudio', 'mover', 'kinobase']);
       if (kHome) return kHome;
       return await this.fetchLiveRezkaHomeSections();
     }
@@ -7701,13 +8164,21 @@ export class RezkaProvider implements IProvider {
   }
 
   private async getUpcomingCatalog(filter: CatalogFilter): Promise<SearchResult> {
+    if (
+      filter.page === 1 &&
+      !filter.genre &&
+      this.upcomingCache &&
+      Date.now() - this.upcomingCache.ts < 10 * 60 * 1000
+    ) {
+      return this.upcomingCache.data;
+    }
     const pageSuffix = filter.page > 1 ? `page/${filter.page}/` : '';
     const normalizedGenre = filter.genre ? normalizeGenreToId(filter.genre) || filter.genre : undefined;
 
     const parseRezkaAnnounce = async (origin: string): Promise<SearchResult | null> => {
       try {
         const base = origin.replace(/\/+$/, '');
-        const html = await this.fetchHtml(`${base}/announce/${pageSuffix}`, 1, Math.min(this.timeoutMs, 9000));
+        const html = await this.fetchHtml(`${base}/announce/${pageSuffix}`, 0, Math.min(this.timeoutMs, 4500));
         if (!html || this.isAntiBot(html)) return null;
         const $ = cheerio.load(html);
         const items: MediaItem[] = [];
@@ -7745,7 +8216,7 @@ export class RezkaProvider implements IProvider {
     let result: SearchResult | null = null;
     if (this.isKinogo()) {
       result = await parseKinogoUpcoming('https://kinogo.biz');
-    } else if (!this.isKinobase() && !this.isHdStudio()) {
+    } else if (!this.isKinobase() && !this.isHdStudio() && !this.isMoverUz()) {
       result = await parseRezkaAnnounce(this.activeMirror);
     }
 
@@ -7764,22 +8235,55 @@ export class RezkaProvider implements IProvider {
       items = items.filter((it) => extractItemGenreIds(it).includes(normalizedGenre));
     }
 
-    return {
+    const finalRes = {
       items,
       page: filter.page,
       hasMore: result.hasMore,
     };
+    if (filter.page === 1 && !filter.genre && items.length > 0) {
+      this.upcomingCache = { ts: Date.now(), data: finalRes };
+    }
+    return finalRes;
   }
 
   public async getCatalog(filter: CatalogFilter): Promise<SearchResult> {
     if (filter.type === 'upcoming') {
       return await this.getUpcomingCatalog(filter);
     }
-    const res = await this.getCatalogInner(filter);
-    return {
-      ...res,
-      items: filterOutUpcomingItems(res.items || [], this.knownUpcomingIds, this.knownUpcomingKeys),
-    };
+    const cacheKey = `${this.activeMirror}|${filter.type}|${filter.genre || ''}|${filter.sort || ''}|${filter.year || ''}|${filter.page}`;
+    const cached = this.catalogCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 3 * 60 * 1000) {
+      return cached.data;
+    }
+    const existing = this.inFlightCatalog.get(cacheKey);
+    if (existing) {
+      return await existing;
+    }
+
+    const mirrorSnapshot = this.activeMirror;
+    const promise = this.getCatalogInner(filter)
+      .then((res) => {
+        const cleaned: SearchResult = {
+          ...res,
+          items: filterOutUpcomingItems(res.items || [], this.knownUpcomingIds, this.knownUpcomingKeys),
+        };
+        if (cleaned.items.length > 0 && this.activeMirror === mirrorSnapshot) {
+          if (this.catalogCache.size >= 80) {
+            const oldestKey = this.catalogCache.keys().next().value;
+            if (oldestKey) this.catalogCache.delete(oldestKey);
+          }
+          this.catalogCache.set(cacheKey, { ts: Date.now(), data: cleaned });
+        }
+        return cleaned;
+      })
+      .finally(() => {
+        if (this.inFlightCatalog.get(cacheKey) === promise) {
+          this.inFlightCatalog.delete(cacheKey);
+        }
+      });
+
+    this.inFlightCatalog.set(cacheKey, promise);
+    return await promise;
   }
 
   private async getCatalogInner(filter: CatalogFilter): Promise<SearchResult> {
@@ -7790,13 +8294,24 @@ export class RezkaProvider implements IProvider {
       const animeCat = await this.getAnimeMirrorCatalog(filter);
       if (animeCat && animeCat.items.length > 0) return animeCat;
     }
+    if (this.isMoverUz()) {
+      const openRezka = isEroticaEarly ? this.getRezkaOpenMirrorOrigin() : null;
+      const mCat =
+        (openRezka ? await this.getRezkaOpenEroticaCatalog(filter, openRezka) : null) ||
+        (!filter.genre && !isEroticaEarly ? await this.getMoverUzCatalog(filter) : null) ||
+        (await this.getKinogoCatalog(filter)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseCatalog(filter) : null) ||
+        (filter.type === 'series' && !filter.genre ? await this.getHdStudioCatalog(filter) : null);
+      if (mCat) return mCat;
+      if (filter.genre || isEroticaEarly) return { items: [], page: filter.page, hasMore: false };
+    }
     if (this.isHdStudio()) {
       const openRezka = isEroticaEarly ? this.getRezkaOpenMirrorOrigin() : null;
       const hCat =
         (openRezka ? await this.getRezkaOpenEroticaCatalog(filter, openRezka) : null) ||
         (filter.type === 'series' && !filter.genre ? await this.getHdStudioCatalog(filter) : null) ||
-        (await this.getKinobaseCatalog(filter)) ||
         (await this.getKinogoCatalog(filter)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseCatalog(filter) : null) ||
         (!filter.genre && !isEroticaEarly ? await this.getHdStudioCatalog(filter) : null);
       if (hCat) return hCat;
       if (filter.genre || isEroticaEarly) return { items: [], page: filter.page, hasMore: false };
@@ -7816,7 +8331,7 @@ export class RezkaProvider implements IProvider {
       const gCat =
         (openRezka ? await this.getRezkaOpenEroticaCatalog(filter, openRezka) : null) ||
         (await this.getKinogoCatalog(filter)) ||
-        (await this.getKinobaseCatalog(filter)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseCatalog(filter) : null) ||
         (filter.type === 'series' && !filter.genre ? await this.getHdStudioCatalog(filter) : null);
       if (gCat) return gCat;
       if (filter.genre || isEroticaEarly) return { items: [], page: filter.page, hasMore: false };
@@ -7865,7 +8380,7 @@ export class RezkaProvider implements IProvider {
       }
 
       const targetUrl = `${this.activeMirror}${path}${sortQuery}`;
-      const html = await this.fetchHtml(targetUrl, 1, Math.min(this.timeoutMs, 9000));
+      const html = await this.fetchHtml(targetUrl, 0, Math.min(this.timeoutMs, 5000));
       if (this.isAntiBot(html)) {
         throw new Error('Anti-bot challenge active');
       }
@@ -7905,8 +8420,9 @@ export class RezkaProvider implements IProvider {
         isEroticaEarly && !this.isRezkaOpenMirror(this.activeMirror) ? this.getRezkaOpenMirrorOrigin() : null;
       const kCat =
         (openRezkaFallback ? await this.getRezkaOpenEroticaCatalog(filter, openRezkaFallback) : null) ||
-        (await this.getKinobaseCatalog(filter)) ||
-        (await this.getKinogoCatalog(filter));
+        (await this.getKinogoCatalog(filter)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseCatalog(filter) : null) ||
+        (await this.getHdStudioCatalog(filter));
       if (kCat) return kCat;
 
       if (isEroticaEarly) {
@@ -7990,6 +8506,7 @@ export class RezkaProvider implements IProvider {
         !this.isKinogo(m) &&
         !this.isKinobase(m) &&
         !this.isHdStudio(m) &&
+        !this.isMoverUz(m) &&
         !this.isAnimeMirror(m)
     );
     if (mirrorsToTry.length === 0) return [];
@@ -8222,18 +8739,26 @@ export class RezkaProvider implements IProvider {
       if (ad) return ad;
     }
 
+    if (this.isMoverUz(urlOrId) || this.isMoverUz(explicitUrl) || /^mover-/i.test(urlOrId)) {
+      const md =
+        (await this.getMoverUzDetails(urlOrId, cachedMeta)) ||
+        (await this.getKinogoDetails(urlOrId, cachedMeta)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseDetails(urlOrId, cachedMeta) : null);
+      if (md) return md;
+    }
+
     if (this.isHdStudio(urlOrId) || this.isHdStudio(explicitUrl) || /^hdstudio-/i.test(urlOrId)) {
       const hd =
         (await this.getHdStudioDetails(urlOrId, cachedMeta)) ||
-        (await this.getKinobaseDetails(urlOrId, cachedMeta)) ||
-        (await this.getKinogoDetails(urlOrId, cachedMeta));
+        (await this.getKinogoDetails(urlOrId, cachedMeta)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseDetails(urlOrId, cachedMeta) : null);
       if (hd) return hd;
     }
 
     if (this.isKinogo(urlOrId) || this.isKinogo(explicitUrl)) {
       const gd =
         (await this.getKinogoDetails(urlOrId, cachedMeta)) ||
-        (await this.getKinobaseDetails(urlOrId, cachedMeta)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseDetails(urlOrId, cachedMeta) : null) ||
         (await this.getHdStudioDetails(urlOrId, cachedMeta));
       if (gd) return gd;
     }
@@ -8247,11 +8772,18 @@ export class RezkaProvider implements IProvider {
     }
 
     // Bare ID without explicit mirror URL -> route by activeMirror
+    if (this.isMoverUz()) {
+      const md =
+        (await this.getMoverUzDetails(urlOrId, cachedMeta)) ||
+        (await this.getKinogoDetails(urlOrId, cachedMeta)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseDetails(urlOrId, cachedMeta) : null);
+      if (md) return md;
+    }
     if (this.isHdStudio()) {
       const hd =
         (await this.getHdStudioDetails(urlOrId, cachedMeta)) ||
-        (await this.getKinobaseDetails(urlOrId, cachedMeta)) ||
-        (await this.getKinogoDetails(urlOrId, cachedMeta));
+        (await this.getKinogoDetails(urlOrId, cachedMeta)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseDetails(urlOrId, cachedMeta) : null);
       if (hd) return hd;
     }
     if (this.isKinobase()) {
@@ -8264,7 +8796,7 @@ export class RezkaProvider implements IProvider {
     if (this.isKinogo()) {
       const gd =
         (await this.getKinogoDetails(urlOrId, cachedMeta)) ||
-        (await this.getKinobaseDetails(urlOrId, cachedMeta)) ||
+        (this.hasWorkingKinobase() ? await this.getKinobaseDetails(urlOrId, cachedMeta) : null) ||
         (await this.getHdStudioDetails(urlOrId, cachedMeta));
       if (gd) return gd;
     }
@@ -9925,6 +10457,19 @@ export class RezkaProvider implements IProvider {
     }
 
     if (
+      !isCrossMirrorOffset &&
+      !params.subtitlesOnly &&
+      (this.isMoverUz(params.mediaId) ||
+        this.isMoverUz(cachedUrlForEmbed) ||
+        /^mover-/i.test(params.mediaId))
+    ) {
+      const moverStream = await this.getMoverUzStream(cachedUrlForEmbed || params.mediaId, cachedItem);
+      if (moverStream && moverStream.streams.length > 0) {
+        return moverStream;
+      }
+    }
+
+    if (
       isCrossMirrorOffset ||
       this.isKinobase() ||
       this.isKinobase(params.mediaId) ||
@@ -9939,6 +10484,10 @@ export class RezkaProvider implements IProvider {
       this.isHdStudio(cachedItem?.url) ||
       this.isHdStudio(this.mediaUrlCache.get(params.mediaId) || this.mediaUrlCache.get(normId)) ||
       /^hdstudio-/i.test(params.mediaId) ||
+      this.isMoverUz() ||
+      this.isMoverUz(params.mediaId) ||
+      this.isMoverUz(cachedItem?.url) ||
+      /^mover-/i.test(params.mediaId) ||
       this.isAnimeMirror(params.mediaId) ||
       this.isAnimeMirror(cachedItem?.url) ||
       this.isAnimeMirror(this.mediaUrlCache.get(params.mediaId) || this.mediaUrlCache.get(normId)) ||
@@ -10166,21 +10715,24 @@ export class RezkaProvider implements IProvider {
   public async searchFast(query: string) {
     if (!query.trim()) return [];
     const animePromise = this.searchAnimeMirrors(query);
-    if (this.isKinobase() || this.isKinogo() || this.isHdStudio() || this.isRezkaOpenMirror()) {
-      const [kItems, gItems, hItems, rItems, animeItems] = await Promise.all([
-        this.searchKinobase(query),
+    if (this.isKinobase() || this.isKinogo() || this.isHdStudio() || this.isMoverUz() || this.isRezkaOpenMirror()) {
+      const [kItems, gItems, hItems, mItems, rItems, animeItems] = await Promise.all([
+        this.hasWorkingKinobase() || this.isKinobase() ? this.searchKinobase(query) : Promise.resolve([]),
         this.searchKinogo(query),
         this.searchHdStudio(query),
+        this.searchMoverUz(query),
         this.searchRezkaOpen(query),
         animePromise,
       ]);
-      const primary = this.isHdStudio()
-        ? [...hItems, ...rItems, ...gItems, ...kItems, ...animeItems]
-        : this.isKinogo()
-          ? [...gItems, ...rItems, ...hItems, ...kItems, ...animeItems]
-          : this.isRezkaOpenMirror()
-            ? [...rItems, ...hItems, ...gItems, ...kItems, ...animeItems]
-            : [...kItems, ...rItems, ...gItems, ...hItems, ...animeItems];
+      const primary = this.isMoverUz()
+        ? [...mItems, ...gItems, ...hItems, ...rItems, ...kItems, ...animeItems]
+        : this.isHdStudio()
+          ? [...hItems, ...rItems, ...gItems, ...mItems, ...kItems, ...animeItems]
+          : this.isKinogo()
+            ? [...gItems, ...rItems, ...hItems, ...mItems, ...kItems, ...animeItems]
+            : this.isRezkaOpenMirror()
+              ? [...rItems, ...hItems, ...gItems, ...mItems, ...kItems, ...animeItems]
+              : [...kItems, ...rItems, ...gItems, ...hItems, ...mItems, ...animeItems];
       const merged = this.dedupeMediaItems(primary);
       if (merged.length > 0) return merged.slice(0, 15);
     }
@@ -11031,23 +11583,29 @@ export class RezkaProvider implements IProvider {
 
     const includeAnime = page === 1 && (filterType === 'all' || filterType === 'cartoons');
     const animePromise = includeAnime ? this.searchAnimeMirrors(query) : Promise.resolve([]);
-    if (this.isKinobase() || this.isKinogo() || this.isHdStudio()) {
+    if (this.isKinobase() || this.isKinogo() || this.isHdStudio() || this.isMoverUz()) {
       const backupOrigin = this.getKinobaseOrigin().includes('kinovod.pro')
         ? 'https://kinobase.org'
         : 'https://kinovod.pro';
-      const [kItems, gItems, hItems, rItems, animeItems] = await Promise.all([
-        this.searchKinobase(query),
+      const [kItems, gItems, hItems, mItems, rItems, animeItems] = await Promise.all([
+        this.hasWorkingKinobase() || this.isKinobase() ? this.searchKinobase(query) : Promise.resolve([]),
         page === 1 ? this.searchKinogo(query) : Promise.resolve([]),
         page === 1 ? this.searchHdStudio(query) : Promise.resolve([]),
+        page === 1 ? this.searchMoverUz(query) : Promise.resolve([]),
         page === 1 ? this.searchRezkaOpen(query) : Promise.resolve([]),
         animePromise,
       ]);
-      const kvItems = kItems.length === 0 && page === 1 ? await this.searchKinobase(query, backupOrigin) : [];
-      const primary = this.isHdStudio()
-        ? [...hItems, ...rItems, ...gItems, ...kItems, ...kvItems, ...animeItems]
-        : this.isKinogo()
-          ? [...gItems, ...rItems, ...hItems, ...kItems, ...kvItems, ...animeItems]
-          : [...kItems, ...kvItems, ...rItems, ...gItems, ...hItems, ...animeItems];
+      const kvItems =
+        (this.hasWorkingKinobase() || this.isKinobase()) && kItems.length === 0 && page === 1
+          ? await this.searchKinobase(query, backupOrigin)
+          : [];
+      const primary = this.isMoverUz()
+        ? [...mItems, ...gItems, ...hItems, ...rItems, ...kItems, ...kvItems, ...animeItems]
+        : this.isHdStudio()
+          ? [...hItems, ...rItems, ...gItems, ...mItems, ...kItems, ...kvItems, ...animeItems]
+          : this.isKinogo()
+            ? [...gItems, ...rItems, ...hItems, ...mItems, ...kItems, ...kvItems, ...animeItems]
+            : [...kItems, ...kvItems, ...rItems, ...gItems, ...hItems, ...mItems, ...animeItems];
       const merged = this.dedupeMediaItems(primary);
       if (merged.length > 0) {
         return await finalize(merged, 1, false);

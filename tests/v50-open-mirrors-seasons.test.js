@@ -474,7 +474,7 @@ test('findAlternativeStream preserves chosen Collaps dubbing instead of overwrit
   try {
     const ukrStream = await provider.getStream({
       mediaId: hdId,
-      translatorId: 3003,
+      translatorId: 3004,
       translatorName: 'HBO Max (укр)',
       season: 3,
       episode: 1,
