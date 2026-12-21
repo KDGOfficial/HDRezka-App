@@ -25,6 +25,7 @@ import {
   cleanMirrorDisplayTitle,
   detectTranslatorLanguage,
   detectUnreleasedMedia,
+  hasRealCleanTranslator,
   sanitizeReleaseDate,
   isUpcomingMediaItem,
   filterOutUpcomingItems,
@@ -977,6 +978,43 @@ export function isAdTranslatorName(name?: string): boolean {
   return AD_TRANSLATOR_RE.test(name);
 }
 
+function normalizeCountryTokens(raw?: string): Set<string> {
+  const out = new Set<string>();
+  if (!raw || typeof raw !== 'string') return out;
+  for (const part of raw.toLowerCase().split(/[,;/|]+/)) {
+    const cleaned = part.replace(/ё/g, 'е').replace(/[^a-zа-я\s]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleaned || cleaned.length < 2) continue;
+    if (/^(?:сша|usa|us|united states|америка)$/.test(cleaned)) out.add('us');
+    else if (/^(?:великобритания|англия|uk|gb|united kingdom|great britain|британия)$/.test(cleaned)) out.add('uk');
+    else if (/^(?:россия|рф|russia|ru|ссср|ussr)$/.test(cleaned)) out.add('ru');
+    else if (/^(?:корея южная|южная корея|республика корея|south korea|korea)$/.test(cleaned)) out.add('kr');
+    else if (/^(?:китай|кнр|china|гонконг|hong kong|тайвань|taiwan)$/.test(cleaned)) out.add('cn');
+    else if (/^(?:франция|france)$/.test(cleaned)) out.add('fr');
+    else if (/^(?:германия|фрг|germany)$/.test(cleaned)) out.add('de');
+    else if (/^(?:испания|spain)$/.test(cleaned)) out.add('es');
+    else if (/^(?:италия|italy)$/.test(cleaned)) out.add('it');
+    else if (/^(?:япония|japan)$/.test(cleaned)) out.add('jp');
+    else if (/^(?:канада|canada)$/.test(cleaned)) out.add('ca');
+    else if (/^(?:австралия|australia)$/.test(cleaned)) out.add('au');
+    else if (/^(?:индия|india)$/.test(cleaned)) out.add('in');
+    else if (/^(?:турция|turkey)$/.test(cleaned)) out.add('tr');
+    else if (/^(?:польша|poland)$/.test(cleaned)) out.add('pl');
+    else if (/^(?:украина|ukraine)$/.test(cleaned)) out.add('ua');
+    else out.add(cleaned);
+  }
+  return out;
+}
+
+function countriesClearlyConflict(a?: string, b?: string): boolean {
+  const ta = normalizeCountryTokens(a);
+  const tb = normalizeCountryTokens(b);
+  if (ta.size === 0 || tb.size === 0) return false;
+  for (const x of ta) {
+    if (tb.has(x)) return false;
+  }
+  return true;
+}
+
 const SHIZA_DEFAULT_MARKS = [
   '/shiza/dWFKSVJs',
   '/shiza/YWY1UEZR',
@@ -1106,7 +1144,7 @@ export function mergeStreamQualities(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.30.0';
+  public version = '0.30.1';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -1276,6 +1314,10 @@ export class RezkaProvider implements IProvider {
       shizaEmbedUrl?: string;
       translators: Translator[];
       seasons?: Season[];
+      isCamRipOnly?: boolean;
+      hasCleanStream?: boolean;
+      pageYear?: number;
+      pageCountry?: string;
     }
   > = new Map();
   private shizaTreeCache: Map<
@@ -4468,7 +4510,8 @@ export class RezkaProvider implements IProvider {
   }
 
   private async resolveLordfilmUrl(meta?: Partial<MediaItem>, timeoutMs = 4500): Promise<string | null> {
-    const rawQuery = cleanTitleForSearch(meta?.title || meta?.origTitle || '');
+    const rawTitle = (meta?.title || meta?.origTitle || '').trim();
+    const rawQuery = cleanTitleForSearch(rawTitle);
     if (!rawQuery || rawQuery.length < 2) return null;
     const isSeriesLike =
       meta?.type === 'series' ||
@@ -4490,8 +4533,17 @@ export class RezkaProvider implements IProvider {
         .trim();
     const targetNorm = norm(rawQuery);
     const origNorm = meta?.origTitle ? norm(meta.origTitle) : '';
+    const targetBaseNoDigit = targetNorm.replace(/\s+\d+$/, '').trim();
+    const hasColonTitle = rawTitle.includes(':');
+    const targetColonPrefix = hasColonTitle ? norm(rawTitle.split(':')[0]) : '';
+    const targetSubtitleTokens = hasColonTitle
+      ? norm(rawTitle.split(':').slice(1).join(' '))
+          .split(/\s+/)
+          .filter((t) => t.length >= 4)
+      : [];
+    const currentYear = new Date().getFullYear();
 
-    try {
+    const searchCandidates = async (story: string): Promise<string | null> => {
       const res = await appFetch('https://lordfilm.org/index.php?do=search', {
         method: 'POST',
         headers: {
@@ -4502,19 +4554,13 @@ export class RezkaProvider implements IProvider {
         body: new URLSearchParams({
           do: 'search',
           subaction: 'search',
-          story: rawQuery,
+          story,
         }).toString(),
         signal: createTimeoutSignal(timeoutMs),
       });
-      if (!res.ok) {
-        this.lordfilmUrlCache.set(cacheKey, { ts: Date.now(), url: null });
-        return null;
-      }
+      if (!res.ok) return null;
       const html = await res.text();
-      if (!html || this.isAntiBot(html)) {
-        this.lordfilmUrlCache.set(cacheKey, { ts: Date.now(), url: null });
-        return null;
-      }
+      if (!html || this.isAntiBot(html)) return null;
       const $ = cheerio.load(html);
       const candidates: Array<{ url: string; title: string; year?: number; isSeries: boolean; score: number }> = [];
       const seen = new Set<string>();
@@ -4539,10 +4585,35 @@ export class RezkaProvider implements IProvider {
         const itemIsSeries =
           /\/\d+-serial-/i.test(href) || /сезон/i.test(yearText) || /сезон/i.test(text);
 
+        // Strictly reject movies whose release year is >1 year off (and require exact year for future-year titles)
+        if (meta?.year && itemYear) {
+          if (!isSeriesLike && meta.year > currentYear && itemYear !== meta.year) return;
+          if (!isSeriesLike && Math.abs(itemYear - meta.year) > 1) return;
+          if (isSeriesLike && (itemYear > meta.year + 1 || meta.year - itemYear > 15)) return;
+        }
+
         const itemNorm = norm(text);
         let score = 0;
         if (itemNorm === targetNorm || (origNorm && itemNorm === origNorm)) {
           score += 100;
+        } else if (
+          meta?.year &&
+          itemYear === meta.year &&
+          targetBaseNoDigit.length >= 6 &&
+          targetBaseNoDigit !== targetNorm &&
+          itemNorm === targetBaseNoDigit
+        ) {
+          // Same-year reboot listed without trailing sequel digit on Lordfilm (e.g. "Очень страшное кино 6" -> "Очень страшное кино" 2026)
+          score += 70;
+        } else if (
+          meta?.year &&
+          itemYear === meta.year &&
+          targetColonPrefix.length >= 6 &&
+          itemNorm.startsWith(targetColonPrefix + ' ') &&
+          targetSubtitleTokens.some((tok) => itemNorm.includes(tok.slice(0, Math.min(tok.length, 5))))
+        ) {
+          // Same-year franchise subtitle phrasing variance (e.g. "Голодные игры: Рассвет на Жатве" vs "Голодные игры: Рассвет Жатвы")
+          score += 65;
         } else if (
           itemNorm.startsWith(targetNorm + ' ') ||
           (origNorm && itemNorm.startsWith(origNorm + ' '))
@@ -4574,7 +4645,24 @@ export class RezkaProvider implements IProvider {
       });
 
       candidates.sort((a, b) => b.score - a.score);
-      const best = candidates[0] && candidates[0].score >= 30 ? candidates[0].url : null;
+      return candidates[0] && candidates[0].score >= 30 ? candidates[0].url : null;
+    };
+
+    try {
+      let best = await searchCandidates(rawQuery);
+      // Lordfilm DLE search often returns 0 results on multi-word colon titles ("Апокалипсис Z: Новый мир"); retry colon prefix
+      if (!best && hasColonTitle) {
+        const colonPrefix = cleanTitleForSearch(rawTitle.split(':')[0]);
+        if (colonPrefix.length >= 3 && colonPrefix.toLowerCase() !== rawQuery.toLowerCase()) {
+          best = await searchCandidates(colonPrefix);
+        }
+      }
+      if (!best && targetBaseNoDigit.length >= 6 && targetBaseNoDigit !== targetNorm) {
+        const noDigitRaw = rawQuery.replace(/\s+\d+$/, '').trim();
+        if (noDigitRaw.length >= 6 && noDigitRaw.toLowerCase() !== rawQuery.toLowerCase()) {
+          best = await searchCandidates(noDigitRaw);
+        }
+      }
       this.lordfilmUrlCache.set(cacheKey, { ts: Date.now(), url: best });
       return best;
     } catch {
@@ -4692,9 +4780,12 @@ export class RezkaProvider implements IProvider {
         });
       }
 
-      const filteredTranslators = this.filterCamRipTranslators(
-        translators.length > 0 ? translators : [{ id: 1, name: 'Дубляж', premium: false }]
-      );
+      // If every track in Shiza was rejected (e.g. ad-only studios like Dragon Money), do not synthesize a fake "Дубляж"
+      if (itemFileMap.size === 0 || translators.length === 0) {
+        return null;
+      }
+
+      const filteredTranslators = this.filterCamRipTranslators(translators);
       const entry = {
         ts: Date.now(),
         embedUrl,
@@ -4776,6 +4867,21 @@ export class RezkaProvider implements IProvider {
     };
   }
 
+  private hasCleanLordfilmStream(
+    lf?: {
+      balancerSrc?: string;
+      shizaEmbedUrl?: string;
+      translators?: Translator[];
+      seasons?: Season[];
+      isCamRipOnly?: boolean;
+      hasCleanStream?: boolean;
+    } | null
+  ): boolean {
+    if (!lf || lf.isCamRipOnly) return false;
+    if (typeof lf.hasCleanStream === 'boolean') return lf.hasCleanStream;
+    return hasRealCleanTranslator(lf.translators);
+  }
+
   private async fetchLordfilmEnrichment(
     meta: Partial<MediaItem>,
     timeoutMs = 5000
@@ -4785,13 +4891,28 @@ export class RezkaProvider implements IProvider {
     shizaEmbedUrl?: string;
     translators: Translator[];
     seasons?: Season[];
+    isCamRipOnly?: boolean;
+    hasCleanStream?: boolean;
+    pageYear?: number;
+    pageCountry?: string;
   } | null> {
     const pageUrl = await this.resolveLordfilmUrl(meta, Math.min(timeoutMs, 4000));
     if (!pageUrl) return null;
 
+    const isSeriesLike =
+      meta?.type === 'series' ||
+      meta?.type === 'animation' ||
+      meta?.type === 'shows' ||
+      /\bсезон\b/i.test(meta?.title || '');
+    const metaConflictsWithPage = (pageYear?: number, pageCountry?: string): boolean => {
+      if (!isSeriesLike && meta?.year && pageYear && Math.abs(pageYear - meta.year) > 1) return true;
+      if (countriesClearlyConflict(meta?.country, pageCountry)) return true;
+      return false;
+    };
+
     const cached = this.lordfilmPlayerCache.get(pageUrl);
     if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
-      return cached;
+      return metaConflictsWithPage(cached.pageYear, cached.pageCountry) ? null : cached;
     }
 
     try {
@@ -4804,6 +4925,21 @@ export class RezkaProvider implements IProvider {
       if (!html || this.isAntiBot(html)) return null;
 
       const $ = cheerio.load(html);
+      let pageYear: number | undefined;
+      let pageCountry: string | undefined;
+      $('li').each((_, el) => {
+        const txt = $(el).text().replace(/\s+/g, ' ').trim();
+        if (!pageYear && /^Год выхода:/i.test(txt)) {
+          const ym = txt.match(/\b(19\d{2}|20\d{2})\b/);
+          if (ym) pageYear = parseInt(ym[1], 10);
+        } else if (!pageCountry && /^Страна:/i.test(txt)) {
+          pageCountry = txt.replace(/^Страна:\s*/i, '').trim() || undefined;
+        }
+      });
+      if (metaConflictsWithPage(pageYear, pageCountry)) {
+        return null;
+      }
+
       let balancerSrc: string | undefined;
       let shizaEmbedUrl: string | undefined;
       $('iframe').each((_, el) => {
@@ -4820,8 +4956,16 @@ export class RezkaProvider implements IProvider {
         ? await this.extractShizaPlayerTree(shizaEmbedUrl, pageUrl, Math.min(timeoutMs, 4500)).catch(() => null)
         : null;
 
+      const shizaTranslators = shizaTree?.translators || [];
+      const shizaIsCamRipOnly =
+        shizaTranslators.length > 0 &&
+        shizaTranslators.every((t) => Boolean(t.camrip || isCamRipText(t.name)));
+      const shizaHasClean = shizaTranslators.length > 0 && !shizaIsCamRipOnly;
+      let translators: Translator[] = [...shizaTranslators];
       let seasons = shizaTree?.seasons;
-      if ((!seasons || seasons.length === 0) && balancerSrc) {
+      let balancerHasCleanVariant: boolean | undefined;
+
+      if (balancerSrc && (!seasons || seasons.length === 0 || translators.length === 0 || shizaIsCamRipOnly)) {
         try {
           const uObj = new URL(balancerSrc);
           const movieId = uObj.searchParams.get('movie_id');
@@ -4835,20 +4979,72 @@ export class RezkaProvider implements IProvider {
             );
             if (er.ok) {
               const eps = await er.json();
-              const parsedSeasons = parseBalancerEpisodesSeasons(eps);
-              if (parsedSeasons.length > 0) seasons = parsedSeasons;
+              if (!seasons || seasons.length === 0) {
+                const parsedSeasons = parseBalancerEpisodesSeasons(eps);
+                if (parsedSeasons.length > 0) seasons = parsedSeasons;
+              }
+              if (Array.isArray(eps)) {
+                const epWithVariants = eps.find(
+                  (ep: any) => Array.isArray(ep?.episodeVariants) && ep.episodeVariants.length > 0
+                );
+                const firstVariants: any[] = Array.isArray(epWithVariants?.episodeVariants)
+                  ? epWithVariants.episodeVariants
+                  : [];
+                if (firstVariants.length === 0) {
+                  balancerHasCleanVariant = false;
+                } else {
+                  const cleanBalVariants = firstVariants.filter(
+                    (v) =>
+                      v?.filepath &&
+                      !isCamRipText(String(v.streamQuality || '')) &&
+                      !isCamRipText(String(v.title || '')) &&
+                      !isAdTranslatorName(String(v.title || ''))
+                  );
+                  balancerHasCleanVariant = cleanBalVariants.length > 0;
+                  if ((translators.length === 0 || shizaIsCamRipOnly) && cleanBalVariants.length > 0) {
+                    const seenBal = new Set<string>();
+                    const balTranslators = cleanBalVariants
+                      .map((v) => String(v.title || '').trim())
+                      .filter((name) => {
+                        if (!name) return false;
+                        const key = name.toLowerCase();
+                        if (seenBal.has(key)) return false;
+                        seenBal.add(key);
+                        return true;
+                      })
+                      .map((name, idx) => ({ id: idx + 1, name, premium: false, camrip: false }));
+                    translators =
+                      balTranslators.length > 0
+                        ? balTranslators
+                        : [{ id: 1, name: 'Дубляж', premium: false, camrip: false }];
+                  }
+                }
+              }
             }
           }
         } catch {}
       }
+
+      const hasCleanStream = shizaHasClean || balancerHasCleanVariant === true;
+      const isCamRipOnly =
+        !hasCleanStream &&
+        Boolean(
+          shizaIsCamRipOnly ||
+          balancerHasCleanVariant === false ||
+          (Boolean(shizaEmbedUrl) && !shizaTree && !balancerSrc)
+        );
 
       const entry = {
         ts: Date.now(),
         pageUrl,
         balancerSrc,
         shizaEmbedUrl,
-        translators: shizaTree?.translators || [],
+        translators,
         seasons,
+        isCamRipOnly,
+        hasCleanStream,
+        pageYear,
+        pageCountry,
       };
       this.lordfilmPlayerCache.set(pageUrl, entry);
       return entry;
@@ -5511,7 +5707,7 @@ export class RezkaProvider implements IProvider {
         !kinogoEnrich?.translators?.length &&
         (seasons.length === 0 || !collaps?.getEpisodeData?.()?.hls);
       const lordfilmEnrich = needsLordfilmEnrich
-        ? await this.fetchLordfilmEnrichment({ title, origTitle, year, type: inferredType }, 4500).catch(() => null)
+        ? await this.fetchLordfilmEnrichment({ title, origTitle, year, type: inferredType, country }, 4500).catch(() => null)
         : null;
       if (lordfilmEnrich?.translators?.length) {
         translators = this.mergeCrossMirrorTranslators(
@@ -5526,24 +5722,32 @@ export class RezkaProvider implements IProvider {
       const type: ContentType =
         seasons.length > 0 || filmUrl.includes('/serial/') ? 'series' : meta?.type || 'films';
 
+      const lordfilmHasCleanStream = this.hasCleanLordfilmStream(lordfilmEnrich);
+      const hasRealHdStudioTranslators = Boolean(
+        collaps?.translators?.length ||
+        kinogoEnrich?.translators?.length ||
+        lordfilmEnrich?.translators?.length
+      );
       const hasHdStudioStream = Boolean(
         collaps?.getEpisodeData?.()?.hls ||
         collaps?.translators?.length ||
         collaps?.seasons?.length ||
         kinogoEnrich?.translators?.length ||
         kinogoEnrich?.seasons?.length ||
-        lordfilmEnrich?.balancerSrc ||
-        lordfilmEnrich?.shizaEmbedUrl
+        lordfilmHasCleanStream
       );
       const isUnreleased = detectUnreleasedMedia({
         year,
         releaseDate,
         hasPlayableStream: hasHdStudioStream,
-        translators: hasHdStudioStream ? translators : [],
+        translators: hasHdStudioStream && hasRealHdStudioTranslators ? translators : [],
         antiBot: false,
       });
       if (isUnreleased) {
         this.registerUpcomingItems([{ id, url: filmUrl, title, year }]);
+      }
+      if (id && title) {
+        this.mediaCache.set(id, { id, title, origTitle, year, country, type, url: filmUrl, poster, isUnreleased });
       }
 
       return {
@@ -6612,25 +6816,29 @@ export class RezkaProvider implements IProvider {
 
       let mergedSeasons = mergeSeasons(initialMergedSeasons, siblingKinogo?.seasons);
 
-      // When Collaps (e.g. HTTP 422) and Cinemar both failed to provide seasons/voiceovers, enrich from Lordfilm CDN
+      const kinogoQualityMatch = html.match(/Качество[^<:]*:\s*(?:<[^>]+>\s*)*([^<\n]{2,40})/i);
+      const rawKinogoQuality = kinogoQualityMatch?.[1]?.trim() || meta?.info || '';
+      const hasRealTranslatorsBeforeLordfilm = Boolean(
+        kinogoCollaps?.translators?.length ||
+        tree?.translators?.length ||
+        siblingKinogo?.translators?.length ||
+        kbTranslators.length
+      );
+
+      // When Collaps (e.g. HTTP 422) and Cinemar both failed to provide seasons/voiceovers, or Kinogo only has TS/CamRip, enrich from Lordfilm CDN
       const needsLordfilmEnrich = isSeriesLikeKinogo
         ? mergedSeasons.length === 0
-        : !kinogoCollaps && !tree?.translators?.length && !siblingKinogo?.translators?.length;
+        : (!kinogoCollaps && !tree?.translators?.length && !siblingKinogo?.translators?.length) ||
+          (isCamRipText(rawKinogoQuality) && (!hasRealTranslatorsBeforeLordfilm || !hasRealCleanTranslator(translators)));
       const lordfilmEnrich = needsLordfilmEnrich
         ? await this.fetchLordfilmEnrichment(
-            { title, origTitle: meta?.origTitle, year, type: inferredKinogoType },
+            { title, origTitle: meta?.origTitle, year, type: inferredKinogoType, country },
             4500
           ).catch(() => null)
         : null;
       if (lordfilmEnrich?.translators?.length) {
-        const hasRealTranslators = Boolean(
-          kinogoCollaps?.translators?.length ||
-          tree?.translators?.length ||
-          siblingKinogo?.translators?.length ||
-          kbTranslators.length
-        );
         translators = this.filterCamRipTranslators(
-          this.mergeCrossMirrorTranslators(hasRealTranslators ? translators : [], lordfilmEnrich.translators, 5000)
+          this.mergeCrossMirrorTranslators(hasRealTranslatorsBeforeLordfilm ? translators : [], lordfilmEnrich.translators, 5000)
         );
       }
       if (lordfilmEnrich?.seasons?.length) {
@@ -6644,11 +6852,32 @@ export class RezkaProvider implements IProvider {
       const kinogoPremiereMatch = movieInfoText.match(/Премьера[^:]*:\s*([^:]+?)(?=\s*(?:Жанры:|Длительность:|Лучшее|Озвучки|Смотреть|Сняли|Вышел|$))/i);
       const releaseDate = sanitizeReleaseDate(kinogoPremiereMatch?.[1]);
       const kinogoStatusText = $('.quality, .label, .status, .movie__quality').text().replace(/\s+/g, ' ').trim();
-      const hasTrailerOnlyMarker = Boolean($('.js-player-trailer, .video__trailer').length);
-      const kinogoQualityMatch = html.match(/Качество[^<:]*:\s*(?:<[^>]+>\s*)*([^<\n]{2,40})/i);
-      const kinogoQualityText = hasTrailerOnlyMarker
-        ? ''
-        : (kinogoQualityMatch?.[1]?.trim() || meta?.info || '');
+      // Kinogo renders <button class="js-player-trailer"> on released pages alongside the real player; only treat a page as trailer-only when no real player embed exists.
+      const hasNonTrailerKinogoIframe = $('iframe[src], iframe[data-src]')
+        .toArray()
+        .some((el) => {
+          const src = ($(el).attr('src') || $(el).attr('data-src') || '').trim();
+          if (!src || src === 'about:blank' || src.startsWith('javascript:')) return false;
+          return !/(?:youtube\.com|youtu\.be|youtube-nocookie|vimeo\.com|rutube\.ru|trailer|recaptcha|google\.com\/recaptcha|yastatic|doubleclick|googlesyndication)/i.test(src);
+        });
+      const hasRealKinogoEmbed = Boolean(
+        kinogoCollapsUrl || /cinemar\.cc\/embed\/|cinemap\.cc\/embed\//i.test(html) || hasNonTrailerKinogoIframe
+      );
+      const hasTrailerOnlyMarker =
+        !hasRealKinogoEmbed &&
+        Boolean(
+          $('.video__trailer').length ||
+          $('iframe[src*="youtube"], iframe[data-src*="youtube"]').length
+        );
+      const lordfilmHasCleanStream = this.hasCleanLordfilmStream(lordfilmEnrich);
+      const baseKinogoQualityText = hasTrailerOnlyMarker ? '' : rawKinogoQuality;
+      const kinogoQualityText =
+        lordfilmHasCleanStream && hasRealCleanTranslator(lordfilmEnrich?.translators) && isCamRipText(baseKinogoQualityText)
+          ? ''
+          : baseKinogoQualityText;
+      const hasRealKinogoTranslators = Boolean(
+        hasRealTranslatorsBeforeLordfilm || lordfilmEnrich?.translators?.length
+      );
       const hasKinogoStream = Boolean(
         kinogoCollaps?.getEpisodeData?.()?.hls ||
         kinogoCollaps?.translators?.length ||
@@ -6657,7 +6886,8 @@ export class RezkaProvider implements IProvider {
         tree?.seasons?.length ||
         kbTranslators.length ||
         siblingKinogo?.seasons?.length ||
-        (!hasTrailerOnlyMarker && Boolean(kinogoCollapsUrl || /cinemar\.cc\/embed\//i.test(html)))
+        lordfilmHasCleanStream ||
+        (!hasTrailerOnlyMarker && hasRealKinogoEmbed)
       );
       const isUnreleased = detectUnreleasedMedia({
         year,
@@ -6665,11 +6895,14 @@ export class RezkaProvider implements IProvider {
         statusText: kinogoStatusText,
         qualityText: kinogoQualityText,
         hasPlayableStream: hasKinogoStream,
-        translators: hasKinogoStream ? translators : [],
+        translators: hasKinogoStream && hasRealKinogoTranslators ? translators : [],
         antiBot: false,
       });
       if (isUnreleased) {
         this.registerUpcomingItems([{ id, url: filmUrl, title, year }]);
+      }
+      if (id && title) {
+        this.mediaCache.set(id, { id, title, origTitle: meta?.origTitle || '', year, country, type: finalType, url: filmUrl, poster: finalPoster, isUnreleased });
       }
 
       return {
@@ -8118,19 +8351,27 @@ export class RezkaProvider implements IProvider {
       }
     }
 
-    // Fallback enrichment from Lordfilm CDN when Collaps/Kinogo/HDRezka returned no seasons or streams
+    const hasCdnInit = Boolean(matchTr || /initCDN(?:Series|Movies)Events\s*\(/i.test(html));
+
+    // Fallback enrichment from Lordfilm CDN when Collaps/Kinogo/HDRezka returned no seasons/streams or only TS/CamRip
     const needsLordfilmRezka =
       (!seasons || seasons.length === 0) && isSeriesLike
         ? true
-        : !rezkaEmbedCollaps && !collapsData && !kinogoEnrich?.translators?.length && this.isRezkaOpenMirror(pageOrigin);
+        : this.isRezkaOpenMirror(pageOrigin) &&
+          ((!rezkaEmbedCollaps && !collapsData && !kinogoEnrich?.translators?.length) ||
+            (isCamRipText(qualityText) && !hasRealCleanTranslator(translators)));
     const lordfilmRezka =
       needsLordfilmRezka && title
-        ? await this.fetchLordfilmEnrichment({ title, origTitle, year, type }, 4500).catch(() => null)
+        ? await this.fetchLordfilmEnrichment({ title, origTitle, year, type, country }, 4500).catch(() => null)
         : null;
+    const lordfilmHasCleanStream = this.hasCleanLordfilmStream(lordfilmRezka);
     if (lordfilmRezka?.translators?.length) {
       const merged = this.mergeCrossMirrorTranslators(translators, lordfilmRezka.translators, 5000);
       translators.length = 0;
       translators.push(...merged);
+      if (!translators.some((t) => t.id === currentTranslatorId) && translators.length > 0) {
+        currentTranslatorId = translators[0].id;
+      }
     }
     if (lordfilmRezka?.seasons?.length) {
       seasons = mergeSeasons(seasons, lordfilmRezka.seasons);
@@ -8148,7 +8389,6 @@ export class RezkaProvider implements IProvider {
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
-    const hasCdnInit = Boolean(matchTr || /initCDN(?:Series|Movies)Events\s*\(/i.test(html));
     const hasBalancerIframe = $('iframe[src], iframe[data-src]')
       .toArray()
       .some((el) => {
@@ -8166,13 +8406,18 @@ export class RezkaProvider implements IProvider {
       collapsData?.translators?.length ||
       collapsData?.seasons?.length ||
       kinogoEnrich?.translators?.length ||
-      kinogoEnrich?.seasons?.length
+      kinogoEnrich?.seasons?.length ||
+      lordfilmHasCleanStream
     );
+    const effectiveQualityText =
+      lordfilmHasCleanStream && hasRealCleanTranslator(lordfilmRezka?.translators) && isCamRipText(qualityText)
+        ? ''
+        : qualityText;
     const isUnreleased = detectUnreleasedMedia({
       year,
       releaseDate,
       statusText,
-      qualityText,
+      qualityText: effectiveQualityText,
       hasPlayableStream,
       translators,
       antiBot: false,
@@ -8182,7 +8427,7 @@ export class RezkaProvider implements IProvider {
     }
 
     if (id && title) {
-      this.mediaCache.set(id, { id, title, origTitle, year, type, url: targetUrl, poster });
+      this.mediaCache.set(id, { id, title, origTitle, year, country, type, url: targetUrl, poster, isUnreleased });
     }
 
     return {
@@ -9220,10 +9465,12 @@ export class RezkaProvider implements IProvider {
     const effectiveYear = params.year || cachedItem?.year;
 
     const currentYear = new Date().getFullYear();
-    const isUnreleasedMovie = !!(
-      effectiveYear &&
-      effectiveYear >= currentYear &&
-      (!cachedItem?.type || cachedItem.type === 'films')
+    const isUnreleasedMovie = Boolean(
+      cachedItem?.isUnreleased === true ||
+      (cachedItem?.isUnreleased !== false &&
+        effectiveYear &&
+        effectiveYear >= currentYear &&
+        (!cachedItem?.type || cachedItem.type === 'films'))
     );
 
     const trIdNum = typeof params.translatorId === 'number' ? params.translatorId : 0;

@@ -24,7 +24,7 @@ const { matchesMediaHistory, deduplicateWatchHistory } = loadTsModule('../src/sh
 const { AppDatabase } = loadTsModule('../src/main/database/index.ts', ['electron', 'node:sqlite']);
 const { mergeSyncPayloads } = loadTsModule('../src/shared/sync.ts');
 
-test('v0.30.0 matchesMediaHistory handles season ranges and year ranges in titles', () => {
+test('v0.30.1 matchesMediaHistory handles season ranges and year ranges in titles', () => {
   assert.equal(
     matchesMediaHistory(
       {
@@ -77,7 +77,7 @@ test('v0.30.0 matchesMediaHistory handles season ranges and year ranges in title
   );
 });
 
-test('v0.30.0 deduplicateWatchHistory collapses multi-episode and cross-mirror duplicates keeping latest episode', () => {
+test('v0.30.1 deduplicateWatchHistory collapses multi-episode and cross-mirror duplicates keeping latest episode', () => {
   const deduped = deduplicateWatchHistory([
     {
       id: '45_1_3',
@@ -140,7 +140,7 @@ test('v0.30.0 deduplicateWatchHistory collapses multi-episode and cross-mirror d
   assert.equal(deduped[1].mediaId, '999');
 });
 
-test('v0.30.0 AppDatabase deduplicates watch history across episodes, mirrors, and deletes cleanly', () => {
+test('v0.30.1 AppDatabase deduplicates watch history across episodes, mirrors, and deletes cleanly', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hdrezka-v0183-'));
   try {
     const db = AppDatabase.createIsolatedForTesting(tmpDir);
@@ -200,7 +200,7 @@ test('v0.30.0 AppDatabase deduplicates watch history across episodes, mirrors, a
   }
 });
 
-test('v0.30.0 mergeSyncPayloads collapses duplicate episodes and cross-mirror entries', () => {
+test('v0.30.1 mergeSyncPayloads collapses duplicate episodes and cross-mirror entries', () => {
   const local = {
     schemaVersion: 1,
     deviceId: 'pc_1',
