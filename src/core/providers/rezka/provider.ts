@@ -1144,7 +1144,7 @@ export function mergeStreamQualities(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.30.1';
+  public version = '0.30.2';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -4307,6 +4307,42 @@ export class RezkaProvider implements IProvider {
     return entry;
   }
 
+  /**
+   * Follows HTTP 3xx redirects manually so Electron `net.fetch` (which may leave `response.url`
+   * empty or set to the pre-redirect router host) always resolves the real final CDN origin
+   * needed to expand relative HLS variant/segment URIs.
+   */
+  private async fetchWithResolvedUrl(
+    url: string,
+    init: RequestInit,
+    maxRedirects = 5
+  ): Promise<{ res: Response; finalUrl: string }> {
+    let currentUrl = url;
+    for (let hop = 0; hop < maxRedirects; hop++) {
+      const res = await appFetch(currentUrl, { ...init, redirect: 'manual' });
+      const loc = res.headers?.get?.('location');
+      if (res.status >= 300 && res.status < 400 && loc) {
+        try {
+          currentUrl = new URL(loc, currentUrl).toString();
+          continue;
+        } catch {
+          return { res, finalUrl: unwrapCapacitorProxyUrl(res.url || currentUrl) };
+        }
+      }
+      if (res.type === 'opaqueredirect' || res.status === 0) {
+        const followed = await appFetch(currentUrl, init);
+        return { res: followed, finalUrl: unwrapCapacitorProxyUrl(followed.url || currentUrl) };
+      }
+      const resolved =
+        res.url && res.url !== url && res.url !== currentUrl
+          ? unwrapCapacitorProxyUrl(res.url)
+          : unwrapCapacitorProxyUrl(currentUrl);
+      return { res, finalUrl: resolved };
+    }
+    const fallbackRes = await appFetch(currentUrl, init);
+    return { res: fallbackRes, finalUrl: unwrapCapacitorProxyUrl(fallbackRes.url || currentUrl) };
+  }
+
   private async fetchHlsMasterStreams(
     masterUrl: string,
     headers: Record<string, string>,
@@ -4318,16 +4354,15 @@ export class RezkaProvider implements IProvider {
       : [masterUrl];
     for (const fetchUrl of candidates) {
       try {
-        const m3u8Res = await appFetch(fetchUrl, {
+        const { res: m3u8Res, finalUrl } = await this.fetchWithResolvedUrl(fetchUrl, {
           headers,
           signal: createTimeoutSignal(3000),
         });
         if (m3u8Res.ok) {
           const playlistText = await m3u8Res.text();
-          const unwrapped = unwrapCapacitorProxyUrl(m3u8Res.url || fetchUrl);
           const effectiveUrl = options?.useCollapsEncoding
-            ? restoreCollapsLogicalUrl(masterUrl, unwrapped)
-            : unwrapped;
+            ? restoreCollapsLogicalUrl(masterUrl, finalUrl)
+            : finalUrl;
           const parsed = parseHlsMasterVariants(playlistText, effectiveUrl);
           if (parsed.length > 0) return parsed;
         }
@@ -4460,15 +4495,22 @@ export class RezkaProvider implements IProvider {
         return 1;
       };
       const normTr = translatorName ? translatorName.toLowerCase().trim() : '';
+      const requestedOtherLang =
+        Boolean(translatorName) && detectTranslatorLanguage({ id: 0, name: translatorName }) === 'other';
       pool.sort((a, b) => {
         if (Boolean(a.hasAdv) !== Boolean(b.hasAdv)) return a.hasAdv ? 1 : -1;
-        const qrDiff = qRank(b.streamQuality) - qRank(a.streamQuality);
-        if (qrDiff !== 0) return qrDiff;
         if (normTr) {
           const aMatch = String(a.title || '').toLowerCase().includes(normTr) ? 1 : 0;
           const bMatch = String(b.title || '').toLowerCase().includes(normTr) ? 1 : 0;
           if (aMatch !== bMatch) return bMatch - aMatch;
         }
+        if (!requestedOtherLang) {
+          const aOther = detectTranslatorLanguage({ id: 0, name: String(a.title || '') }) === 'other' ? 1 : 0;
+          const bOther = detectTranslatorLanguage({ id: 0, name: String(b.title || '') }) === 'other' ? 1 : 0;
+          if (aOther !== bOther) return aOther - bOther;
+        }
+        const qrDiff = qRank(b.streamQuality) - qRank(a.streamQuality);
+        if (qrDiff !== 0) return qrDiff;
         return 0;
       });
       const filepath = pool[0]?.filepath;
@@ -4477,12 +4519,12 @@ export class RezkaProvider implements IProvider {
       let finalM3u8 = filepath;
       let streams: VideoQualityStream[] = [];
       try {
-        const mr = await appFetch(filepath, {
+        const { res: mr, finalUrl } = await this.fetchWithResolvedUrl(filepath, {
           headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
           signal: createTimeoutSignal(4500),
         });
         if (mr.ok) {
-          finalM3u8 = unwrapCapacitorProxyUrl(mr.url || filepath);
+          finalM3u8 = finalUrl;
           const playlistText = await mr.text();
           streams = parseHlsMasterVariants(playlistText, finalM3u8);
         }
@@ -4785,7 +4827,11 @@ export class RezkaProvider implements IProvider {
         return null;
       }
 
-      const filteredTranslators = this.filterCamRipTranslators(translators);
+      const filteredTranslators = this.filterCamRipTranslators(translators).sort((a, b) => {
+        const aOther = detectTranslatorLanguage(a) === 'other' ? 1 : 0;
+        const bOther = detectTranslatorLanguage(b) === 'other' ? 1 : 0;
+        return aOther - bOther;
+      });
       const entry = {
         ts: Date.now(),
         embedUrl,
@@ -5023,6 +5069,14 @@ export class RezkaProvider implements IProvider {
             }
           }
         } catch {}
+      }
+
+      if (translators.length > 1) {
+        translators.sort((a, b) => {
+          const aOther = detectTranslatorLanguage(a) === 'other' ? 1 : 0;
+          const bOther = detectTranslatorLanguage(b) === 'other' ? 1 : 0;
+          return aOther - bOther;
+        });
       }
 
       const hasCleanStream = shizaHasClean || balancerHasCleanVariant === true;

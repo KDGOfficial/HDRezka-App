@@ -560,7 +560,7 @@ public class StreamProxyServer {
             return;
         }
 
-        if (lower.contains("okcdn.ru")) {
+        if (lower.contains("okcdn.ru") || lower.contains("vkuser.net")) {
             return;
         }
 

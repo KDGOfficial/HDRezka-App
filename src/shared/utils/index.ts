@@ -702,7 +702,7 @@ const EN_EXPLICIT_VOICEOVER_RE =
 const ORIGINAL_VOICEOVER_RE =
   /(?:оригинал|оригінал|(?<![a-zа-яёіїєґ])(?:original|orig)(?![a-zа-яёіїєґ]))/i;
 const OTHER_LANG_VOICEOVER_RE =
-  /(?:польск|polish|немецк|німецьк|german|француз|french|испанск|іспанськ|spanish|итальян|італійськ|italian|турецк|турецьк|turkish|японск|японськ|japanese|корейск|корейськ|korean|китайск|китайськ|chinese|казахск|kazakh|белорус|білорус|belarus|узбек|uzbek|(?<![a-zа-яёіїєґ])(?:pl|fr|tr|jp|ja|ko|zh|kk|uz)(?![a-zа-яёіїєґ])|[([](?:de|es|it|by)[)\]])/i;
+  /(?:польск|polish|немецк|німецьк|german|француз|french|испанск|іспанськ|spanish|итальян|італійськ|italian|турецк|турецьк|turkish|японск|японськ|japanese|корейск|корейськ|korean|китайск|китайськ|chinese|казахск|kazakh|белорус|білорус|belarus|узбек|uzbek|азерб|azerb|aztv|армян|armen|грузин|georg|(?<![a-zа-яёіїєґ])(?:pl|fr|tr|jp|ja|ko|zh|kk|kz|kaz|uz|uzb|az|aze|arm|geo)(?![a-zа-яёіїєґ])|[([](?:de|es|it|by)[)\]])/i;
 const RU_EXPLICIT_VOICEOVER_RE =
   /(?:русск|російськ|russian|(?<![a-zа-яёіїєґ])(?:rus|ru)(?![a-zа-яёіїєґ])|дубляж|закадров|многоголос|двуголос|одноголос|озвучк|перевод|lostfilm|hdrezka|red\s*head\s*sound|\brhs\b|newstudio|alexfilm|кубик\s*в\s*кубе|tvshows|baibako|кураж|coldfilm|anilibria|anidub|animevost|shiza|animedia|rudub|невафильм|пифагор|св-дубль|jaskier|flarrow|звук|дублирован)/i;
 const SUBTITLES_ONLY_RE = /(?:^|\s|\(|\[)(?:субтитры|субтитри|subtitles|subs)(?:\s|$|\)|\])/i;

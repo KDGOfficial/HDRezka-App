@@ -114,8 +114,67 @@ test('PC window.ts and Android StreamProxyServer.java configure headers for Lord
     path.join(projectRoot, 'android/app/src/main/java/com/hdrezka/app/StreamProxyServer.java'),
     'utf8'
   );
-  for (const token of ['temptcdn.com', 'kurolesya.link', 'shizahd.pro', 'okcdn.ru', '/content-router/']) {
+  for (const token of ['temptcdn.com', 'kurolesya.link', 'shizahd.pro', 'okcdn.ru', 'vkuser.net', '/content-router/']) {
     assert.ok(winSrc.includes(token), `window.ts must handle ${token}`);
     assert.ok(androidSrc.includes(token), `StreamProxyServer.java must handle ${token}`);
+  }
+});
+
+test('extractBalancerStream follows 302 Location manually so Electron net.fetch resolves final CDN host', async () => {
+  const { RezkaProvider } = mod.exports;
+  const provider = new RezkaProvider();
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes('/balancer-api/iframe')) {
+        return new Response('<html></html>', { status: 200 });
+      }
+      if (s.includes('/catalog-api/episodes')) {
+        return new Response(
+          JSON.stringify([
+            {
+              order: 1,
+              season: { order: 1 },
+              episodeVariants: [
+                { id: 1, title: 'AzTV (AZE)', streamQuality: 'WEB_DL', hasAdv: false, filepath: 'https://kurolesya.link/content-router/r/aze' },
+                { id: 2, title: 'Оригинал', streamQuality: null, hasAdv: false, filepath: 'https://kurolesya.link/content-router/r/orig' },
+              ],
+            },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (s === 'https://kurolesya.link/content-router/r/orig') {
+        assert.equal(init?.redirect, 'manual');
+        return new Response('', {
+          status: 302,
+          headers: { location: 'https://vn50003.mvapspdmpg.com/tok/master.m3u8' },
+        });
+      }
+      if (s === 'https://vn50003.mvapspdmpg.com/tok/master.m3u8') {
+        // Simulate Electron net.fetch leaving response.url empty
+        const r = new Response(
+          '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\n/tok/1080p.m3u8\n',
+          { status: 200 }
+        );
+        Object.defineProperty(r, 'url', { value: '' });
+        return r;
+      }
+      return new Response('', { status: 404 });
+    };
+
+    const res = await provider.extractBalancerStream(
+      'https://kurolesya.link/balancer-api/iframe?movie_id=28190',
+      1,
+      1,
+      undefined,
+      false,
+      'https://lordfilm.org/12589-film-kosmos-mezhdu-nami-2016.html'
+    );
+    assert.ok(res && res.streams.length > 0, 'Expected resolved stream');
+    assert.equal(res.streams[0].hls, 'https://vn50003.mvapspdmpg.com/tok/1080p.m3u8');
+  } finally {
+    globalThis.fetch = origFetch;
   }
 });

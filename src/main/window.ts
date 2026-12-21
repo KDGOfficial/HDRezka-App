@@ -358,7 +358,7 @@ export function createMainWindow(): BrowserWindow {
       return callback({ requestHeaders: details.requestHeaders });
     }
 
-    if (url.includes('okcdn.ru')) {
+    if (url.includes('okcdn.ru') || url.includes('vkuser.net')) {
       delete details.requestHeaders['Referer'];
       delete details.requestHeaders['Origin'];
       details.requestHeaders['User-Agent'] = BROWSER_USER_AGENT;
