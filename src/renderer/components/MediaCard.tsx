@@ -15,9 +15,10 @@ interface MediaCardProps {
   size?: 'small' | 'medium' | 'large';
   showProgress?: boolean;
   onRemove?: (item: MediaItem) => void;
+  removeLabel?: string;
 }
 
-export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', showProgress = false, onRemove }) => {
+export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', showProgress = false, onRemove, removeLabel }) => {
   const { openDetails, favorites, toggleFavorite, openCollectionModal } = useMediaStore();
   const toggleWishlist = useSettingsStore((s) => s.toggleWishlist);
   const showGlobalNotice = useSettingsStore((s) => s.showGlobalNotice);
@@ -189,13 +190,13 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', sho
           </span>
         </div>
 
-        {/* Always-Visible Quick Remove Button (for Continue Watching) */}
+        {/* Always-Visible Quick Remove Button (for Continue Watching / Wishlist) */}
         {onRemove && (
           <button
             type="button"
             onClick={handleRemoveClick}
-            aria-label={t.history.deleteEntry}
-            title={t.history.deleteEntry}
+            aria-label={removeLabel || t.history.deleteEntry}
+            title={removeLabel || t.history.deleteEntry}
             className="absolute top-2.5 right-2.5 z-20 p-1.5 rounded-full bg-black/75 hover:bg-brand-crimson text-white border border-white/20 backdrop-blur-md opacity-85 group-hover:opacity-100 cursor-pointer active:scale-90 transition-all"
           >
             <X className="w-3.5 h-3.5" />

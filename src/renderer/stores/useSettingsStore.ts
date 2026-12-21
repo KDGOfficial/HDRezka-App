@@ -81,6 +81,7 @@ interface SettingsState {
   dismissGlobalNotice: () => void;
   toggleWishlist: (item: Omit<WishlistItem, 'addedAt'>) => Promise<boolean>;
   removeFromWishlist: (mediaId: string) => Promise<void>;
+  enrichWishlistDates: () => Promise<void>;
   checkWishlistReleases: (options?: {
     force?: boolean;
     onOpenMedia?: (item: WishlistItem) => void;
@@ -107,6 +108,7 @@ interface SettingsState {
 }
 
 const recentSignalKeys = new Map<string, number>();
+const enrichedWishlistIds = new Set<string>();
 let globalNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getInitialTheme(): UserSettings['theme'] {
@@ -345,6 +347,48 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     if (next.length !== current.length) {
       await get().updateSettings({ wishlist: next });
     }
+  },
+
+  enrichWishlistDates: async () => {
+    if (typeof window === 'undefined' || !window.api?.getDetails) return;
+    const list = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+    const missing = list
+      .filter((w) => !w.notifiedAt && !sanitizeReleaseDate(w.releaseDate) && !enrichedWishlistIds.has(w.mediaId))
+      .slice(0, 6);
+    if (missing.length === 0) return;
+    missing.forEach((w) => enrichedWishlistIds.add(w.mediaId));
+
+    const updates = new Map<string, { releaseDate?: string; year?: number }>();
+    for (const item of missing) {
+      try {
+        const details = await window.api.getDetails(item.url || item.mediaId, {
+          id: item.mediaId,
+          title: item.title,
+          origTitle: item.origTitle,
+          poster: item.poster,
+          type: item.type,
+          year: item.year,
+          url: item.url,
+        });
+        const fetchedDate = sanitizeReleaseDate(details?.releaseDate);
+        const fetchedYear = details?.year && details.year >= 1900 ? details.year : undefined;
+        if (fetchedDate || (fetchedYear && !item.year)) {
+          updates.set(item.mediaId, { releaseDate: fetchedDate || undefined, year: fetchedYear });
+        }
+      } catch {}
+    }
+    if (updates.size === 0) return;
+    const latest = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+    const merged = latest.map((w) => {
+      const patch = updates.get(w.mediaId);
+      if (!patch) return w;
+      return {
+        ...w,
+        releaseDate: patch.releaseDate || w.releaseDate,
+        year: w.year || patch.year,
+      };
+    });
+    await get().updateSettings({ wishlist: merged });
   },
 
   checkWishlistReleases: async (options) => {

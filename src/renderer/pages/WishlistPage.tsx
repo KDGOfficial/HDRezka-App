@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, RefreshCw, CalendarClock } from 'lucide-react';
 import { WishlistCard } from '../components/WishlistCard';
 import { MobileLibrarySwitcher } from '../components/MobileNav';
@@ -15,9 +15,14 @@ export const WishlistPage: React.FC = () => {
   const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
   const isCheckingWishlist = useSettingsStore((s) => s.isCheckingWishlist);
   const removeFromWishlist = useSettingsStore((s) => s.removeFromWishlist);
+  const enrichWishlistDates = useSettingsStore((s) => s.enrichWishlistDates);
   const checkWishlistReleases = useSettingsStore((s) => s.checkWishlistReleases);
   const { t } = useTranslation();
   const [filterType, setFilterType] = useState<string>('all');
+
+  useEffect(() => {
+    enrichWishlistDates();
+  }, [enrichWishlistDates]);
 
   const sortedWishlist = useMemo(() => sortWishlistItems(wishlist), [wishlist]);
   const filtered = useMemo(
@@ -109,7 +114,7 @@ export const WishlistPage: React.FC = () => {
       )}
 
       {/* Grid / Empty State */}
-      {filtered.length === 0 ? (
+      {wishlist.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-24 text-zinc-500">
           <div className="w-16 h-16 rounded-3xl cinema-panel flex items-center justify-center mb-4">
             <CalendarClock className="w-7 h-7 text-brand-orange" />
@@ -125,6 +130,20 @@ export const WishlistPage: React.FC = () => {
           >
             <CalendarClock className="w-4 h-4" />
             <span>{t.favorites.wishlistBrowseUpcoming}</span>
+          </button>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
+          <div className="w-14 h-14 rounded-3xl cinema-panel flex items-center justify-center mb-3.5">
+            <CalendarClock className="w-6 h-6 text-brand-orange" />
+          </div>
+          <p className="font-display text-sm font-black text-zinc-200">{t.catalog.noItems}</p>
+          <button
+            type="button"
+            onClick={() => setFilterType('all')}
+            className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-zinc-200 hover:text-white cursor-pointer"
+          >
+            <span>{t.favorites.all}</span>
           </button>
         </div>
       ) : (

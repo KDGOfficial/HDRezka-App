@@ -95,7 +95,7 @@ export const FavoritesPage: React.FC = () => {
           {wishlist.length > 0 && (
             <div className="flex items-center justify-between flex-wrap gap-3">
               <p className="text-xs text-zinc-400">
-                {t.favorites.wishlistEmptyDesc}
+                {t.favorites.wishlistSubtitle}
               </p>
               <button
                 type="button"

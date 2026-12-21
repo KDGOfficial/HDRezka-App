@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, CheckCircle2, CalendarClock, Clock } from 'lucide-react';
+import { CheckCircle2, CalendarClock, Clock } from 'lucide-react';
 import { MediaItem, WishlistItem } from '../../shared/types';
 import { getWishlistReleaseInfo } from '../../shared/utils';
 import { MediaCard } from './MediaCard';
@@ -68,21 +68,13 @@ export const WishlistCard: React.FC<WishlistCardProps> = ({ item, onRemove }) =>
   }
 
   return (
-    <div className="flex flex-col items-center gap-2 relative group w-full max-w-[220px]">
+    <div className="flex flex-col items-center gap-2 relative w-full max-w-[220px]">
       <div className="relative w-full">
-        <MediaCard item={asMediaItem} />
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove(item.mediaId);
-          }}
-          aria-label={t.favorites.wishlistRemove}
-          title={t.favorites.wishlistRemove}
-          className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-black/75 hover:bg-rose-600/90 border border-white/15 text-zinc-200 hover:text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+        <MediaCard
+          item={asMediaItem}
+          onRemove={() => onRemove(item.mediaId)}
+          removeLabel={t.favorites.wishlistRemove}
+        />
       </div>
 
       <div
@@ -91,7 +83,7 @@ export const WishlistCard: React.FC<WishlistCardProps> = ({ item, onRemove }) =>
             ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-300'
             : info.status === 'today'
               ? 'bg-brand-orange/15 border-brand-orange/45 text-amber-200'
-              : 'bg-white/[0.04] border-white/[0.09] text-amber-200/95'
+              : 'bg-white/[0.04] border-white/[0.09] text-amber-200'
         }`}
       >
         <div className="flex items-start gap-1.5 text-[11px] font-bold leading-snug">

@@ -254,16 +254,16 @@ export const MobileLibrarySwitcher: React.FC = () => {
             type="button"
             onClick={() => setPage(item.id)}
             aria-current={active ? 'page' : undefined}
-            className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${
+            className={`relative flex flex-col min-[440px]:flex-row items-center justify-center gap-0.5 min-[440px]:gap-1.5 py-1.5 min-[440px]:py-2 px-1 rounded-xl text-[10px] min-[440px]:text-[11px] font-bold transition-all active:scale-95 min-w-0 ${
               active ? 'btn-ember text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
             <Icon className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{item.label}</span>
+            <span className="truncate max-w-full leading-tight">{item.label}</span>
             {item.badge ? (
               <span
-                className={`px-1 py-0.2 rounded-full text-[9px] font-extrabold tabular-nums ${
-                  active ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-300'
+                className={`min-[440px]:static absolute top-1 right-1 px-1 py-0.2 rounded-full text-[9px] font-extrabold tabular-nums leading-tight ${
+                  active ? 'bg-white/25 text-white' : 'bg-amber-500/20 text-amber-300'
                 }`}
               >
                 {item.badge}

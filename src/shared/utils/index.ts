@@ -1948,10 +1948,11 @@ export function sortWishlistItems(items: WishlistItem[], now: Date = new Date())
   const rank = (info: WishlistReleaseInfo): number => {
     if (info.status === 'ready') return 0;
     if (info.status === 'today') return 1;
-    if (info.parsedDate) return 2;
-    if (info.cleanReleaseDate) return 3;
-    if (info.year) return 4;
-    return 5;
+    if (info.status === 'upcoming' && info.parsedDate) return 2;
+    if (info.status === 'released_waiting_hd') return 3;
+    if (info.cleanReleaseDate) return 4;
+    if (info.year) return 5;
+    return 6;
   };
   return [...items].sort((a, b) => {
     const ia = meta.get(a.mediaId)!;
@@ -1960,11 +1961,16 @@ export function sortWishlistItems(items: WishlistItem[], now: Date = new Date())
     const rb = rank(ib);
     if (ra !== rb) return ra - rb;
     if (ra === 0) return (b.notifiedAt || 0) - (a.notifiedAt || 0);
-    if (ia.parsedDate && ib.parsedDate) {
+    if (ra === 2 && ia.parsedDate && ib.parsedDate) {
       const diff = ia.parsedDate.getTime() - ib.parsedDate.getTime();
       if (diff !== 0) return diff;
     }
-    if (ra === 4 && ia.year && ib.year && ia.year !== ib.year) {
+    if (ra === 3 && ia.parsedDate && ib.parsedDate) {
+      // Most recently premiered titles first while waiting for clean HD
+      const diff = ib.parsedDate.getTime() - ia.parsedDate.getTime();
+      if (diff !== 0) return diff;
+    }
+    if (ra === 5 && ia.year && ib.year && ia.year !== ib.year) {
       return ia.year - ib.year;
     }
     return (b.addedAt || 0) - (a.addedAt || 0);

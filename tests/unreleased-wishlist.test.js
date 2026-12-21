@@ -570,9 +570,12 @@ test('sortWishlistItems orders ready HD first, then soonest release date, then y
   const input = [
     { mediaId: 'tba-old', title: 'TBA Old', poster: '', type: 'films', addedAt: 100 },
     { mediaId: 'year-2028', title: 'Year 2028', poster: '', type: 'films', year: 2028, addedAt: 200 },
+    { mediaId: 'past-old', title: 'Past Old', poster: '', type: 'films', releaseDate: '10 января 2026', addedAt: 250 },
     { mediaId: 'far-date', title: 'Far Date', poster: '', type: 'films', releaseDate: '2027-05-10', addedAt: 300 },
     { mediaId: 'ready-old', title: 'Ready Old', poster: '', type: 'films', notifiedAt: 1000, addedAt: 50 },
     { mediaId: 'near-date', title: 'Near Date', poster: '', type: 'films', releaseDate: '25 декабря 2026', addedAt: 150 },
+    { mediaId: 'text-date', title: 'Text Date', poster: '', type: 'films', releaseDate: 'весна 2027', addedAt: 170 },
+    { mediaId: 'past-recent', title: 'Past Recent', poster: '', type: 'films', releaseDate: '18 декабря 2026', addedAt: 260 },
     { mediaId: 'today', title: 'Today', poster: '', type: 'films', releaseDate: '21 декабря 2026', addedAt: 120 },
     { mediaId: 'ready-new', title: 'Ready New', poster: '', type: 'films', notifiedAt: 2000, addedAt: 40 },
     { mediaId: 'year-2027', title: 'Year 2027', poster: '', type: 'films', year: 2027, addedAt: 180 },
@@ -584,7 +587,20 @@ test('sortWishlistItems orders ready HD first, then soonest release date, then y
   assert.deepEqual(input.map((i) => i.mediaId), snapshot);
   assert.deepEqual(
     sorted.map((i) => i.mediaId),
-    ['ready-new', 'ready-old', 'today', 'near-date', 'far-date', 'year-2027', 'year-2028', 'tba-new', 'tba-old']
+    [
+      'ready-new',
+      'ready-old',
+      'today',
+      'near-date',
+      'far-date',
+      'past-recent',
+      'past-old',
+      'text-date',
+      'year-2027',
+      'year-2028',
+      'tba-new',
+      'tba-old',
+    ]
   );
 });
 
@@ -602,17 +618,24 @@ test('My Library wires dedicated Wishlist page with release dates in Sidebar, Mo
 
   assert.match(mobileNavSrc, /id:\s*'wishlist',\s*label:\s*t\.nav\.wishlist/);
   assert.match(mobileNavSrc, /activePages:\s*\['favorites',\s*'wishlist',\s*'history',\s*'collections'\]/);
+  assert.match(mobileNavSrc, /flex-col min-\[440px\]:flex-row/);
   assert.match(mobileNavSrc, /EMPTY_WISHLIST/);
   assert.doesNotMatch(mobileNavSrc, /useSettingsStore\([^)]*(?:\?\?|\|\|)\s*\[\s*\]/);
 
   assert.match(appSrc, /case\s*'wishlist':\s*\r?\n\s*return\s*<WishlistPage\s*\/>;/);
   assert.match(wishlistPageSrc, /<MobileLibrarySwitcher\s*\/>/);
   assert.match(wishlistPageSrc, /sortWishlistItems/);
+  assert.match(wishlistPageSrc, /enrichWishlistDates/);
+  assert.match(wishlistPageSrc, /wishlist\.length === 0/);
+  assert.match(wishlistPageSrc, /filtered\.length === 0/);
   assert.match(wishlistPageSrc, /<WishlistCard/);
   assert.match(wishlistPageSrc, /EMPTY_WISHLIST/);
   assert.doesNotMatch(wishlistPageSrc, /useSettingsStore\([^)]*(?:\?\?|\|\|)\s*\[\s*\]/);
   assert.match(wishlistCardSrc, /getWishlistReleaseInfo/);
   assert.match(wishlistCardSrc, /wishlistAddedOn/);
   assert.match(wishlistCardSrc, /wishlistReleaseLabel/);
+  assert.match(wishlistCardSrc, /removeLabel=\{t\.favorites\.wishlistRemove\}/);
+  assert.doesNotMatch(wishlistCardSrc, /text-amber-200\/95/);
   assert.match(storeSrc, /Background release-date enrichment/);
+  assert.match(storeSrc, /enrichWishlistDates:\s*async/);
 });
