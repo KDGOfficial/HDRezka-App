@@ -5,8 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Privacy Policy — HDREZKA (Windows &amp; Android)</title>
   <link rel="icon" type="image/png" href="./logo.png" />
-  <link rel="stylesheet" href="./style.css" />
-  <script src="./i18n.js" defer></script>
+  <script>
+    try {
+      var w = localStorage.getItem('hdrezka_site_winter');
+      var m = new Date().getMonth();
+      var on = w === 'on' ? true : w === 'off' ? false : (m === 11 || m === 0 || m === 1);
+      document.documentElement.dataset.winter = on ? 'true' : 'false';
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="./style.css?v=20261221" />
+  <script src="./i18n.js?v=20261221" defer></script>
 </head>
 <body data-page="privacy">
   <header class="topbar">
@@ -21,12 +29,18 @@
       <div class="nav-group">
         <nav class="nav-links" aria-label="Main navigation">
           <a class="nav-link" href="./" data-i18n="navHome">Home</a>
+          <a class="nav-link" href="./#sections" data-i18n="navSections">Sections</a>
           <a class="nav-link" href="./#screenshots" data-i18n="navShots">Screenshots</a>
           <a class="nav-link" href="./#changelog" data-i18n="navChangelog">Changelog</a>
           <a class="nav-link" href="./#author" data-i18n="navAuthor">Author</a>
           <a class="nav-link" href="./privacy.html" aria-current="page" data-i18n="navPrivacy">Privacy Policy</a>
           <a class="nav-link" href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="navTelegram">Telegram</a>
         </nav>
+
+        <button type="button" class="winter-toggle" data-winter-toggle aria-pressed="false">
+          <span class="winter-toggle-icon" aria-hidden="true">❄</span>
+          <span data-i18n="winterToggle">Winter</span>
+        </button>
 
         <div class="lang-switcher" role="group" aria-label="Language">
           <button type="button" class="lang-btn" data-lang-btn="ru" aria-pressed="false">RU</button>

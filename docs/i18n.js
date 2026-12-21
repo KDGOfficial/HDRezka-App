@@ -1,21 +1,24 @@
 (() => {
   const STORAGE_KEY = 'hdrezka_site_lang';
+  const WINTER_STORAGE_KEY = 'hdrezka_site_winter';
   const SUPPORTED = ['ru', 'uk', 'en'];
   const INITIAL_VISIBLE_RELEASES = 8;
   const GITHUB_RELEASES_API =
-    'https://api.github.com/repos/KDGOfficial/HDRezka-App/releases?per_page=15';
+    'https://api.github.com/repos/KDGOfficial/HDRezka-App/releases?per_page=30';
 
   const TRANSLATIONS = {
     en: {
       pageTitleHome: 'HDREZKA — Desktop (Windows) & Android Media Client',
       pageTitlePrivacy: 'Privacy Policy — HDREZKA (Windows & Android)',
       navHome: 'Home',
+      navSections: 'Sections',
       navShots: 'Screenshots',
       navChangelog: 'Changelog',
       navAuthor: 'Author',
       navPrivacy: 'Privacy Policy',
       navGithub: 'GitHub',
       navTelegram: 'Telegram',
+      winterToggle: 'Winter',
       heroPill: 'Open-Source · Windows & Android',
       heroTitlePrefix: 'Cinema experience in ',
       heroTitleAccent: 'HDREZKA',
@@ -47,6 +50,33 @@
       andItem2: 'Exact second-by-second playback resume, favorites, and collections synced with PC.',
       andItem3: 'Supports voiceover selection, quality presets, and smart mirror fallback.',
       andItem4: 'Dedicated Android release channel with in-app APK update checks.',
+      sectionsTitle: 'App Sections & Modes',
+      sectionsSubtitle:
+        'Dedicated spaces for co-watching, tracking premieres, personalized picks, and ad-free discovery.',
+      sec1Badge: 'Social · PC & Android',
+      sec1Title: 'Watch Together',
+      sec1Desc:
+        'Cross-platform rooms with zero-config Cloud Relay, live open lobbies, two-way pause/seek sync, voice chat (PTT or open mic) with movie auto-ducking, in-player chat, and host mute/kick controls.',
+      sec2Badge: 'My Library',
+      sec2Title: 'Wishlist & Countdown',
+      sec2Desc:
+        'Wide cinema cards with automatic internet release date lookup, live countdowns to premiere, trailer previews, and instant notifications when clean HD streams arrive.',
+      sec3Badge: 'Premieres',
+      sec3Title: 'Coming Soon',
+      sec3Desc:
+        'Dedicated non-overlapping category for upcoming movies and series with instant trailer playback and one-click Wishlist saving.',
+      sec4Badge: 'Recommendations',
+      sec4Title: 'What to Watch',
+      sec4Desc:
+        'Personalized movie and series recommendations tailored to your selected genres and viewing tastes.',
+      sec5Badge: 'Discovery',
+      sec5Title: 'Smart Search & Trailers',
+      sec5Desc:
+        'Instant content-type filters (movies, series, cartoons, anime), dedicated trailer search, and discovery of unreleased titles.',
+      sec6Badge: 'Fallback Mode',
+      sec6Title: 'Built-in Cinema Browser',
+      sec6Desc:
+        'Dark-themed in-app browser with ad pop-up blocking and one-click "Open in Player" playback for any found title.',
       shotsTitle: 'App Screenshots (Windows & Android)',
       shotsSubtitle: 'Real interface captures from the desktop and mobile versions. Click any screenshot to enlarge.',
       shotZoom: 'Zoom',
@@ -80,6 +110,15 @@
       feat5Text: 'Full Ukrainian, Russian, and English interface localization on both Windows and Android.',
       feat6Title: 'Open-Source & Transparent',
       feat6Text: 'MIT-licensed public source code with automated GitHub Actions builds and SHA-256 checksums.',
+      feat7Title: 'Zero On-Screen & Audio Ads',
+      feat7Text:
+        'Removes injected video ads, filters ad-bearing casino dubs, and prioritizes clean direct HLS streams (HDRezka, Collaps, Kodik).',
+      feat8Title: '6 Dark Palettes, Light & Winter Theme',
+      feat8Text:
+        'Choose from 6 dark palettes (Neon Ember, Nordic, Forest, Ocean, Amethyst, Graphite), Light Mode, or animated Winter Theme 2027 with garlands and snowfall.',
+      feat9Title: 'Flexible Player & Window Controls',
+      feat9Text:
+        'Customizable top/bottom player menu, PiP window presets, Escape-to-exit fullscreen, and dedicated window controls.',
       changelogTitle: 'Version History & Full Changelog',
       changelogSubtitle:
         'Every desktop and Android release in chronological order with detailed change notes.',
@@ -155,12 +194,14 @@
       pageTitleHome: 'HDREZKA — Клиент для Windows (ПК) и Android',
       pageTitlePrivacy: 'Политика конфиденциальности — HDREZKA (Windows и Android)',
       navHome: 'Главная',
+      navSections: 'Разделы',
       navShots: 'Скриншоты',
       navChangelog: 'История версий',
       navAuthor: 'Об авторе',
       navPrivacy: 'Конфиденциальность',
       navGithub: 'GitHub',
       navTelegram: 'Telegram',
+      winterToggle: 'Зима',
       heroPill: 'Open-Source · Windows и Android',
       heroTitlePrefix: 'Домашний кинотеатр в ',
       heroTitleAccent: 'HDREZKA',
@@ -192,6 +233,33 @@
       andItem2: 'Единая история просмотра, позиция паузы, избранное и коллекции между Android и Windows.',
       andItem3: 'Выбор озвучки, качества потока и автоматический подбор рабочего зеркала.',
       andItem4: 'Отдельный канал обновлений Android со встроенной проверкой свежих APK.',
+      sectionsTitle: 'Разделы и режимы приложения',
+      sectionsSubtitle:
+        'Продуманные разделы для совместного просмотра, отслеживания премьер, подбора фильмов и удобного поиска.',
+      sec1Badge: 'Совместный просмотр · ПК и Android',
+      sec1Title: 'Смотрим вместе (Watch Together)',
+      sec1Desc:
+        'Кроссплатформенные комнаты через Cloud Relay без настройки, открытые лобби, двусторонняя синхронизация паузы и перемотки, голосовой чат (рация PTT или открытый микрофон) с приглушением фильма, текстовый чат и модерация ведущего.',
+      sec2Badge: 'Моя библиотека',
+      sec2Title: 'Желаемое и таймер премьер',
+      sec2Desc:
+        'Широкие кинокарточки с автоматическим поиском даты выхода в сети, живым обратным отсчётом до премьеры, предпросмотром трейлеров и уведомлением о выходе в чистом HD.',
+      sec3Badge: 'Премьеры',
+      sec3Title: 'Скоро выйдет',
+      sec3Desc:
+        'Отдельная категория ожидаемых фильмов и сериалов без дублей, с быстрым запуском трейлера и добавлением в «Желаемое» в один клик.',
+      sec4Badge: 'Рекомендации',
+      sec4Title: 'Что посмотреть',
+      sec4Desc:
+        'Персональные рекомендации фильмов и сериалов, подобранные по вашим любимым жанрам и интересам.',
+      sec5Badge: 'Поиск',
+      sec5Title: 'Умный поиск и трейлеры',
+      sec5Desc:
+        'Мгновенные фильтры по типу контента (фильмы, сериалы, мультфильмы, аниме), поиск трейлеров и нахождение невышедших релизов.',
+      sec6Badge: 'Резервный режим',
+      sec6Title: 'Встроенный кино-браузер',
+      sec6Desc:
+        'Тёмный встроенный браузер с блокировкой рекламных всплывающих окон и кнопкой «Открыть в плеере» для найденного фильма.',
       shotsTitle: 'Скриншоты приложения (ПК и Android)',
       shotsSubtitle: 'Реальные кадры интерфейса десктопной и мобильной версий. Нажмите на скриншот, чтобы увеличить.',
       shotZoom: 'Увеличить',
@@ -225,6 +293,15 @@
       feat5Text: 'Полный перевод интерфейса на русский, украинский и английский языки на Windows и Android.',
       feat6Title: 'Открытый код и прозрачность',
       feat6Text: 'Исходный код под лицензией MIT, автоматическая сборка в GitHub Actions и контрольные суммы SHA-256.',
+      feat7Title: 'Никакой рекламы на экране и в звуке',
+      feat7Text:
+        'Вырезает рекламные видеовставки, отфильтровывает озвучки с рекламой казино и отдаёт приоритет чистым прямым HLS-потокам (HDRezka, Collaps, Kodik).',
+      feat8Title: '6 тёмных палитр, светлая и зимняя тема',
+      feat8Text:
+        'Выбирайте из 6 тёмных палитр (Neon Ember, Nordic, Forest, Ocean, Amethyst, Graphite), светлой темы или анимированной Зимней темы 2027 с гирляндой и снегопадом.',
+      feat9Title: 'Гибкий плеер и управление окном',
+      feat9Text:
+        'Настраиваемое нижнее или верхнее меню плеера, пресеты размера окна PiP, выход из полноэкранного режима по Escape и удобные кнопки окна.',
       changelogTitle: 'Полная история версий и изменений',
       changelogSubtitle:
         'Все релизы для Windows и Android в хронологическом порядке с подробным списком изменений.',
@@ -300,12 +377,14 @@
       pageTitleHome: 'HDREZKA — Клієнт для Windows (ПК) та Android',
       pageTitlePrivacy: 'Політика конфіденційності — HDREZKA (Windows та Android)',
       navHome: 'Головна',
+      navSections: 'Розділи',
       navShots: 'Скріншоти',
       navChangelog: 'Історія версій',
       navAuthor: 'Про автора',
       navPrivacy: 'Конфіденційність',
       navGithub: 'GitHub',
       navTelegram: 'Telegram',
+      winterToggle: 'Зима',
       heroPill: 'Open-Source · Windows та Android',
       heroTitlePrefix: 'Домашній кінотеатр у ',
       heroTitleAccent: 'HDREZKA',
@@ -337,6 +416,33 @@
       andItem2: 'Єдина історія перегляду, позиція паузи, вибране та колекції між Android і Windows.',
       andItem3: 'Вибір озвучки, якості потоку та автоматичний підбір робочого дзеркала.',
       andItem4: 'Окремий канал оновлень Android із вбудованою перевіркою свіжих APK.',
+      sectionsTitle: 'Розділи та режими застосунку',
+      sectionsSubtitle:
+        'Продумані розділи для спільного перегляду, відстеження прем’єр, персональних добірок і зручного пошуку.',
+      sec1Badge: 'Спільний перегляд · ПК та Android',
+      sec1Title: 'Дивимося разом (Watch Together)',
+      sec1Desc:
+        'Кросплатформні кімнати через Cloud Relay без налаштувань, відкриті лобі, двостороння синхронізація паузи й перемотування, голосовий чат (PTT або відкритий мікрофон) із приглушенням фільму, текстовий чат і керування ведучого.',
+      sec2Badge: 'Моя бібліотека',
+      sec2Title: 'Бажане та таймер прем’єр',
+      sec2Desc:
+        'Широкі кінокартки з автоматичним пошуком дати виходу в мережі, живим зворотним відліком до прем’єри, передпереглядом трейлерів і сповіщенням про появу чистого HD.',
+      sec3Badge: 'Прем’єри',
+      sec3Title: 'Скоро вийде',
+      sec3Desc:
+        'Окрема категорія очікуваних фільмів і серіалів без дублів, зі швидким запуском трейлера та додаванням до «Бажаного» в один клік.',
+      sec4Badge: 'Рекомендації',
+      sec4Title: 'Що подивитися',
+      sec4Desc:
+        'Персональні рекомендації фільмів і серіалів, підібрані за вашими улюбленими жанрами та інтересами.',
+      sec5Badge: 'Пошук',
+      sec5Title: 'Розумний пошук і трейлери',
+      sec5Desc:
+        'Миттєві фільтри за типом контенту (фільми, серіали, мультфільми, аніме), пошук трейлерів і знаходження ще не випущених релізів.',
+      sec6Badge: 'Резервний режим',
+      sec6Title: 'Вбудований кіно-браузер',
+      sec6Desc:
+        'Темний вбудований браузер із блокуванням рекламних спливаючих вікон і кнопкою «Відкрити в плеєрі» для знайденого фільму.',
       shotsTitle: 'Скріншоти застосунку (ПК та Android)',
       shotsSubtitle: 'Реальні кадри інтерфейсу десктопної та мобільної версій. Натисніть на скріншот для збільшення.',
       shotZoom: 'Збільшити',
@@ -370,6 +476,15 @@
       feat5Text: 'Повний переклад інтерфейсу українською, російською та англійською мовами на Windows і Android.',
       feat6Title: 'Відкритий код і прозорість',
       feat6Text: 'Вихідний код за ліцензією MIT, автоматична збірка в GitHub Actions та контрольні суми SHA-256.',
+      feat7Title: 'Жодної реклами на екрані та у звуці',
+      feat7Text:
+        'Вирізає рекламні відеовставки, відфільтровує озвучки з рекламою казино та надає пріоритет чистим прямим HLS-потокам (HDRezka, Collaps, Kodik).',
+      feat8Title: '6 темних палітр, світла та зимова тема',
+      feat8Text:
+        'Обирайте з 6 темних палітр (Neon Ember, Nordic, Forest, Ocean, Amethyst, Graphite), світлої теми або анімованої Зимової теми 2027 із гірляндою та снігопадом.',
+      feat9Title: 'Гнучкий плеєр і керування вікном',
+      feat9Text:
+        'Налаштовуване нижнє або верхнє меню плеєра, пресети розміру вікна PiP, вихід із повноекранного режиму за Escape та зручні кнопки вікна.',
       changelogTitle: 'Повна історія версій та змін',
       changelogSubtitle:
         'Усі релізи для Windows та Android у хронологічному порядку з детальним переліком змін.',
@@ -742,9 +857,245 @@
     });
   }
 
+  function initWinterTheme() {
+    const GARLAND_COLORS = [
+      { fill: '#FF124F', glow: 'rgba(255, 18, 79, 0.85)' },
+      { fill: '#FFB830', glow: 'rgba(255, 184, 48, 0.85)' },
+      { fill: '#38BDF8', glow: 'rgba(56, 189, 248, 0.85)' },
+      { fill: '#FF7A00', glow: 'rgba(255, 122, 0, 0.85)' },
+      { fill: '#34D399', glow: 'rgba(52, 211, 153, 0.85)' },
+      { fill: '#F472B6', glow: 'rgba(244, 114, 182, 0.85)' },
+    ];
+
+    let rafId = 0;
+    let resizeHandler = null;
+    let snowCanvas = null;
+    let garlandEl = null;
+
+    function isSeasonalWinter() {
+      const m = new Date().getMonth();
+      return m === 11 || m === 0 || m === 1;
+    }
+
+    function readWinterState() {
+      try {
+        const stored = localStorage.getItem(WINTER_STORAGE_KEY);
+        if (stored === 'on') return true;
+        if (stored === 'off') return false;
+      } catch (_) {}
+      return isSeasonalWinter();
+    }
+
+    function ensureGarland() {
+      if (garlandEl) return;
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const wrap = document.createElement('div');
+      wrap.className = 'winter-garland';
+      wrap.setAttribute('aria-hidden', 'true');
+
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('viewBox', '0 0 1200 44');
+      svg.setAttribute('preserveAspectRatio', 'none');
+
+      const cord = document.createElementNS(svgNS, 'path');
+      cord.setAttribute(
+        'd',
+        'M 0 4 Q 150 40 300 4 Q 450 40 600 4 Q 750 40 900 4 Q 1050 40 1200 4'
+      );
+      cord.setAttribute('fill', 'none');
+      cord.setAttribute('stroke', 'rgba(30, 41, 59, 0.9)');
+      cord.setAttribute('stroke-width', '2.2');
+      svg.appendChild(cord);
+
+      const count = 24;
+      const width = 1200;
+      const swagWidth = width / 4;
+      for (let i = 0; i < count; i++) {
+        const x = ((i + 0.5) / count) * width;
+        const localX = (x % swagWidth) / swagWidth;
+        const sag = 4 * localX * (1 - localX) * 18;
+        const y = 4 + sag;
+        const palette = GARLAND_COLORS[i % GARLAND_COLORS.length];
+        const delay = ((i * 0.37) % 3.2).toFixed(2);
+        const duration = (2.8 + (i % 4) * 0.45).toFixed(2);
+
+        const g = document.createElementNS(svgNS, 'g');
+        g.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`);
+
+        const cap = document.createElementNS(svgNS, 'rect');
+        cap.setAttribute('x', '-2.5');
+        cap.setAttribute('y', '-1');
+        cap.setAttribute('width', '5');
+        cap.setAttribute('height', '4');
+        cap.setAttribute('rx', '1');
+        cap.setAttribute('fill', '#1e293b');
+        g.appendChild(cap);
+
+        const halo = document.createElementNS(svgNS, 'circle');
+        halo.setAttribute('cx', '0');
+        halo.setAttribute('cy', '9.5');
+        halo.setAttribute('r', '10');
+        halo.setAttribute('fill', palette.glow);
+        halo.setAttribute('class', 'winter-bulb-halo');
+        halo.style.animationDelay = `${delay}s`;
+        halo.style.animationDuration = `${duration}s`;
+        g.appendChild(halo);
+
+        const core = document.createElementNS(svgNS, 'circle');
+        core.setAttribute('cx', '0');
+        core.setAttribute('cy', '9.5');
+        core.setAttribute('r', '4.2');
+        core.setAttribute('fill', palette.fill);
+        core.setAttribute('class', 'winter-bulb-core');
+        core.style.animationDelay = `${delay}s`;
+        core.style.animationDuration = `${duration}s`;
+        g.appendChild(core);
+
+        svg.appendChild(g);
+      }
+
+      wrap.appendChild(svg);
+      document.body.appendChild(wrap);
+      garlandEl = wrap;
+    }
+
+    function stopSnow() {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (resizeHandler) {
+        window.removeEventListener('resize', resizeHandler);
+        resizeHandler = null;
+      }
+      if (snowCanvas) {
+        snowCanvas.remove();
+        snowCanvas = null;
+      }
+    }
+
+    function startSnow() {
+      if (snowCanvas) return;
+      const canvas = document.createElement('canvas');
+      canvas.className = 'winter-snow-canvas';
+      canvas.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(canvas);
+      snowCanvas = canvas;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const prefersReduced =
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const resize = () => {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      resize();
+      resizeHandler = resize;
+      window.addEventListener('resize', resizeHandler);
+
+      const count = width < 640 ? 28 : width < 1200 ? 44 : 60;
+      const flakes = Array.from({ length: count }, (_, idx) => {
+        const layer = idx % 3;
+        return {
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: layer === 0 ? 1.2 + Math.random() * 1.2 : layer === 1 ? 1.9 + Math.random() * 1.5 : 2.6 + Math.random() * 1.8,
+          vy: layer === 0 ? 0.25 + Math.random() * 0.3 : layer === 1 ? 0.5 + Math.random() * 0.45 : 0.8 + Math.random() * 0.6,
+          vx: (Math.random() - 0.5) * 0.32,
+          o: layer === 0 ? 0.22 + Math.random() * 0.18 : layer === 1 ? 0.36 + Math.random() * 0.22 : 0.5 + Math.random() * 0.28,
+          phase: Math.random() * Math.PI * 2,
+          phaseSpeed: 0.008 + Math.random() * 0.014,
+          tint: Math.random() > 0.82 ? 'rgba(186, 230, 253,' : 'rgba(255, 255, 255,',
+        };
+      });
+
+      const drawFrame = (animate) => {
+        ctx.clearRect(0, 0, width, height);
+        for (let i = 0; i < flakes.length; i++) {
+          const f = flakes[i];
+          if (animate) {
+            f.phase += f.phaseSpeed;
+            f.y += f.vy;
+            f.x += f.vx + Math.sin(f.phase) * 0.38;
+            if (f.y - f.r > height) {
+              f.y = -f.r * 2;
+              f.x = Math.random() * width;
+            }
+            if (f.x > width + f.r * 2) f.x = -f.r * 2;
+            else if (f.x < -f.r * 2) f.x = width + f.r * 2;
+          }
+          ctx.fillStyle = `${f.tint} ${f.o.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+
+      if (prefersReduced) {
+        drawFrame(false);
+        return;
+      }
+
+      let lastTs = 0;
+      const loop = (ts) => {
+        if (!document.hidden && ts - lastTs >= 16) {
+          lastTs = ts;
+          drawFrame(true);
+        }
+        rafId = requestAnimationFrame(loop);
+      };
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function applyWinterState(active) {
+      document.documentElement.dataset.winter = active ? 'true' : 'false';
+      document.querySelectorAll('[data-winter-toggle]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(active));
+      });
+      if (active) {
+        ensureGarland();
+        startSnow();
+      } else {
+        stopSnow();
+      }
+    }
+
+    let isWinter = readWinterState();
+    applyWinterState(isWinter);
+
+    document.querySelectorAll('[data-winter-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        isWinter = !isWinter;
+        try {
+          localStorage.setItem(WINTER_STORAGE_KEY, isWinter ? 'on' : 'off');
+        } catch (_) {}
+        applyWinterState(isWinter);
+      });
+    });
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === WINTER_STORAGE_KEY) {
+        isWinter = readWinterState();
+        applyWinterState(isWinter);
+      }
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     currentLang = detectLanguage();
     applyLanguage(currentLang);
+    initWinterTheme();
 
     document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
       btn.addEventListener('click', () => {

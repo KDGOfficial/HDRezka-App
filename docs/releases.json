@@ -1,7 +1,1280 @@
 {
-  "generatedAt": "2026-12-05T17:58:00.000Z",
-  "totalCount": 117,
+  "generatedAt": "2026-12-21T11:39:05.012Z",
+  "totalCount": 196,
   "releases": [
+    {
+      "tag": "v0.28.0",
+      "version": "0.28.0",
+      "platform": "desktop",
+      "name": "v0.28.0",
+      "date": "2026-12-21",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.28.0",
+      "notes": [
+        "Точная дата выхода из интернета — Приложение автоматически проверяет дату премьеры по открытым базам (Wikidata, Wikipedia, TVMaze) и показывает точный день релиза, если он уже объявлен.",
+        "Приблизительная дата, если точная ещё неизвестна — Если точный день премьеры пока не раскрыт, на карточке и странице фильма отображается ориентировочный срок: месяц, сезон, квартал или год выхода.",
+        "Проверка даты и обратный отсчёт при добавлении — При добавлении в «Желаемое» приложение сразу проверяет дату выхода и показывает уведомление с точным или примерным количеством оставшихся дней.",
+        "Автообновление дат в «Моей библиотеке» — Раздел «Желаемое» в фоне обновляет даты у добавленных тайтлов и поднимает ближайшие точные и ориентировочные премьеры наверх списка.",
+        "Синхронное обновление ПК и Android v0.28.0 — Поиск точных и приблизительных дат премьер и счётчик дней до выхода доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.28.0.apk.",
+        "Exact Release Dates from the Internet — Automatically looks up premiere dates from public databases (Wikidata, Wikipedia, TVMaze) and displays the exact release day whenever it is already announced.",
+        "Approximate Dates When Exact Day Is TBA — When no exact premiere date is announced yet, cards and detail pages show an approximate window such as month, season, quarter, or expected year.",
+        "Instant Date Check & Days Countdown on Add — Adding any title to Wishlist immediately checks its release date and shows a notification with how many days remain until premiere."
+      ]
+    },
+    {
+      "tag": "v0.27.1",
+      "version": "0.27.1",
+      "platform": "desktop",
+      "name": "v0.27.1",
+      "date": "2026-12-21",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.27.1",
+      "notes": [
+        "Раздел «Желаемое» в «Моя библиотека» — В боковом меню и на Android в разделе «Моя библиотека» появился отдельный пункт «Желаемое» со счётчиком — сразу видно все добавленные фильмы и сериалы.",
+        "Дата выхода и обратный отсчёт на каждой карточке — Под каждой добавленной карточкой отображается дата премьеры, сколько дней осталось до выхода, дата добавления в список и статус готовности в HD.",
+        "Умная сортировка и фильтры по типам — Список автоматически поднимает наверх уже вышедшие в HD релизы и ближайшие премьеры, а также позволяет фильтровать по фильмам, сериалам, мультфильмам и аниме.",
+        "Автоматическое определение даты выхода — Приложение в фоне подгружает точную дату премьеры как при добавлении с карточки каталога/поиска, так и для уже добавленных в желаемое тайтлов.",
+        "Полировка «Желаемого» и обновление ПК + Android v0.27.1 — Исправлена сортировка премьер, контрастность дат в светлой теме, кнопки на карточке и компактные вкладки на узких экранах. Обновлены Windows-сборки и HDREZKA-Android-0.27.1.apk.",
+        "Dedicated Wishlist in My Library — My Library now features a dedicated Wishlist entry with a live counter in both the desktop sidebar and Android mobile switcher so you immediately see everything you added.",
+        "Release Date & Countdown on Every Card — Each added card displays its premiere date, days remaining until release, the date you added it, and whether it is already available in HD.",
+        "Smart Release Sorting & Type Filters — Ready HD releases and the soonest upcoming premieres automatically rise to the top, with quick filters for movies, series, cartoons, and anime."
+      ]
+    },
+    {
+      "tag": "v0.27.0",
+      "version": "0.27.0",
+      "platform": "desktop",
+      "name": "v0.27.0",
+      "date": "2026-12-21",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.27.0",
+      "notes": [
+        "Раздел «Желаемое» в «Моя библиотека» — В боковом меню и на Android в разделе «Моя библиотека» появился отдельный пункт «Желаемое» со счётчиком — сразу видно все добавленные фильмы и сериалы.",
+        "Дата выхода и обратный отсчёт на каждой карточке — Под каждой добавленной карточкой отображается дата премьеры, сколько дней осталось до выхода, дата добавления в список и статус готовности в HD.",
+        "Умная сортировка и фильтры по типам — Список автоматически поднимает наверх уже вышедшие в HD релизы и ближайшие премьеры, а также позволяет фильт��овать по фильмам, сериалам, мультфильмам и аниме.",
+        "Автоматическое определение даты выхода — Если добавить тайтл в желаемое прямо с карточки каталога или поиска, приложение в фоне подгрузит точную дату его премьеры.",
+        "Синхронное обновление ПК и Android v0.27.0 — Обновлённая «Моя библиотека» с разделом «Желаемое» и датами выхода доступна на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.27.0.apk.",
+        "Dedicated Wishlist in My Library — My Library now features a dedicated Wishlist entry with a live counter in both the desktop sidebar and Android mobile switcher so you immediately see everything you added.",
+        "Release Date & Countdown on Every Card — Each added card displays its premiere date, days remaining until release, the date you added it, and whether it is already available in HD.",
+        "Smart Release Sorting & Type Filters — Ready HD releases and the soonest upcoming premieres automatically rise to the top, with quick filters for movies, series, cartoons, and anime."
+      ]
+    },
+    {
+      "tag": "v0.26.0",
+      "version": "0.26.0",
+      "platform": "desktop",
+      "name": "v0.26.0",
+      "date": "2026-12-21",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.26.0",
+      "notes": [
+        "6 цветовых палитр для тёмной темы — Выбирайте комфортный тон интерфейса: Неоновый огонь, Северная хвоя (сине-зелёный без анимаций), Приглушённый лес, Глубокий океан, Ночной аметист или Графит.",
+        "Мягкие цвета без нагрузки на глаза — Новые палитры применяются мгновенно ко всему интерфейсу, экрану загрузки и плееру, заменяя яркие оранжево-красные акценты на спокойные оттенки.",
+        "Отдельное отключение снежинок в зимней теме — В настройках зимней темы появился переключатель снегопада — можно оставить зимнее оформление, но убрать падающий снег, чтобы не отвлекал при чтении.",
+        "Удобная навигация и поиск по настройкам — Настройки разделены на понятные категории с боковым меню на ПК, вкладками на Android и быстрым поиском нужного параметра.",
+        "Синхронное обновление ПК и Android v0.26.0 — Новые палитры тёмной темы, отключение снежинок и обновлённая навигация по настройкам доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.26.0.apk.",
+        "6 Color Palettes for Dark Theme — Pick a comfortable dark accent: Neon Ember, Nordic Pine (calm blue-green without animations), Muted Forest, Deep Ocean, Night Amethyst, or Graphite.",
+        "Eye-Friendly Muted Tones Everywhere — All dark palettes apply instantly across the UI, startup splash, and player — replacing bright orange-red accents with calmer hues.",
+        "Independent Snowfall Toggle in Winter Theme — A new snowfall switch lets you keep the winter color theme while turning off falling snow animations when reading."
+      ]
+    },
+    {
+      "tag": "android-v0.28.0",
+      "version": "0.28.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.28.0",
+      "date": "2026-12-21",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.28.0",
+      "notes": [
+        "Точная дата выхода из интернета — Приложение автоматически проверяет дату премьеры по открытым базам (Wikidata, Wikipedia, TVMaze) и показывает точный день релиза, если он уже объявлен.",
+        "Приблизительная дата, если точная ещё неизвестна — Если точный день премьеры пока не раскрыт, на карточке и странице фильма отображается ориентировочный срок: месяц, сезон, квартал или год выхода.",
+        "Проверка даты и обратный отсчёт при добавлении — При добавлении в «Желаемое» приложение сразу проверяет дату выхода и показывает уведомление с точным или примерным количеством оставшихся дней.",
+        "Автообновление дат в «Моей библиотеке» — Раздел «Желаемое» в фоне обновляет даты у добавленных тайтлов и поднимает ближайшие точные и ориентировочные премьеры наверх списка.",
+        "Синхронное обновление ПК и Android v0.28.0 — Поиск точных и приблизительных дат премьер и счётчик дней до выхода доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.28.0.apk.",
+        "Exact Release Dates from the Internet — Automatically looks up premiere dates from public databases (Wikidata, Wikipedia, TVMaze) and displays the exact release day whenever it is already announced.",
+        "Approximate Dates When Exact Day Is TBA — When no exact premiere date is announced yet, cards and detail pages show an approximate window such as month, season, quarter, or expected year.",
+        "Instant Date Check & Days Countdown on Add — Adding any title to Wishlist immediately checks its release date and shows a notification with how many days remain until premiere."
+      ]
+    },
+    {
+      "tag": "android-v0.27.1",
+      "version": "0.27.1",
+      "platform": "android",
+      "name": "HDREZKA Android v0.27.1",
+      "date": "2026-12-21",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.27.1",
+      "notes": [
+        "Раздел «Желаемое» в «Моя библиотека» — В боковом меню и на Android в разделе «Моя библиотека» появился отдельный пункт «Желаемое» со счётчиком — сразу видно все добавленные фильмы и сериалы.",
+        "Дата выхода и обратный отсчёт на каждой карточке — Под каждой добавленной карточкой отображается дата премьеры, сколько дней осталось до выхода, дата добавления в список и статус готовности в HD.",
+        "Умная сортировка и фильтры по типам — Список автоматически поднимает наверх уже вышедшие в HD рел��зы и ближайшие премьеры, а также позволяет фильтровать по фильмам, сериалам, мультфильмам и аниме.",
+        "Автоматическое определение даты выхода — Приложение в фоне подгружает точную дату премьеры как при добавлении с карточки каталога/поиска, так и для уже добавленных в желаемое тайтлов.",
+        "Полировка «Желаемого» и обновление ПК + Android v0.27.1 — Исправлена сортировка премьер, контрастность дат в светлой теме, кнопки на карточке и компактные вкладки на узких экранах. Обновлены Windows-сборки и HDREZKA-Android-0.27.1.apk.",
+        "Dedicated Wishlist in My Library — My Library now features a dedicated Wishlist entry with a live counter in both the desktop sidebar and Android mobile switcher so you immediately see everything you added.",
+        "Release Date & Countdown on Every Card — Each added card displays its premiere date, days remaining until release, the date you added it, and whether it is already available in HD.",
+        "Smart Release Sorting & Type Filters — Ready HD releases and the soonest upcoming premieres automatically rise to the top, with quick filters for movies, series, cartoons, and anime."
+      ]
+    },
+    {
+      "tag": "android-v0.27.0",
+      "version": "0.27.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.27.0",
+      "date": "2026-12-21",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.27.0",
+      "notes": [
+        "Раздел «Желаемое» в «Моя библиотека» — В боковом меню и на Android в разделе «Моя библиотека» появился отдельный пункт «Желаемое» со счётчиком — сразу видно все добавленные фильмы и сериалы.",
+        "Дата выхода и обратный отсчёт на каждой карточке — Под каждой добавленной карточкой отображается дата премьеры, сколько дней осталось до выхода, дата добавления в список и статус готовности в HD.",
+        "Умная сортировка и фильтры по типам — Список автоматически поднимает наверх уже вышедшие в HD релизы и ближайшие премьеры, а также позволяет фильтровать по фильмам, сериалам, мультфильмам и аниме.",
+        "Автоматическое определение даты выхода — Если добавить тайтл в желаемое прямо с карточки каталога или поиска, приложение в фоне подгрузит точную дату его премьеры.",
+        "Синхронное обновление ПК и Android v0.27.0 — Обновлённая «Моя библиотека» с разделом «Желаемое» и датами выхода доступна на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.27.0.apk.",
+        "Dedicated Wishlist in My Library — My Library now features a dedicated Wishlist entry with a live counter in both the desktop sidebar and Android mobile switcher so you immediately see everything you added.",
+        "Release Date & Countdown on Every Card — Each added card displays its premiere date, days remaining until release, the date you added it, and whether it is already available in HD.",
+        "Smart Release Sorting & Type Filters — Ready HD releases and the soonest upcoming premieres automatically rise to the top, with quick filters for movies, series, cartoons, and anime."
+      ]
+    },
+    {
+      "tag": "android-v0.26.0",
+      "version": "0.26.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.26.0",
+      "date": "2026-12-21",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.26.0",
+      "notes": [
+        "6 цветовых палитр для тёмной темы — Выбирайте комфортный тон интерфейса: Неоновый огонь, Северная хвоя (сине-зелёный без анимаций), Приглушённый лес, Глубокий океан, Ночной аметист или Графит.",
+        "Мягкие цвета без нагрузки на глаза — Новые палитры применяются мгновенно ко всему интерфейсу, экрану загрузки и плееру, заменяя яркие ��ранжево-красные акценты на спокойные оттенки.",
+        "Отдельное отключение снежинок в зимней теме — В настройках зимней темы появился переключатель снегопада — можно оставить зимнее оформление, но убрать падающий снег, чтобы не отвлекал при чтении.",
+        "Удобная навигация и поиск по настройкам — Настройки разделены на понятные категории с боковым меню на ПК, вкладками на Android и быстрым поиском нужного параметра.",
+        "Синхронное обновление ПК и Android v0.26.0 — Новые палитры тёмной темы, отключение снежинок и обновлённая навигация по настройкам доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.26.0.apk.",
+        "6 Color Palettes for Dark Theme — Pick a comfortable dark accent: Neon Ember, Nordic Pine (calm blue-green without animations), Muted Forest, Deep Ocean, Night Amethyst, or Graphite.",
+        "Eye-Friendly Muted Tones Everywhere — All dark palettes apply instantly across the UI, startup splash, and player — replacing bright orange-red accents with calmer hues.",
+        "Independent Snowfall Toggle in Winter Theme — A new snowfall switch lets you keep the winter color theme while turning off falling snow animations when reading."
+      ]
+    },
+    {
+      "tag": "v0.25.0",
+      "version": "0.25.0",
+      "platform": "desktop",
+      "name": "v0.25.0",
+      "date": "2026-12-19",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.25.0",
+      "notes": [
+        "Фильтры типа контента прямо в поиске — Теперь в поиске можно сразу выбрать, что вы ищете: Все, Фильмы, Сериалы, Мультфильмы или Трейлеры.",
+        "Поиск и просмотр трейлеров во встроенном плеере — Режим «Трейлеры» находит официальные трейлеры по вашему запросу и воспроизводит их в фирменном плеере приложения без рекламы.",
+        "Поиск ещё не вышедших сериалов с трейлерами — Даже если сериал ещё не вышел в прокат, поиск найдёт его карточку, дату премьеры и подберёт к нему трейлер.",
+        "Добавление в «Желаемое» прямо из поиска и карточки — Невышедшие и ожидаемые сериалы и фильмы можно одним кликом добав��ть в «Желаемое», чтобы получить уведомление о выходе.",
+        "Синхронное обновление ПК и Android v0.25.0 — Фильтры поиска, поиск трейлеров и невышедших сериалов доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.25.0.apk.",
+        "Content-Type Filters Right in Search — Filter search results directly by All, Movies, Series, Cartoons, or Trailers.",
+        "Trailer Search & Built-In Player Playback — The Trailers mode finds official trailers for your query and plays them inside the native ad-free player.",
+        "Discover Unreleased Series with Trailers — Even if a series has not premiered yet, search still finds it, loads its details, and fetches its trailer."
+      ]
+    },
+    {
+      "tag": "v0.24.1",
+      "version": "0.24.1",
+      "platform": "desktop",
+      "name": "v0.24.1",
+      "date": "2026-12-19",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.24.1",
+      "notes": [
+        "Исправлен критический сбой React #185 на странице фильма и в «Избранном» — Устранена ошибка бесконечного рендера (Minified React error #185) при открытии карточки фильма или раздела «Избранное» на профилях без сохранённого списка «Желаемое».",
+        "Стабильная инициализация списка «Желаемое» — Список «Желаемое» гарантированно инициализируется при загрузке настроек и профилей без повторных перерисовок интерфейса.",
+        "Отдельная категория «Скоро выйдет» без пересечений — Невышедшие фильмы собраны в отдельной вкладке «Скоро выйд��т» и автоматически исключаются из остальных категорий каталога.",
+        "Кнопка «Смотреть трейлер» и автоуведомления о выходе в HD — Для невышедших премьер отображается кнопка «Смотреть трейлер» и добавление в «Желаемое» с уведомлением при появлении HD-качества.",
+        "Синхронное обновление ПК и Android v0.24.1 — Хотфикс стабильности интерфейса и категория «Скоро выйдет» доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.24.1.apk.",
+        "Fixed React Error #185 Crash on Movie Details & Favorites — Resolved an infinite re-render crash (Minified React error #185) when opening movie details or Favorites on profiles without an initialized Wishlist array.",
+        "Stable Wishlist State Initialization — Normalized settings loading and replaced inline array fallbacks in Zustand selectors with stable references.",
+        "Dedicated Non-Overlapping \"Coming Soon\" Category — Unreleased titles live in the dedicated \"Coming Soon\" section and are excluded from other catalog categories."
+      ]
+    },
+    {
+      "tag": "v0.24.0",
+      "version": "0.24.0",
+      "platform": "desktop",
+      "name": "v0.24.0",
+      "date": "2026-12-19",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.24.0",
+      "notes": [
+        "Отдельная категория «Скоро выйдет» для невышедших фильмов — Все ожидаемые премьеры и невышедшие фильмы собраны в отдельной вкладке каталога и боковом меню «Скоро выйдет» с бейджем ожидания.",
+        "Никакого пересечения с другими категориями — Невышедшие фильмы автоматически исключаются из разделов «Фильмы», «Сериалы», «Популярное» и «Новинки», чтобы не путать пользователя при выборе.",
+        "Кнопка «Смотреть трейлер» и добавление в «Желаемое» — На карточке любой будущей премьеры доступна кнопка просмотра трейлера и добавления в «Желаемое» с автоуведомлением о выходе в HD.",
+        "Единый блок «Скоро выйдет» на главной странице — Секция премьер на главной странице синхронизирована с категорией «Скоро выйдет» и ведёт прямо в полный список ожидаемых релизов.",
+        "Синхронное обновление ПК и Android v0.24.0 — Категория «Скоро выйдет» и строгая фильтрация невышедших релизов доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.24.0.apk.",
+        "Dedicated \"Coming Soon\" Category for Unreleased Movies — All upcoming premieres and unreleased titles now live in a dedicated \"Coming Soon\" section in the sidebar and catalog with an Unreleased badge.",
+        "Zero Overlap With Other Categories — Unreleased titles are automatically excluded from Movies, Series, Popular, and New Releases so you never run into unplayable premieres while browsing.",
+        "Watch Trailer & Wishlist Ready — Open any upcoming title to watch its trailer or add it to your Wishlist for automatic HD release notifications."
+      ]
+    },
+    {
+      "tag": "v0.23.0",
+      "version": "0.23.0",
+      "platform": "desktop",
+      "name": "v0.23.0",
+      "date": "2026-12-19",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.23.0",
+      "notes": [
+        "Честная карточка премьер: «Смотреть трейлер» вместо «Смотреть онлайн» — Если фильм ещё не вышел в хорошем качестве или доступна только экранка (CAMRip/TS), приложение не вводит в заблуждение: показывается баннер премьеры и кнопка «Смотреть трейлер» во встроенном плеере.",
+        "Список «Желаемое» для ожидаемых фильмов — Добавляйте любой невышедший или интересный фильм в «Желаемое» прямо со страницы фильма и отслеживайте статус выхода в новой вкладке раздела «Избранное».",
+        "Автоуведомления о выходе фильма в хорошем качестве (HD) — Приложение в фоне проверяет фильмы из «Желаемого» и само присылает уведомление в приложении и в системе, как только фильм появится в HD-качестве без экранок.",
+        "Умное определение премьер и защита от экранок — Для невышедших фильмов скрываются пустой блок озвучек и кнопка «Смотреть вместе», а проверка выхода поддерживает ручной запуск и фильтрацию CAMRip/TS.",
+        "Синхронное обновление ПК и Android v0.23.0 — Новый режим премьер с трейлером, раздел «Желаемое» и автоуведомления о выходе в HD доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.23.0.apk.",
+        "Honest Unreleased Movie Cards: \"Watch Trailer\" Instead of \"Watch Online\" — When a movie is not out yet or only CamRip/TS exists, the app no longer misleads you: it displays a premiere banner and replaces Watch Online with Watch Trailer in the built-in player.",
+        "Wishlist for Upcoming & Wanted Movies — Add any unreleased or wanted movie to your Wishlist right from its details page and track its HD release status in the new Wishlist tab inside Favorites.",
+        "Automatic HD Release Notifications — A background release checker monitors your Wishlist and sends both an in-app alert and an OS notification the moment a title becomes available in good HD quality."
+      ]
+    },
+    {
+      "tag": "android-v0.25.0",
+      "version": "0.25.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.25.0",
+      "date": "2026-12-19",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.25.0",
+      "notes": [
+        "Фильтры типа контента прямо в поиске — Теперь в поиске можно сразу выбрать, что вы ищете: Все, Фильмы, Сериалы, Мультфильмы или Трейлеры.",
+        "Поиск и просмотр трейлеров во встроенном плеере — Режим «Трейлеры» находит официальные трейлеры по вашему запросу и воспроизводит их в фирменном плеере приложения без рекламы.",
+        "Поиск ещё не вышедших сериалов с трейлерами — Даже если сериал ещё не вышел в прокат, поиск найдёт его карточку, дату премьер�� и подберёт к нему трейлер.",
+        "Добавление в «Желаемое» прямо из поиска и карточки — Невышедшие и ожидаемые сериалы и фильмы можно одним кликом добавить в «Желаемое», чтобы получить уведомление о выходе.",
+        "Синхронное обновление ПК и Android v0.25.0 — Фильтры поиска, поиск трейлеров и невышедших сериалов доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.25.0.apk.",
+        "Content-Type Filters Right in Search — Filter search results directly by All, Movies, Series, Cartoons, or Trailers.",
+        "Trailer Search & Built-In Player Playback — The Trailers mode finds official trailers for your query and plays them inside the native ad-free player.",
+        "Discover Unreleased Series with Trailers — Even if a series has not premiered yet, search still finds it, loads its details, and fetches its trailer."
+      ]
+    },
+    {
+      "tag": "android-v0.24.1",
+      "version": "0.24.1",
+      "platform": "android",
+      "name": "HDREZKA Android v0.24.1",
+      "date": "2026-12-19",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.24.1",
+      "notes": [
+        "Исправлен критический сбой React #185 на странице фильма и в «Избранном» — Устранена ошибка бесконечного рендера (Minified React error #185) при открытии карточки фильма или раздела «Избранное» на профилях без сохранённого списка «Желаемое».",
+        "Стабильная инициализация списка «Желаемое» — Список «Желаемое» гарантированно инициализируется при загрузке настроек и профилей без повторных перерисовок интерфейса.",
+        "Отдельная категория «Скоро выйдет» без пересечений — Невышедшие фильмы собраны в отдельной вкладке «Скоро выйдет» и автоматически исключаются из остальных категорий каталога.",
+        "Кнопка «Смотреть трейлер» и автоуведомления о выходе в HD — Для невышедших премьер отображается кнопка «Смотреть трейлер» и добавление в «Желаемое» с уведомлением при появлении HD-качества.",
+        "Синхронное обновление ПК и Android v0.24.1 — Хотфикс стабильности интерфейса и категория «Скоро выйдет» доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.24.1.apk.",
+        "Fixed React Error #185 Crash on Movie Details & Favorites — Resolved an infinite re-render crash (Minified React error #185) when opening movie details or Favorites on profiles without an initialized Wishlist array.",
+        "Stable Wishlist State Initialization — Normalized settings loading and replaced inline array fallbacks in Zustand selectors with stable references.",
+        "Dedicated Non-Overlapping \"Coming Soon\" Category — Unreleased titles live in the dedicated \"Coming Soon\" section and are excluded from other catalog categories."
+      ]
+    },
+    {
+      "tag": "android-v0.24.0",
+      "version": "0.24.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.24.0",
+      "date": "2026-12-19",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.24.0",
+      "notes": [
+        "Отдельная категория «Скоро выйдет» для невышедших фильмов — Все ожидаемые премьеры и невышедшие фильмы собраны в отдельной вкладке каталога и боковом меню «Скоро выйдет» с бейджем ожидания.",
+        "Никакого пересечения с другими категориями — Невышедшие фильмы автоматически исключаются из разделов ��Фильмы», «Сериалы», «Популярное» и «Новинки», чтобы не путать пользователя при выборе.",
+        "Кнопка «Смотреть трейлер» и добавление в «Желаемое» — На карточке любой будущей премьеры доступна кнопка просмотра трейлера и добавления в «Желаемое» с автоуведомлением о выходе в HD.",
+        "Единый блок «Скоро выйдет» на главной странице — Секция премьер на главной странице синхронизирована с категорией «Скоро выйдет» и ведёт прямо в полный список ожидаемых релизов.",
+        "Синхронное обновление ПК и Android v0.24.0 — Категория «Скоро выйдет» и строгая фильтрация невышедших релизов доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.24.0.apk.",
+        "Dedicated \"Coming Soon\" Category for Unreleased Movies — All upcoming premieres and unreleased titles now live in a dedicated \"Coming Soon\" section in the sidebar and catalog with an Unreleased badge.",
+        "Zero Overlap With Other Categories — Unreleased titles are automatically excluded from Movies, Series, Popular, and New Releases so you never run into unplayable premieres while browsing.",
+        "Watch Trailer & Wishlist Ready — Open any upcoming title to watch its trailer or add it to your Wishlist for automatic HD release notifications."
+      ]
+    },
+    {
+      "tag": "android-v0.23.0",
+      "version": "0.23.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.23.0",
+      "date": "2026-12-19",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.23.0",
+      "notes": [
+        "Честная карточка премьер: «Смотреть трейлер» вместо «Смотреть онлайн» — Если фильм ещё не вышел в хорошем качестве или доступна только экранка (CAMRip/TS), приложени�� не вводит в заблуждение: показывается баннер премьеры и кнопка «Смотреть трейлер» во встроенном плеере.",
+        "Список «Желаемое» для ожидаемых фильмов — Добавляйте любой невышедший или интересный фильм в «Желаемое» прямо со страницы фильма и отслеживайте статус выхода в новой вкладке раздела «Избранное».",
+        "Автоуведомления о выходе фильма в хорошем качестве (HD) — Приложение в фоне проверяет фильмы из «Желаемого» и само присылает уведомление в приложении и в системе, как только фильм появится в HD-качестве без экранок.",
+        "Умное определение премьер и защита от экранок — Для невышедших фильмов скрываются пустой блок озвучек и кнопка «Смотреть вместе», а проверка выхода поддерживает ручной запуск и фильтрацию CAMRip/TS.",
+        "Синхронное обновле��ие ПК и Android v0.23.0 — Новый режим премьер с трейлером, раздел «Желаемое» и автоуведомления о выходе в HD доступны на Windows и Android. Обновлены Windows-сборки и HDREZKA-Android-0.23.0.apk.",
+        "Honest Unreleased Movie Cards: \"Watch Trailer\" Instead of \"Watch Online\" — When a movie is not out yet or only CamRip/TS exists, the app no longer misleads you: it displays a premiere banner and replaces Watch Online with Watch Trailer in the built-in player.",
+        "Wishlist for Upcoming & Wanted Movies — Add any unreleased or wanted movie to your Wishlist right from its details page and track its HD release status in the new Wishlist tab inside Favorites.",
+        "Automatic HD Release Notifications — A background release checker monitors your Wishlist and sends both an in-app alert and an OS notification the moment a title becomes available in good HD quality."
+      ]
+    },
+    {
+      "tag": "v0.22.2",
+      "version": "0.22.2",
+      "platform": "desktop",
+      "name": "v0.22.2",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.22.2",
+      "notes": [
+        "Исправлено отображение всех сезонов сериалов на Android и ПК — Устранена проблема, из-за которой у многосезонных сериалов (например, «Как приручить лису») на Android мог показываться только один сезон вместо всех ��оступных.",
+        "Надёжная загрузка сезонов, Collaps-плеера и серий — Добавлено кеширование встроенного плеера Collaps, защита от сохранения пустого списка сезонов в кеш и автоматический добор недостающих сезонов с соседних страниц при холодном запуске.",
+        "Новогодний дизайн 2027, баннер и Огненная Коза — Зимнее оформление, праздничный главный баннер, случайные новогодние пожелания при запуске и интерактивная Огненная Коза 2027 работают автоматически до конца зимы.",
+        "Устойчивый подбор озвучек и чистых потоков — Улучшено объединение сезонов и эпизодов между зеркалами с сохранением выбора озвучки и приоритетом высокого качества без рекламы.",
+        "Синхронное обновление ПК и Android v0.22.2 — Исправлена пропажа сезонов у сериалов на Android и ПК, усилено кеширование и добавлены регрессионные тесты. Обновлены Windows-сборки и HDREZKA-Android-0.22.2.apk.",
+        "All TV Series Seasons Fixed on Android & PC — Fixed an issue where multi-season series (such as \"How to Tame a Fox\") could show only a single season on Android instead of all available seasons.",
+        "Reliable Season Loading, Collaps Embed Cache & Episodes — Added Collaps embed caching, prevented 0-season series details from poisoning the cache, and enabled cold-cache sibling page fallback so missing seasons load reliably.",
+        "Festive New Year 2027 Theme & Fire Goat Mascot — The winter UI redesign, New Year Hero Banner, random launch wishes, and interactive Fire Goat 2027 stay active automatically until the end of winter."
+      ]
+    },
+    {
+      "tag": "v0.22.1",
+      "version": "0.22.1",
+      "platform": "desktop",
+      "name": "v0.22.1",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.22.1",
+      "notes": [
+        "Новогодний редизайн главного баннера (Hero Banner) — Главный баннер на домашнем экране полностью адаптирован под зимнюю тему: арктические градиенты и северное сияние, морозная рамка постера со снежной шапкой, ледяно-золотой индикатор слайдов и зимние кнопки.",
+        "Обновлённая интерактивная Огненная Коза 2027 — Коза получила новогодний колпак с помпоном, живое моргание, влюблённо-довольную мордочку при наведении, искрящиеся копытца со следами, сальто-трюк по двойному клику или серии нажатий и фейерверк из звёзд.",
+        "Случайное новогоднее пожелание при каждом запуске — При запуске приложения на зимнем экране загрузки и в праздничном уведомлении появляется тёплое случайное пожелание на Новый 2027 год с возможностью вытянуть ещё одно.",
+        "Сезонная активность до конца зимы — Зимний дизайн, новогодний баннер, пожелания при старте и Огненная Коза 2027 работают автоматически до конца февраля и плавно отключаются 1 марта (или в любой момент в Настройках).",
+        "Синхронное обновление ПК и Android v0.22.1 — Исправлен критический сбой после экрана загрузки, улучшено позиционирование новогодних пожеланий и повторный трюк Огненной Козы 2027. Обновлены Windows-сборки и HDREZKA-Android-0.22.1.apk.",
+        "Festive New Year Hero Banner Redesign — The home screen Hero Banner is now fully adapted for winter mode with Arctic aurora spotlights, icy navy vignettes, a snow-capped frosted poster frame, sky-to-gold slide progress, and frosty controls.",
+        "Upgraded Interactive Fire Goat 2027 Mascot — The Fire Goat now wears a bouncing Santa hat, blinks naturally, blushes happily when hovered, leaves glowing hoof-trail sparks, and performs a 360° firework somersault on double-click or combo taps.",
+        "Random New Year Wish on Every Launch — Each app launch greets you with a warm random New Year 2027 wish on both the winter loading screen and a sleek dismissible greeting toast with an option to draw another wish."
+      ]
+    },
+    {
+      "tag": "v0.22.0",
+      "version": "0.22.0",
+      "platform": "desktop",
+      "name": "v0.22.0",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.22.0",
+      "notes": [
+        "Новогодний редизайн главного баннера (Hero Banner) — Главный баннер на домашнем экране полностью адаптирован под зимнюю тему: арктические градиенты и северное сияние, морозная рамка постера со снежной шапкой, ледяно-золотой индикатор слайдов и зимние кнопки.",
+        "Обновлённая интерактивная Огненная Коза 2027 — Коза получила новогодний колпак с помпоном, живое моргание, влюблённо-довольную мордочку при наведении, искрящиеся копытца со следами, сальто-трюк по двойному клику или серии нажатий и фейерверк из звёзд.",
+        "Случайное новогоднее пожелание при каждом запуске — При запуске приложения на зимнем экране загрузки и в праздничном уведомлении появляется тёплое случайное пожелание на Новый 2027 год с возможностью вытянуть ещё одно.",
+        "Сезонная активность до конца зимы — Зимний дизайн, новогодний баннер, пожелания при старте и Огненная Коза 2027 работают автоматически до конца февраля и плавно отключаются 1 марта (или в любой момент в Настройках).",
+        "Синхронное обновление ПК и Android v0.22.0 — Обновлены Windows-сборки и HDREZKA-Android-0.22.0.apk с новогодним баннером, обновлённой Огненной Козой 2027 и случайными новогодними пожеланиями при запуске.",
+        "Festive New Year Hero Banner Redesign — The home screen Hero Banner is now fully adapted for winter mode with Arctic aurora spotlights, icy navy vignettes, a snow-capped frosted poster frame, sky-to-gold slide progress, and frosty controls.",
+        "Upgraded Interactive Fire Goat 2027 Mascot — The Fire Goat now wears a bouncing Santa hat, blinks naturally, blushes happily when hovered, leaves glowing hoof-trail sparks, and performs a 360° firework somersault on double-click or combo taps.",
+        "Random New Year Wish on Every Launch — Each app launch greets you with a warm random New Year 2027 wish on both the winter loading screen and a sleek dismissible greeting toast with an option to draw another wish."
+      ]
+    },
+    {
+      "tag": "v0.21.1",
+      "version": "0.21.1",
+      "platform": "desktop",
+      "name": "v0.21.1",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.21.1",
+      "notes": [
+        "Новый зимний и новогодний дизайн всего приложения — Полноценное снежное оформление в стиле «Арктическая ночь и новогоднее золото»: морозные стеклянные панели, северное сияние, ледяные акценты и снежная светлая тема.",
+        "Новый зимний экран загрузки (Startup Splash) — Праздничный экран запуска с северным сиянием, падающим снегом, гирляндой, сугробом на карточке загрузки, хвойным горизонтом и мгновенным зимним фоном при старте.",
+        "Выключение снежной темы в один клик в Настройках — В разделе «Настройки → Тема» (и кнопкой снежинки в шапке) зимний дизайн и зимний экран загрузки можно в любой момент отключить, вернув классический стиль Neon Ember.",
+        "Исправлен контраст зимней темы в светлом режиме и гирлянда — Исправлена читаемость зимнего экрана загрузки, бейджей и градиентов в светлом режиме, добавлены ледяные снежинки на светлом фоне, выровнена гирлянда под заголовком окна и ускорено кеширование настройки.",
+        "Синхронное обновление ПК и Android v0.21.1 — Обновлены Windows-сборки и HDREZKA-Android-0.21.1.apk с полным зимним редизайном, новым экраном загрузки и исправлениями контраста.",
+        "Full Snowy & New Year App Redesign — Complete Arctic Night & Festive Gold UI makeover with frosted glass panels, northern lights aurora canvas, icy crystal accents, and snowy light mode.",
+        "New Winter & New Year Loading Screen — Festive startup splash screen with animated aurora borealis, falling snow, glowing holiday garland, snowdrift-capped loading card, pine forest silhouette, and instant winter boot.",
+        "One-Click Disable Toggle in Settings — Turn the snowy theme and winter loading screen on or off anytime in Settings → Theme (or the header snowflake button) to switch back to classic Neon Ember."
+      ]
+    },
+    {
+      "tag": "v0.21.0",
+      "version": "0.21.0",
+      "platform": "desktop",
+      "name": "v0.21.0",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.21.0",
+      "notes": [
+        "Новый зимний и новогодний дизайн всего приложения — Полноценное снежное оформление в стиле «Арктическая ночь и новогоднее золото»: морозные стеклянные панели, северное сияние, ледяные акценты и снежная светлая тема.",
+        "Новый зимний экран загрузки (Startup Splash) — Праздничный экран запуска с северным сиянием, падающим снегом, гирляндой, сугробом на карточке загрузки, хвойным горизонтом и мгновенным зимним фоном при старте.",
+        "Выключение снежной темы в один клик в Настройках — В разделе «Настройки → Тема» (и кнопкой снежинки в шапке) зимний дизайн и зимний экран загрузки можно в любой момент отключить, вернув классический стиль Neon Ember.",
+        "Новогодние гирлянды, снегопад и Огненная Коза 2027 — Живой снегопад, морозные узоры по углам, светящиеся гирлянды и интерактивная Огненная Коза 2027, которая прыгает и бегает по клику (автопауза в плеере).",
+        "Синхронное обновление ПК и Android v0.21.0 — Обновлены Windows-сборки и HDREZKA-Android-0.21.0.apk с полным зимним редизайном и новым новогодним экраном запуска.",
+        "Full Snowy & New Year App Redesign — Complete Arctic Night & Festive Gold UI makeover with frosted glass panels, northern lights aurora canvas, icy crystal accents, and snowy light mode.",
+        "New Winter & New Year Loading Screen — Festive startup splash screen with animated aurora borealis, falling snow, glowing holiday garland, snowdrift-capped loading card, pine forest silhouette, and instant winter boot.",
+        "One-Click Disable Toggle in Settings — Turn the snowy theme and winter loading screen on or off anytime in Settings → Theme (or the header snowflake button) to switch back to classic Neon Ember."
+      ]
+    },
+    {
+      "tag": "v0.20.0",
+      "version": "0.20.0",
+      "platform": "desktop",
+      "name": "v0.20.0",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.20.0",
+      "notes": [
+        "Временная зимняя тема 2027 — Праздничное снежное оформление с мягким северным сиянием и морозными акцентами автоматически включается зимой и легко переключается в шапке или Настройках.",
+        "Анимированный снегопад и гирлянды — Плавный многослойный снегопад и тёплые мерцающие гирлянды вдоль верхней кромки экрана — автоматически ставятся на паузу во время просмотра видео.",
+        "Интерактивная Огненная Коза 2027 — Время от времени по экрану пробегает символ 2027 года — Огненная Коза. Нажмите на неё, чтобы она подпрыгнула с искрами, поздравила и весело побежала!",
+        "Быстрый переключатель снежинки — В верхней панели и разделе «Настройки → Тема оформления» добавлен переключатель временной зимней темы с поддержкой prefers-reduced-motion.",
+        "Синхронное обновление ПК и Android v0.20.0 — Обновлены Windows-сборки и HDREZKA-Android-0.20.0.apk с временной анимированной зимней темой и Огненной Козой 2027.",
+        "Temporary Winter Theme 2027 — Festive snowy atmosphere with aurora accents and frosted panels turns on automatically in winter and can be toggled anytime in the Header or Settings.",
+        "Animated Snowfall & Festive Garlands — Smooth multi-layer snowfall and glowing fairy-light garlands along the top edge — automatically paused during video playback.",
+        "Interactive Fire Goat 2027 Mascot — The Fire Goat — symbol of 2027 — periodically trots across the screen. Click it to trigger a fiery leap, spark burst, greeting, and playful sprint!"
+      ]
+    },
+    {
+      "tag": "android-v0.22.2",
+      "version": "0.22.2",
+      "platform": "android",
+      "name": "HDREZKA Android v0.22.2",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.22.2",
+      "notes": [
+        "Исправлено отображение всех сезонов сериалов на Android и ПК — Устранена проблема, из-за которой у многосезонных сериалов (например, «Как приручить лису») на Android мог показываться только один сезон вместо всех доступных.",
+        "Надёжная загрузка сезонов, Collaps-плеера и серий — Добавлено кеширование встроенного плеера Collaps, защита от сохранения пустого списка сезонов в кеш и автоматический добор недостающих сезонов с соседних страниц при холодном запуске.",
+        "Новогодний дизайн 2027, баннер и Огненная Коза — Зимнее оформление, праздничный главный баннер, случайные новогодние пожелания при запуске и интерактивная Огненная Коза 2027 работают автоматически до конца зимы.",
+        "Устойчивый подбор озвучек и чистых потоков — Улучшено объединение сезонов и эпизодов между зеркалами с сохранением выбора озвучки и приоритетом высокого качества без рекламы.",
+        "Синхронное обновление ПК и Android v0.22.2 — Исправлена пропажа сезонов у сериалов на Android и ПК, усилено кеширование и добавлены регрессионные тесты. Обновлены Windows-сборки и HDREZKA-Android-0.22.2.apk.",
+        "All TV Series Seasons Fixed on Android & PC — Fixed an issue where multi-season series (such as \"How to Tame a Fox\") could show only a single season on Android instead of all available seasons.",
+        "Reliable Season Loading, Collaps Embed Cache & Episodes — Added Collaps embed caching, prevented 0-season series details from poisoning the cache, and enabled cold-cache sibling page fallback so missing seasons load reliably.",
+        "Festive New Year 2027 Theme & Fire Goat Mascot — The winter UI redesign, New Year Hero Banner, random launch wishes, and interactive Fire Goat 2027 stay active automatically until the end of winter."
+      ]
+    },
+    {
+      "tag": "android-v0.22.1",
+      "version": "0.22.1",
+      "platform": "android",
+      "name": "HDREZKA Android v0.22.1",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.22.1",
+      "notes": [
+        "Новогодний редизайн главного баннера (Hero Banner) — Главный баннер на домашнем экране полностью адаптирован под зимнюю тему: арктичес��ие градиенты и северное сияние, морозная рамка постера со снежной шапкой, ледяно-золотой индикатор слайдов и зимние кнопки.",
+        "Обновлённая интерактивная Огненная Коза 2027 — Коза получила новогодний колпак с помпоном, живое моргание, влюблённо-довольную мордочку при наведении, искрящиеся копытца со следами, сальто-трюк по двойному клику или серии нажатий и фейерверк из звёзд.",
+        "Случайное новогоднее пожелание при каждом запуске — При запуске приложения на зимнем экране загрузки и в праздничном уведомлении появляется тёплое случайное пожелание на Новый 2027 год с возможностью вытянуть ещё одно.",
+        "Сезонная активность до конца зимы — Зимний дизайн, новогодний баннер, пожелания при старте и Огненная Коза 2027 работают автоматически до конца февраля и плавно отключаются 1 марта (или в любой момент в Настройках).",
+        "Синхронное обновление П�� и Android v0.22.1 — Исправлен критический сбой после экрана загрузки, улучшено позиционирование новогодних пожеланий и повторный трюк Огненной Козы 2027. Обновлены Windows-сборки и HDREZKA-Android-0.22.1.apk.",
+        "Festive New Year Hero Banner Redesign — The home screen Hero Banner is now fully adapted for winter mode with Arctic aurora spotlights, icy navy vignettes, a snow-capped frosted poster frame, sky-to-gold slide progress, and frosty controls.",
+        "Upgraded Interactive Fire Goat 2027 Mascot — The Fire Goat now wears a bouncing Santa hat, blinks naturally, blushes happily when hovered, leaves glowing hoof-trail sparks, and performs a 360° firework somersault on double-click or combo taps.",
+        "Random New Year Wish on Every Launch — Each app launch greets you with a warm random New Year 2027 wish on both the winter loading screen and a sleek dismissible greeting toast with an option to draw another wish."
+      ]
+    },
+    {
+      "tag": "android-v0.22.0",
+      "version": "0.22.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.22.0",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.22.0",
+      "notes": [
+        "Новогодний редизайн главного баннера (Hero Banner) — Главный баннер на домашнем экране полностью адаптирован под зимнюю тему: арктические градиенты и северное сияние, морозная рамка постера со снежной шапкой, ледяно-золотой индикатор слайдов и зимние кнопки.",
+        "Обновлённая интерактивная Огненная Коза 2027 — Коза получила новогодний колпак с помпоном, живое моргание, влюблённо-довольную мордочку при наведении, искрящиеся копытца со следами, сальто-трюк по двойному клику или серии нажатий и фейерверк из звёзд.",
+        "Случайное новогоднее пожелание при каждом запуске — При запуске приложения на зимнем экране загрузки и в праздничном уведомлении появляется тёплое случайное пожелание на Новый 2027 год с возможностью вытянуть ещё одно.",
+        "Сезонная активность до конца зимы — Зимний дизайн, новогодний баннер, пожелания при старте и Огненная Коза 2027 работают автоматически до конца февраля и плавно отключаются 1 марта (или в любой момент в Настройках).",
+        "Синхронное обновление ПК и Android v0.22.0 — Обновлены Windows-сборки и HDREZKA-Android-0.22.0.apk с новогодним баннером, обновлённой Огненной Козой 2027 и случайными новогодними пожеланиями при запуске.",
+        "Festive New Year Hero Banner Redesign — The home screen Hero Banner is now fully adapted for winter mode with Arctic aurora spotlights, icy navy vignettes, a snow-capped frosted poster frame, sky-to-gold slide progress, and frosty controls.",
+        "Upgraded Interactive Fire Goat 2027 Mascot — The Fire Goat now wears a bouncing Santa hat, blinks naturally, blushes happily when hovered, leaves glowing hoof-trail sparks, and performs a 360° firework somersault on double-click or combo taps.",
+        "Random New Year Wish on Every Launch — Each app launch greets you with a warm random New Year 2027 wish on both the winter loading screen and a sleek dismissible greeting toast with an option to draw another wish."
+      ]
+    },
+    {
+      "tag": "android-v0.21.1",
+      "version": "0.21.1",
+      "platform": "android",
+      "name": "HDREZKA Android v0.21.1",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.21.1",
+      "notes": [
+        "Новый зимний и новогодний дизайн всего приложения — Полноценное снежное оформление в стиле «Арктическая ночь и новогоднее золото»: морозные стеклянные панели, северное сияние, ледяные акценты и снежная светлая тема.",
+        "Новый зимний экран загрузки (Startup Splash) — Праздничный экран запуска с северным сиянием, падающим снегом, гирляндой, сугробом на карточке загрузки, хвойным горизонтом и мгновенным зимним фоном при старте.",
+        "Выключение снежной темы в один клик в Настройках — В разделе «Настройки → Тема» (и кнопкой снежинки в шапке) зимний дизайн и зимний экран загрузки можно в любой момент отключить, вернув классический стиль Neon Ember.",
+        "Исправлен контраст зимней темы в светлом режиме и гирлянда — Исправлена читаемость зимнего экрана загрузки, бейджей и градиентов в светлом режиме, добавлены ледяные снежинки на светлом фоне, выровнена гирлянда под заголовком окна и ускорено кеширование настройки.",
+        "Синхронное обновление ПК и Android v0.21.1 — Обновлены Windows-сборки и HDREZKA-Android-0.21.1.apk с полным зимним редизайном, новым экраном загрузки и исправлениями контраста.",
+        "Full Snowy & New Year App Redesign — Complete Arctic Night & Festive Gold UI makeover with frosted glass panels, northern lights aurora canvas, icy crystal accents, and snowy light mode.",
+        "New Winter & New Year Loading Screen — Festive startup splash screen with animated aurora borealis, falling snow, glowing holiday garland, snowdrift-capped loading card, pine forest silhouette, and instant winter boot.",
+        "One-Click Disable Toggle in Settings — Turn the snowy theme and winter loading screen on or off anytime in Settings → Theme (or the header snowflake button) to switch back to classic Neon Ember."
+      ]
+    },
+    {
+      "tag": "android-v0.21.0",
+      "version": "0.21.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.21.0",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.21.0",
+      "notes": [
+        "Новый зимний и новогодний дизайн всего приложения — Полноценное снежное оформление в стиле «Арктическая ночь и новогоднее золото»: морозные стеклянные панели, северное сияние, ледяные акценты и снежная светлая тема.",
+        "Новый зимний экран загрузки (Startup Splash) — Праздничный экран запуска с северным сиянием, падающим снегом, гирляндой, сугробом на карточке загрузки, хвойным горизонтом и мгновенным зимним фоном при старте.",
+        "Выключение снежной темы в один клик в Настройках — В разделе «Настройки → Тема» (и кнопкой снежинки в шапке) зимний дизайн и зимний экран загрузки можно в любой момент отключить, вернув классический стиль Neon Ember.",
+        "Новогодние гирлянды, снегопад и Огненная Коза 2027 — Живой снегопад, морозные узоры по углам, светящиеся гирлянды и интерактивная Огненная Коза 2027, которая прыгает и бегает по клику (автопауза в плеере).",
+        "Синхронное обновление ПК и Android v0.21.0 — Обновлены Windows-сборки и HDREZKA-Android-0.21.0.apk с полным зимним редизайном и новым новогодним экраном запуска.",
+        "Full Snowy & New Year App Redesign — Complete Arctic Night & Festive Gold UI makeover with frosted glass panels, northern lights aurora canvas, icy crystal accents, and snowy light mode.",
+        "New Winter & New Year Loading Screen — Festive startup splash screen with animated aurora borealis, falling snow, glowing holiday garland, snowdrift-capped loading card, pine forest silhouette, and instant winter boot.",
+        "One-Click Disable Toggle in Settings — Turn the snowy theme and winter loading screen on or off anytime in Settings → Theme (or the header snowflake button) to switch back to classic Neon Ember."
+      ]
+    },
+    {
+      "tag": "android-v0.20.0",
+      "version": "0.20.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.20.0",
+      "date": "2026-12-17",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.20.0",
+      "notes": [
+        "Временная зимняя тема 2027 — Праздничное снежное оформление с мягким северным сиянием и морозными акцентами автоматически включается зимой и легко переключается в шапке или Настройках.",
+        "Анимированный снегопад и гирлянды — Плавный многослойный снегопад и тёплые мерцающие гирлянды вдоль верхней кромки экрана — автоматически ставятся на паузу во время просмотра видео.",
+        "Интерактивная Огненная Коза 2027 — Время от времени по экрану пробегает символ 2027 года — Огненная Коза. Нажмите на неё, чтобы она подпрыгнула с искрами, поздравила и весело побежала!",
+        "Быстрый переключатель снежинки — В верхней панели и разделе «Настройки → Тема оформления» добавлен переключатель временной зимней темы с поддержкой prefers-reduced-motion.",
+        "Синхронное обновление ПК и Android v0.20.0 — Обновлены Windows-сборки и HDREZKA-Android-0.20.0.apk с временной анимированной зимней темой и Огненной Козой 2027.",
+        "Temporary Winter Theme 2027 — Festive snowy atmosphere with aurora accents and frosted panels turns on automatically in winter and can be toggled anytime in the Header or Settings.",
+        "Animated Snowfall & Festive Garlands — Smooth multi-layer snowfall and glowing fairy-light garlands along the top edge — automatically paused during video playback.",
+        "Interactive Fire Goat 2027 Mascot — The Fire Goat — symbol of 2027 — periodically trots across the screen. Click it to trigger a fiery leap, spark burst, greeting, and playful sprint!"
+      ]
+    },
+    {
+      "tag": "v0.19.2",
+      "version": "0.19.2",
+      "platform": "desktop",
+      "name": "v0.19.2",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.19.2",
+      "notes": [
+        "Кнопка закрытия сперва выходит из плеера — Первое нажатие на крестик в плеере теперь закрывает фильм или сериал и возвращает на страницу приложения вместо полного выхода.",
+        "Выход из приложения по второму нажатию — Повторное нажатие на крестик уже вне основного плеера закрывает приложение как обычно.",
+        "Сохранение прогресса при закрытии — При выходе из плеера через крестик позиция просмотра, выбранная озвучка и полноэкранный режим корректно сохраняются и сбрасываются.",
+        "Защита в заголовке окна — Кнопка закрытия в верхней панели также проверяет активный плеер и сначала закрывает его, если он открыт.",
+        "Синхронное обновление ПК и Android v0.19.2 — Обновлены Windows-сборки и HDREZKA-Android-0.19.2.apk с двухэтапным закрытием плеера и приложения.",
+        "Close Button Exits Player First — Clicking the X button inside the player now closes the movie or series and returns to the app instead of quitting.",
+        "Second Click Closes the App — Clicking the X button again once outside the main player exits the application as usual.",
+        "Progress Preserved on Close — Exiting the player via X saves watch progress, preserves the selected voiceover, and exits fullscreen cleanly."
+      ]
+    },
+    {
+      "tag": "v0.19.1",
+      "version": "0.19.1",
+      "platform": "desktop",
+      "name": "v0.19.1",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.19.1",
+      "notes": [
+        "Исправлен запуск аниме на проблемных озвучках — Убраны нерабочие плееры VK и CVH на YummyAnime (включая «Табакошка: Мини-аниме»), чтобы видео не зависало на заставке.",
+        "Приоритет прямых HD-потоков Kodik — Озвучки с прямым HD-потоком Kodik автоматически выбираются первыми, а при недоступности срабатывает запасной плеер.",
+        "Обработка ошибок встроенного webview-плеера — Если встроенный плеер не загружается, сразу открывается экран ошибки с быстрым выбором другой озвучки.",
+        "Подсказка о смене озвучки — На странице фильма/сериала, в меню выбора дорожки и на экране ошибки добавлено напоминание попробовать другую озвучку при сбое запуска.",
+        "Синхронное обновление ПК и Android v0.19.1 — Обновлены Windows-сборки и HDREZKA-Android-0.19.1.apk с исправлением аниме-озвучек.",
+        "Fixed Anime Playback on Broken Voiceovers — Filtered out broken VK and CVH players on YummyAnime (including Tabakoshka Mini-Anime) so playback no longer stalls on the splash screen.",
+        "Direct Kodik HD Stream Priority — Voiceovers backed by direct Kodik HD streams are prioritized first, with automatic fallback to working players.",
+        "Embedded Webview Load Error Handling — When an embedded player fails to load, the player now switches to the error screen with quick voiceover switching."
+      ]
+    },
+    {
+      "tag": "v0.19.0",
+      "version": "0.19.0",
+      "platform": "desktop",
+      "name": "v0.19.0",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.19.0",
+      "notes": [
+        "Меню плеера снова снизу по умолчанию — Панель управления и меню плеера возвращены в классическое нижнее положение с открытием всплывающих списков вверх.",
+        "Выбор расположения меню в настройках — В разделе «Настройки → Видеоплеер» добавлен переключатель «Расположение меню плеера» (Снизу / Сверху).",
+        "Единая работа во всех режимах плеера — Выбранное расположение панели применяется как ко встроенному HLS/MP4-плееру, так и ко в��троенным плеерам аниме, VK и Kodik.",
+        "Адаптация под PiP, компактные окна и Android — Меню, всплывающие окна и отступы корректно адаптируются под компактные окна, картинку-в-картинке и безопасные зоны Android.",
+        "Синхронное обновление ПК и Android v0.19.0 — Обновлены Windows-сборки и HDREZKA-Android-0.19.0.apk с классическим нижним меню плеера и настройкой его положения.",
+        "Player Menu Restored to Bottom by Default — The player toolbar and menus are back at the bottom like the classic layout, with popups opening upwards.",
+        "Menu Position Toggle in Settings — Added a \"Player Menu Position\" (Bottom / Top) selector under Settings → Video Player.",
+        "Consistent Across All Player Modes — Applies seamlessly to both the built-in HLS/MP4 player and embedded anime, VK, and Kodik players."
+      ]
+    },
+    {
+      "tag": "v0.18.3",
+      "version": "0.18.3",
+      "platform": "desktop",
+      "name": "v0.18.3",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.18.3",
+      "notes": [
+        "Устранены дубликаты в «Продолжить просмотр» — Сериалы и фильмы больше не дублируются с разными сериями в списке «Продолжить просмотр» и в истории — сохраняется одна карточка с последней просмотренной серией.",
+        "Единая история между зеркалами — Улучшено сопоставление названий с диапазонами сезонов (например, «(1-5 сезон)» и без скобок) между разными источниками и зеркалами.",
+        "Автоочистка старых дублей — Существующие дубликаты в локальной базе ПК, Android-хранилище и при автосинхронизации автоматически объединяются без потери прогресса.",
+        "Надёжное удаление из истории — Удаление карточки из «Продолжить просмотр» очищает все её скрытые дубли по сериям и зеркалам.",
+        "Синхронное обновление ПК и Android v0.18.3 — Обновлены Windows-сборки и HDREZKA-Android-0.18.3.apk с единой дедупликацией истории просмотра.",
+        "Fixed Duplicate Continue Watching Entries — Series and movies no longer appear multiple times with different episodes in Continue Watching and Watch History — a single card tracks your latest episode.",
+        "Cross-Mirror Title Matching — Improved title normalization for season ranges (such as \"(Season 1-5)\") so entries from different mirrors and providers merge cleanly.",
+        "Automatic Legacy Duplicate Cleanup — Existing duplicates in the desktop database, Android storage, and cross-device sync are automatically collapsed without losing progress."
+      ]
+    },
+    {
+      "tag": "v0.18.2",
+      "version": "0.18.2",
+      "platform": "desktop",
+      "name": "v0.18.2",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.18.2",
+      "notes": [
+        "Выход из полноэкранного режима по Escape — В ПК-версии нажатие Escape во время полноэкранного просмотра теперь корректно возвращает плеер в оконный режим, не закрывая видео.",
+        "Защита от случайного закрытия плеера — Устранена гонка событий Chromium при выходе из полноэкранного режима в основном плеере и окне трейлеров, включая удержание клавиши Escape.",
+        "Стабильный выход из нативного Fullscreen — Перехват Escape на уровне главного процесса Electron предотвращает закрытие плеера и при полноэкранном режиме окна через F11.",
+        "Надёжные горячие клавиши плеера — Повторное нажатие Escape после выхода из полного экрана по-прежнему закрывает меню или плеер как ожидается.",
+        "Синхронное обновление ПК и Android v0.18.2 — Обновлены Windows-сборки и HDREZKA-Android-0.18.2.apk с исправленным поведением клавиши Escape в полноэкранном режиме.",
+        "Exit Fullscreen with Escape Key — On PC, pressing Escape while watching in fullscreen now cleanly returns the player to windowed mode instead of closing the video.",
+        "Protection Against Accidental Player Close — Fixed the Chromium fullscreen-exit event race in both the main video player and trailer modal, including held Escape auto-repeat.",
+        "Reliable Native Fullscreen Exit — Main-process Escape interception in Electron prevents closing the player even when the window is in native F11 fullscreen."
+      ]
+    },
+    {
+      "tag": "v0.18.1",
+      "version": "0.18.1",
+      "platform": "desktop",
+      "name": "v0.18.1",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.18.1",
+      "notes": [
+        "Новый дизайн страницы «Смотрим вместе» — Обновлённое лобби в стиле Neon Ember Cinema: выразительная шапка с облачным статусом и удобная двухколоночная сетка для быстрого входа и настройки профиля.",
+        "Удобный вход в комнату и карточка фильма — Быстрый вход по коду или ссылке в одну строку, живой аватар никнейма и атмосферный размытый фон постера в активной комнате.",
+        "Обновлённое расположение в боковом меню — Пункт «Смотрим вместе» перенесён в самый низ категории «Меню», чтобы основные разделы каталога всегда были под рукой.",
+        "Улучшенные диалоги создания и настройки комнаты — Окна создания и настроек комнаты адаптированы под ПК и Android, поддерживают закрытие по клавише Escape и увеличенные сенсорные области.",
+        "Синхронное обновление ПК и Android v0.18.1 — Обновлены Windows-сборки и HDREZKA-Android-0.18.1.apk с новым интерфейсом «Смотрим вместе» и обновлённым меню.",
+        "Watch Together Page Redesign — Refreshed Neon Ember Cinema lobby with a hero header, cloud status pill, and a clean two-column bento grid for quick join and profile setup.",
+        "Streamlined Room Join & Now Playing Card — Single-row join by code or invite link, live nickname avatar badge, and ambient blurred poster backdrop inside active rooms.",
+        "Updated Sidebar Menu Order — Moved Watch Together to the bottom of the Menu section so core catalog categories stay grouped at the top."
+      ]
+    },
+    {
+      "tag": "android-v0.19.2",
+      "version": "0.19.2",
+      "platform": "android",
+      "name": "HDREZKA Android v0.19.2",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.19.2",
+      "notes": [
+        "Кнопка закрытия сперва выходит из плеера — Первое нажатие на крестик в плеере теперь закрывает фильм или сериал и возвращает на страницу приложения вместо полного выхода.",
+        "Выход из приложения по второму нажатию — Повторное нажатие на крестик уже вне основного плеера закрывает приложение как обычно.",
+        "Сохранение прогресса при закрытии — При выходе из плеера через крестик позиция просмотра, выбранная озвучка и полноэкранный режим корректно сохраняются и сбрасываются.",
+        "Защита в заголовке окна — Кнопка закрытия в верхней панели также проверяет активный плеер и сначала закрывает его, если он открыт.",
+        "Синхронное обновление ПК и Android v0.19.2 — Обновлены Windows-сборки и HDREZKA-Android-0.19.2.apk с двухэтапным закрытием плеера и приложения.",
+        "Close Button Exits Player First — Clicking the X button inside the player now closes the movie or series and returns to the app instead of quitting.",
+        "Second Click Closes the App — Clicking the X button again once outside the main player exits the application as usual.",
+        "Progress Preserved on Close — Exiting the player via X saves watch progress, preserves the selected voiceover, and exits fullscreen cleanly."
+      ]
+    },
+    {
+      "tag": "android-v0.19.1",
+      "version": "0.19.1",
+      "platform": "android",
+      "name": "HDREZKA Android v0.19.1",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.19.1",
+      "notes": [
+        "Исправлен запуск аниме на проблемных озвучках — Убраны нерабочие плееры VK и CVH на YummyAnime (включая «Табакошка: Мини-аниме»), чтобы видео не зависало на заставке.",
+        "Приоритет прямых HD-потоков Kodik — Озвучки с прямым HD-потоком Kodik автоматически выбираются первыми, а при недоступности срабатывает запасной плеер.",
+        "Обработка ошибок встроенного webview-плеера — Если встроенный плеер не загружается, сразу открывается экран ошибки с быстрым выбором другой озвучки.",
+        "Подсказка о смене озвучки — На странице фильма/сериала, в меню выбора дорожки и на экране ошибки добавлено напоминание попробовать другую озвучку при сбое запуска.",
+        "Синхронное обновление ПК и Android v0.19.1 — Обновлены Windows-сборки и HDREZKA-Android-0.19.1.apk с исправлением аниме-озвучек.",
+        "Fixed Anime Playback on Broken Voiceovers — Filtered out broken VK and CVH players on YummyAnime (including Tabakoshka Mini-Anime) so playback no longer stalls on the splash screen.",
+        "Direct Kodik HD Stream Priority — Voiceovers backed by direct Kodik HD streams are prioritized first, with automatic fallback to working players.",
+        "Embedded Webview Load Error Handling — When an embedded player fails to load, the player now switches to the error screen with quick voiceover switching."
+      ]
+    },
+    {
+      "tag": "android-v0.18.3",
+      "version": "0.18.3",
+      "platform": "android",
+      "name": "HDREZKA Android v0.18.3",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.18.3",
+      "notes": [
+        "Устранены дубликаты в «Продолжить просмотр» — Сериалы и фильмы больше не дублируются с разными сериями в списке «Продолжить просмотр» и в истории — сохраняется одна карточка с последней просмотренной серией.",
+        "Единая история между зеркалами — Улучшено сопоставление названий с диапазонами сезонов (например, «(1-5 сезон)» и без скобок) между разными источниками и зеркалами.",
+        "Автоочистка старых дублей — Существующие дубликаты в локальной базе ПК, Android-хранилище и при автосинхронизации автоматически объединяются без потери прогресса.",
+        "Надёжное удаление из истории — Удаление карточки из «Продолжить просмотр» очищает все её скрытые дубли по сериям и зеркалам.",
+        "Синхронное обновление ПК и Android v0.18.3 — Обновлены Windows-сборки и HDREZKA-Android-0.18.3.apk с единой дедупликацией истории просмотра.",
+        "Fixed Duplicate Continue Watching Entries — Series and movies no longer appear multiple times with different episodes in Continue Watching and Watch History — a single card tracks your latest episode.",
+        "Cross-Mirror Title Matching — Improved title normalization for season ranges (such as \"(Season 1-5)\") so entries from different mirrors and providers merge cleanly.",
+        "Automatic Legacy Duplicate Cleanup — Existing duplicates in the desktop database, Android storage, and cross-device sync are automatically collapsed without losing progress."
+      ]
+    },
+    {
+      "tag": "android-v0.18.1",
+      "version": "0.18.1",
+      "platform": "android",
+      "name": "HDREZKA Android v0.18.1",
+      "date": "2026-12-14",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.18.1",
+      "notes": [
+        "Новый дизайн страницы «Смотрим вместе» — Обновлённое лобби в стиле Neon Ember Cinema: выразительная шапка с облачным статусом и удобная двухколоночная сетка для быстрого входа и настройки профиля.",
+        "Удобный вход в комнату и карточка фильма — Быстрый вход по коду или ссылке в одну строку, живой аватар никнейма и атмосферный размытый фон постера в активной комнате.",
+        "Обновлённое расположение в боковом меню — Пункт «Смотрим вместе» перенесён в самый низ категории «Меню», чтобы основные разделы каталога всегда были под рукой.",
+        "Улучшенные диалоги создания и настройки комнаты — Окна создания и настроек комнаты адаптированы под ПК и Android, поддерживают закрытие по клавише Escape и увеличенные сенсорные области.",
+        "Синхронное обновление ПК и Android v0.18.1 — Обновлены Windows-сборки и HDREZKA-Android-0.18.1.apk с новым интерфейсом «Смотрим вместе» и обновлённым меню.",
+        "Watch Together Page Redesign — Refreshed Neon Ember Cinema lobby with a hero header, cloud status pill, and a clean two-column bento grid for quick join and profile setup.",
+        "Streamlined Room Join & Now Playing Card — Single-row join by code or invite link, live nickname avatar badge, and ambient blurred poster backdrop inside active rooms.",
+        "Updated Sidebar Menu Order — Moved Watch Together to the bottom of the Menu section so core catalog categories stay grouped at the top."
+      ]
+    },
+    {
+      "tag": "v0.18.0",
+      "version": "0.18.0",
+      "platform": "desktop",
+      "name": "v0.18.0",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.18.0",
+      "notes": [
+        "Модерация комнаты: кик и мут участников — Владелец комнаты может отключать микрофон любому участнику (серверный мут) и выгонять нарушителей прямо из списка участников или плеера.",
+        "Чат и быстрые ответы прямо поверх фильма — Всплывающие сообщения чата появляются во время просмотра, а панель чата открывается в один клик, чтобы сразу читать и отвечать.",
+        "Режимы микрофона: «Всегда слышно» или «По кнопке (PTT)» — Выбирайте постоянную передачу голоса или активацию по удержанию настраиваемой клавиши (Push-to-Talk) и кнопки на экране.",
+        "Громкость участников и автоприглушение фильма — Регулируйте громкость каждого собеседника (0%–200%); когда кто-то говорит, громкость фильма плавно снижается, а после ре��и возвращается в норму.",
+        "Синхронное обновление ПК и Android v0.18.0 — Обновлены Windows-сборки и HDREZKA-Android-0.18.0.apk с полным голосовым управлением и модерацией.",
+        "Room Moderation: Kick & Server-Side Mute — Room hosts can now mute any participant’s microphone (enforced server-side) or kick users directly from the participants list or player.",
+        "In-Player Chat Bubbles & Quick Replies — Live chat messages pop up subtly over the video so everyone can read and reply without leaving playback.",
+        "Voice Modes: Always-On or Push-to-Talk — Switch between open mic and Push-to-Talk with a customizable hotkey and on-screen Hold-to-Talk button."
+      ]
+    },
+    {
+      "tag": "v0.17.4",
+      "version": "0.17.4",
+      "platform": "desktop",
+      "name": "v0.17.4",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.17.4",
+      "notes": [
+        "Двусторонняя синхронизация паузы и перемотки — Теперь по умолчанию все участники комнаты могут ставить на паузу, возобновлять и перематывать видео для всех с мгновенным откликом на обоих устройствах.",
+        "Свой никнейм в «Смотрим вместе» — Добавлено поле для ввода собственного никнейма перед созданием комнаты или входом — имя сохраняется автоматически.",
+        "Надёжная привязка плеера при разной адресации зеркал — Синхронизация воспроизведения стабильно работает на Windows и Android даже при переключении зеркал и озвучек.",
+        "Прямой HLS-поток Kodik и выбор серий — Аниме воспроизводится во встроенном плеере с полной синхронизацией, выбором озвучек и списком серий.",
+        "Синхронное обновление ПК и Android v0.17.4 — Обновлены сборки Windows и HDREZKA-Android-0.17.4.apk с двусторонним управлением паузой/перемоткой и никнеймами.",
+        "Two-Way Pause & Seek Sync for All Participants — Rooms now allow all participants to pause, resume, and seek playback for everyone by default, with tighter snap synchronization.",
+        "Custom Nickname in Watch Together — Added a nickname input right in the Watch Together lobby so you can set your display name before creating or joining a room.",
+        "Resilient Playback Sync Across Mirrors — Player sync now binds reliably across Windows and Android even when streams resolve from different mirror URLs or dubs."
+      ]
+    },
+    {
+      "tag": "v0.17.3",
+      "version": "0.17.3",
+      "platform": "desktop",
+      "name": "v0.17.3",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.17.3",
+      "notes": [
+        "Исправлен вылет плеера аниме и сериалов (ListVideo) — Устранена ошибка «ListVideo is not defined» при открытии плеера в режиме внешнего встраивания для аниме и сериалов.",
+        "Исправлен заголовок меню озвучек — Исправлена локализация кнопки и заголовка списка озвучек в шапке плеера на всех языках.",
+        "Исправлен прямой HLS-поток Kodik и блокировка CVH — Исправлены поля потока (hls/mp4) для прямого воспроизведения Kodik (360p–720p) во встроенном плеере, а заглушка CVH с Рикроллом по-прежнему заблокирована.",
+        "Выбор озвучки и серий в шапке плеера — Выпадающие списки всех озвучек, сезонов и серий работают стабильно на Windows и Android.",
+        "Синхронное обновление ПК и Android v0.17.3 — Обновлены Windows-сборки и HDREZKA-Android-0.17.3.apk с исправлением плеера аниме.",
+        "Fixed Anime & Series Player Crash (ListVideo) — Resolved the \"ListVideo is not defined\" crash when opening the embed player for anime and series.",
+        "Fixed Voiceover Menu Header Label — Corrected the audio track button and dropdown header localization across all supported languages.",
+        "Fixed Direct Kodik HLS & Blocked CVH Rickroll — Fixed stream fields (hls/mp4) so Kodik streams (360p–720p) play natively inside the built-in player while broken CVH Rickroll entries remain blocked."
+      ]
+    },
+    {
+      "tag": "v0.17.2",
+      "version": "0.17.2",
+      "platform": "desktop",
+      "name": "v0.17.2",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.17.2",
+      "notes": [
+        "Прямой HLS-поток Kodik в собственном плеере — Аниме с Kodik теперь извлекается напрямую в чистый HLS-поток (360p–720p) и воспроизводится во встроенном плеере с полной синхронизацией «Смотрим вместе».",
+        "Блокировка заглушки CVH (без Рикролла) — Отключён неисправный плеер iframeCVH на YummyAnime, подменявший серии на сторонний ролик YouTube.",
+        "Выбор озвучки и серий во всех режимах плеера — Добавлены удобные выпадающие списки всех озвучек, сезонов и серий прямо в шапку плеера на Windows и Android.",
+        "Облачный режим «Смотрим вместе» — Комнаты и открытые лобби работают через интернет между Windows и Android без настройки IP и портов.",
+        "Синхронное обновление ПК и Android v0.17.2 — Обновлены Windows-сборки и HDREZKA-Android-0.17.2.apk с прямым потоком Kodik и полной синхронизацией аниме.",
+        "Direct Kodik HLS Playback in Native Player — Kodik anime streams now extract directly to clean HLS (360p–720p) and play inside the built-in player with full Watch Together sync.",
+        "Blocked Broken CVH Rickroll Embed — Filtered out YummyAnime iframeCVH entries that redirected episodes to an unrelated YouTube video.",
+        "Full Voiceover & Episode Pickers in All Player Modes — Added dropdown menus for all dubs, seasons, and episodes right in the player header on both Windows and Android."
+      ]
+    },
+    {
+      "tag": "v0.17.1",
+      "version": "0.17.1",
+      "platform": "desktop",
+      "name": "v0.17.1",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.17.1",
+      "notes": [
+        "Интернет-режим «Смотрим вместе» (без настройки IP и портов) — Комнаты по умолчанию работают через облачный ретранслятор: друзья на Windows и Android подключаются друг к другу из любых сетей и сразу видят открытые лобби.",
+        "Исправлены адреса локальной сети (LAN) — Устранена ошибка «Failed to fetch» при передаче hdrezka-sync:// — адреса в локальной сети теперь корректно преобразуются в http://IP:38472.",
+        "Серверная синхронизация, чат и голос WebRTC — Единый таймкод, чат с реакциями и удалением сообщений, независимый голосовой чат с громкостью участников и личный выбор озвучки и субтитров.",
+        "Очередь просмотра и голосование — Предлагайте фильмы и сериалы из каталога HDREZKA в общую очередь и голосуйте за следующий просмотр.",
+        "Синхронное обновление ПК и Android v0.17.1 — Обновлены Windows-сборки и HDREZKA-Android-0.17.1.apk с глобальными лобби и поддержкой Deep Link.",
+        "Internet Cloud Mode for Watch Together (Zero-Config) — Rooms now connect over the global cloud relay by default so Windows and Android friends across any network can join and see open lobbies immediately.",
+        "Fixed LAN Server URL Normalization — Fixed \"Failed to fetch\" caused by hdrezka-sync:// prefixes — LAN addresses now normalize cleanly to http://IP:38472.",
+        "Authoritative Sync, Chat & WebRTC Voice — Timestamp-based playback sync, live chat with reactions and message deletion, independent WebRTC voice chat, and personal dub/subtitle selection."
+      ]
+    },
+    {
+      "tag": "v0.17.0",
+      "version": "0.17.0",
+      "platform": "desktop",
+      "name": "v0.17.0",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.17.0",
+      "notes": [
+        "Раздел «Смотрим вместе» (HDREZKA Watch Together) — Создавайте открытые или приватные комнаты с паролем, лимитом участников, правами управления и приглашайте друзей по коду или Deep Link (hdrezka://watch/...).",
+        "Серверная синхронизация воспроизведения — Единое время по серверным меткам: синхронизация Play/Pause, перемотки, серий, скорости, автокоррекция рассинхрона, режим паузы при буферизации и переподключение.",
+        "Чат комнаты и голосовой чат WebRTC — Текстовые сообщения в реальном времени с аватарами, быстрыми реакциями и удалением своих сообщений, плюс независимый голосовой чат с регулировкой громкости участников.",
+        "Личные озвучки, субтитры и голосование в очереди — Выбирайте удобную озвучку, субтитры и скорость локально без сбоя синхронизации, предлагайте фильмы и сериалы из каталога HDREZKA и голосуйте за следующий просмотр.",
+        "Watch Together Rooms (HDREZKA Watch Together) — Create public or private rooms with optional passwords, participant limits, playback permissions, and invite friends via room code or Deep Link (hdrezka://watch/...).",
+        "Server-Authoritative Playback Sync — Timestamp-based synchronization for play, pause, seek, episode switches, playback speed, automatic drift correction, optional pause-on-buffering, and reconnect recovery.",
+        "Real-Time Room Chat & WebRTC Voice — Live text chat with avatars, timestamps, quick reactions, message deletion, and notification muting, plus independent WebRTC voice chat with per-participant volume controls.",
+        "Personal Dubs, Subtitles & Watch Queue Voting — Pick your own voiceover, subtitles, and local speed override without breaking room sync, propose titles from the HDREZKA catalog, and vote on what to watch next."
+      ]
+    },
+    {
+      "tag": "android-v0.18.0",
+      "version": "0.18.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.18.0",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.18.0",
+      "notes": [
+        "Модерация комнаты: кик и мут участников — Владелец комнаты может отключать микрофон любому участнику (серверный мут) и выгонять нарушителей прямо из списка участников или плеера.",
+        "Чат и быстрые ответы прямо поверх фильма — Всплывающие сообщения чата появляются во время просмотра, а панель чата открывается в один клик, чтобы сразу читать и отвечать.",
+        "Режимы микрофона: «Всегда слышно» или «По кнопке (PTT)» — Выбирайте постоянную передачу голоса или активацию по удержанию настраиваемой клавиши (Push-to-Talk) и кнопки на экране.",
+        "Громкость участников и автоприглушение фильма — Регулируйте громкость каждого собеседника (0%–200%); когда кто-то говорит, громкость фильма плавно снижается, а после речи возвращается в норму.",
+        "Синхронное обновление ПК и Android v0.18.0 — Обновлены Windows-сборки и HDREZKA-Android-0.18.0.apk с полным голосовым управлением и модерацией.",
+        "Room Moderation: Kick & Server-Side Mute — Room hosts can now mute any participant’s microphone (enforced server-side) or kick users directly from the participants list or player.",
+        "In-Player Chat Bubbles & Quick Replies — Live chat messages pop up subtly over the video so everyone can read and reply without leaving playback.",
+        "Voice Modes: Always-On or Push-to-Talk — Switch between open mic and Push-to-Talk with a customizable hotkey and on-screen Hold-to-Talk button."
+      ]
+    },
+    {
+      "tag": "android-v0.17.4",
+      "version": "0.17.4",
+      "platform": "android",
+      "name": "HDREZKA Android v0.17.4",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.17.4",
+      "notes": [
+        "Двусторонняя синхронизация паузы и перемотки — Теперь по умолчанию все участники комнаты могут ставить на паузу, возобновлять и перематывать видео для всех с мгновенным откликом на обоих устройствах.",
+        "Свой никнейм в «Смотрим вместе» — Добавлено поле для ввода собственного никнейма перед созданием комнаты или входом — имя сохраняется автоматически.",
+        "Надёжная привязка плеера при разной адресации зеркал — Синхронизация воспроизведения стабильно работает на Windows и Android даже при переключении зеркал и озвучек.",
+        "Прямой HLS-поток Kodik и выбор серий — Аниме воспроизводится во встроенном плеере с полной синхронизацией, выбором озвучек и списком серий.",
+        "Синхронное обновление ПК и Android v0.17.4 — Обновлены сборки Windows и HDREZKA-Android-0.17.4.apk с двусторонним управлением паузой/перемоткой и никнеймами.",
+        "Two-Way Pause & Seek Sync for All Participants — Rooms now allow all participants to pause, resume, and seek playback for everyone by default, with tighter snap synchronization.",
+        "Custom Nickname in Watch Together — Added a nickname input right in the Watch Together lobby so you can set your display name before creating or joining a room.",
+        "Resilient Playback Sync Across Mirrors — Player sync now binds reliably across Windows and Android even when streams resolve from different mirror URLs or dubs."
+      ]
+    },
+    {
+      "tag": "android-v0.17.3",
+      "version": "0.17.3",
+      "platform": "android",
+      "name": "HDREZKA Android v0.17.3",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.17.3",
+      "notes": [
+        "Исправлен вылет плеера аниме и сериалов (ListVideo) — Устранена ошибка «ListVideo is not defined» при открытии плеера в режиме внешнего встраивания для аниме и сериалов.",
+        "Исправлен заголовок меню озвучек — Исправлена локализация кнопки и заголовка списка озвучек в шапке плеера на всех языках.",
+        "Исправлен прямой HLS-поток Kodik и блокировка CVH — Исправлены поля потока (hls/mp4) для прямого воспроизведения Kodik (360p–720p) во встроенном плеере, а заглушка CVH с Рикроллом по-прежнему заблокирована.",
+        "Выбор озвучки и серий в шапке плеера — Выпадающие списки всех озвучек, сезонов и серий работают стабильно на Windows и Android.",
+        "Синхронное обновление ПК и Android v0.17.3 — Обновлены Windows-сборки и HDREZKA-Android-0.17.3.apk с исправлением плеера аниме.",
+        "Fixed Anime & Series Player Crash (ListVideo) — Resolved the \"ListVideo is not defined\" crash when opening the embed player for anime and series.",
+        "Fixed Voiceover Menu Header Label — Corrected the audio track button and dropdown header localization across all supported languages.",
+        "Fixed Direct Kodik HLS & Blocked CVH Rickroll — Fixed stream fields (hls/mp4) so Kodik streams (360p–720p) play natively inside the built-in player while broken CVH Rickroll entries remain blocked."
+      ]
+    },
+    {
+      "tag": "android-v0.17.2",
+      "version": "0.17.2",
+      "platform": "android",
+      "name": "HDREZKA Android v0.17.2",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.17.2",
+      "notes": [
+        "Прямой HLS-поток Kodik в собственном плеере — Аниме с Kodik теперь извлекается напрямую в чистый HLS-поток (360p–720p) и воспроизводится во встроенном плеере с полной синхронизацией «Смотрим вместе».",
+        "Блокировка заглушки CVH (без Рикролла) — Отключён неисправный плеер iframeCVH на YummyAnime, подменявший серии на сторонний ролик YouTube.",
+        "Выбор озвучки и серий во всех режимах плеера — Добавлены удобные выпадающие списки всех озвучек, сезонов и серий прямо в шапку плеера на Windows и Android.",
+        "Облачный режим «Смотрим вместе» — Комнаты и открытые лобби работают через интернет между Windows и Android без настройки IP и портов.",
+        "Синхронное обновление ПК и Android v0.17.2 — Обновлены Windows-сборки и HDREZKA-Android-0.17.2.apk с прямым потоком Kodik и полной синхронизацией аниме.",
+        "Direct Kodik HLS Playback in Native Player — Kodik anime streams now extract directly to clean HLS (360p–720p) and play inside the built-in player with full Watch Together sync.",
+        "Blocked Broken CVH Rickroll Embed — Filtered out YummyAnime iframeCVH entries that redirected episodes to an unrelated YouTube video.",
+        "Full Voiceover & Episode Pickers in All Player Modes — Added dropdown menus for all dubs, seasons, and episodes right in the player header on both Windows and Android."
+      ]
+    },
+    {
+      "tag": "android-v0.17.1",
+      "version": "0.17.1",
+      "platform": "android",
+      "name": "HDREZKA Android v0.17.1",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.17.1",
+      "notes": [
+        "Интернет-режим «Смотрим вместе» (без настройки IP и портов) — Комнаты по умолчанию работают через облачный ретранслятор: друзья на Windows и Android подключаются друг к другу из любых сетей и сразу видят открытые лобби.",
+        "Исправлены адреса локальной сети (LAN) — Устранена ошибка «Failed to fetch» при передаче hdrezka-sync:// — адреса в локальной сети теперь корректно преобразуются в http://IP:38472.",
+        "Серверная синхронизация, чат и голос WebRTC — Единый таймкод, чат с реакциями и удалением сообщений, независимый голосовой чат с громкостью участников и личный выбор озвучки и субтитров.",
+        "Очередь просмотра и голосование — Предлагайте фильмы и сериалы из каталога HDREZKA в общую очередь и голосуйте за следующий просмотр.",
+        "Синхронное обновление ПК и Android v0.17.1 — Обновлены Windows-сборки и HDREZKA-Android-0.17.1.apk с глобальными лобби и поддержкой Deep Link.",
+        "Internet Cloud Mode for Watch Together (Zero-Config) — Rooms now connect over the global cloud relay by default so Windows and Android friends across any network can join and see open lobbies immediately.",
+        "Fixed LAN Server URL Normalization — Fixed \"Failed to fetch\" caused by hdrezka-sync:// prefixes — LAN addresses now normalize cleanly to http://IP:38472.",
+        "Authoritative Sync, Chat & WebRTC Voice — Timestamp-based playback sync, live chat with reactions and message deletion, independent WebRTC voice chat, and personal dub/subtitle selection."
+      ]
+    },
+    {
+      "tag": "android-v0.17.0",
+      "version": "0.17.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.17.0",
+      "date": "2026-12-13",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.17.0",
+      "notes": [
+        "Раздел «Смотрим вместе» (HDREZKA Watch Together) — Создавайте открытые или приватные комнаты с паролем, лимитом участников, правами управления и приглашайте друзей по коду или Deep Link (hdrezka://watch/...).",
+        "Серверная синхронизация воспроизведения — Единое время по серверным меткам: синхронизация Play/Pause, перемотки, серий, скорости, автокоррекция рассинхрона, режим паузы при буферизации и переподключение.",
+        "Чат комнаты и голосовой чат WebRTC — Текстовые сообщения в реальном времени с аватарами, быстрыми реакциями и удалением своих сообщений, плюс независимый голосовой чат с регулировкой гр��мкости участников.",
+        "Личные озвучки, субтитры и голосование в очереди — Выбирайте удобную озвучку, субтитры и скорость локально без сбоя синхронизации, предлагайте фильмы и сериалы из каталога HDREZKA и голосуйте за следующий просмотр.",
+        "Watch Together Rooms (HDREZKA Watch Together) — Create public or private rooms with optional passwords, participant limits, playback permissions, and invite friends via room code or Deep Link (hdrezka://watch/...).",
+        "Server-Authoritative Playback Sync — Timestamp-based synchronization for play, pause, seek, episode switches, playback speed, automatic drift correction, optional pause-on-buffering, and reconnect recovery.",
+        "Real-Time Room Chat & WebRTC Voice — Live text chat with avatars, timestamps, quick reactions, message deletion, and notification muting, plus independent WebRTC voice chat with per-participant volume controls.",
+        "Personal Dubs, Subtitles & Watch Queue Voting — Pick your own voiceover, subtitles, and local speed override without breaking room sync, propose titles from the HDREZKA catalog, and vote on what to watch next."
+      ]
+    },
+    {
+      "tag": "v0.16.2",
+      "version": "0.16.2",
+      "platform": "desktop",
+      "name": "v0.16.2",
+      "date": "2026-12-11",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.16.2",
+      "notes": [
+        "Убрана реклама на экране и в озвучке (без Pinco Casino) — Отключён рекламный балансер HDVB с вшитыми логотипами и аудио-вставками казино; приоритет отдан чистым потокам Collaps.",
+        "Авторотация Collaps через рабочий api.kinogram.best — При ошибке 422 на api.datavex.ws / embf.net плеер мгновенно переключается на рабочий узел api.kinogram.best и запоминает его для всех фильмов и сериалов.",
+        "Чистые потоки Collaps напрямую на Kinogo.film и Kinogo.biz — Карточки и плеер Kinogo теперь используют встроенный чистый поток Collaps без баннеров и рекламных вставок.",
+        "Фильтрация рекламных озвучек казино — Если у фильма или сериала есть чистые дорожки, озвучки от казино-студий автоматически отфильтровываются.",
+        "Синхронное обновление ПК и Android v0.16.2 — Обновлены сборки Windows и HDREZKA-Android-0.16.2.apk с поддержкой заголовков api.kinogram.best в прокси и полностью чистым воспроизведением.",
+        "Eliminated On-Screen & Audio Casino Ads (No Pinco Casino) — Disabled ad-bearing HDVB fallback streams that baked casino watermarks and audio ads into video; clean Collaps streams now take priority.",
+        "Automatic Collaps Host Rotation via api.kinogram.best — When api.datavex.ws or embf.net returns HTTP 422, playback instantly rotates to api.kinogram.best and remembers the working host across all titles.",
+        "Direct Ad-Free Collaps Playback on Kinogo.film & Kinogo.biz — Kinogo details and player now extract clean embedded Collaps streams directly without casino banners or audio insertions."
+      ]
+    },
+    {
+      "tag": "v0.16.1",
+      "version": "0.16.1",
+      "platform": "desktop",
+      "name": "v0.16.1",
+      "date": "2026-12-11",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.16.1",
+      "notes": [
+        "Восстановлено воспроизведение на всех зеркалах (HDVB) — Добавлена полная поддержка видео-балансера HDVB (1080p/720p/480p/360p, сезоны, серии и озвучки) с авто-переключением при сбое Cinemar или Collaps (422).",
+        "Новое открытое зеркало Kinogo.biz и двойной резерв — В пул открытых зеркал и mirrors.json добавлено зеркало kinogo.biz с поддержкой разметки .shortstory и авто-переключением поиска между зеркалами Kinogo.",
+        "Мгновенный обход сбойных хостов Collaps (Circuit Breaker) — При ошибках 422/403 на серверах Collaps включается временный кулдаун с мгновенным переходом на рабочий HDVB-поток и авто-восстановлением после починки.",
+        "Исправлен ложный статус «ещё не вышел» для новинок 2026 — Фильмы текущего года на rezka.ac / rezka.ai теперь автоматически подхватывают рабочий поток через кросс-зеркальный HDVB вместо ошибки об отсутствии релиза.",
+        "Синхронное обновление ПК и Android v0.16.1 — Обновлены сборки Windows и HDREZKA-Android-0.16.1.apk с доменно-независимым парсером HDVB и защитой от будущих ротаций зеркал.",
+        "Restored Playback Across All Mirrors (HDVB) — Added full domain-agnostic HDVB balancer support (1080p/720p/480p/360p, seasons, episodes, voiceovers) with automatic failover when Cinemar or Collaps (422) fails.",
+        "New Kinogo.biz Open Mirror & Multi-Mirror Redundancy — Added kinogo.biz to OPENMIRRORSEEDS and mirrors.json with full .shortstory parsing and automatic search failover between Kinogo mirrors.",
+        "Fast Collaps Circuit Breaker (422/403 Cooldown) — When Collaps hosts return 422/403, a short per-host cooldown instantly routes playback to working HDVB streams and auto-recovers once Collaps is back."
+      ]
+    },
+    {
+      "tag": "android-v0.16.2",
+      "version": "0.16.2",
+      "platform": "android",
+      "name": "HDREZKA Android v0.16.2",
+      "date": "2026-12-11",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.16.2",
+      "notes": [
+        "Убрана реклама на экране и в озвучке (без Pinco Casino) — Отключён рекламный балансер HDVB с вшитыми логотипами и аудио-вставками казино; приоритет отдан чистым потокам Collaps.",
+        "Авторотация Collaps через рабочий api.kinogram.best — При ошибке 422 на api.datavex.ws / embf.net плеер мгновенно переключается на рабочий узел api.kinogram.best и запоминает его для всех фильмов и сериалов.",
+        "Чистые потоки Collaps напрямую на Kinogo.film и Kinogo.biz — Карточки и плеер Kinogo теперь используют встроенный чистый поток Collaps без баннеров и рекламных вставок.",
+        "Фильтрация рекламных озвучек казино — Если у фильма или сериала есть чистые дорожки, озвучки от казино-студий автоматически отфильтровываются.",
+        "Синхронное обновление ПК и Android v0.16.2 — Обновлены сборки Windows и HDREZKA-Android-0.16.2.apk с поддержкой заголовков api.kinogram.best в прокси и полностью чистым воспроизведением.",
+        "Eliminated On-Screen & Audio Casino Ads (No Pinco Casino) — Disabled ad-bearing HDVB fallback streams that baked casino watermarks and audio ads into video; clean Collaps streams now take priority.",
+        "Automatic Collaps Host Rotation via api.kinogram.best — When api.datavex.ws or embf.net returns HTTP 422, playback instantly rotates to api.kinogram.best and remembers the working host across all titles.",
+        "Direct Ad-Free Collaps Playback on Kinogo.film & Kinogo.biz — Kinogo details and player now extract clean embedded Collaps streams directly without casino banners or audio insertions."
+      ]
+    },
+    {
+      "tag": "android-v0.16.1",
+      "version": "0.16.1",
+      "platform": "android",
+      "name": "HDREZKA Android v0.16.1",
+      "date": "2026-12-11",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.16.1",
+      "notes": [
+        "Восстановлено воспроизведение на всех зеркалах (HDVB) — Добавлена полная поддержка видео-балансера HDVB (1080p/720p/480p/360p, сезоны, серии и озвучки) с авто-переключением при сбое Cinemar или Collaps (422).",
+        "Новое открытое зеркало Kinogo.biz и двойной резерв — В пул открытых зеркал и mirrors.json добавлено зеркало kinogo.biz с поддержкой разметки .shortstory и авто-переключением поиска между зеркалами Kinogo.",
+        "Мгновенный обход сбойных хостов Collaps (Circuit Breaker) — При ошибках 422/403 на серверах Collaps включается временный кулдаун с мгновенным переходом на рабочий HDVB-поток и авто-восстановлением после починки.",
+        "Исправлен ложный статус «ещё не вышел» для новинок 2026 — Фильмы текущего года на rezka.ac / rezka.ai теперь автоматически подхватывают рабочий поток через кросс-зеркальный HDVB вместо ошибки об отсутствии релиза.",
+        "Синхронное обновление ПК и Android v0.16.1 — Обновлены сборки Windows и HDREZKA-Android-0.16.1.apk с доменно-независимым парсером HDVB и защитой от будущих ротаций зеркал.",
+        "Restored Playback Across All Mirrors (HDVB) — Added full domain-agnostic HDVB balancer support (1080p/720p/480p/360p, seasons, episodes, voiceovers) with automatic failover when Cinemar or Collaps (422) fails.",
+        "New Kinogo.biz Open Mirror & Multi-Mirror Redundancy — Added kinogo.biz to OPENMIRRORSEEDS and mirrors.json with full .shortstory parsing and automatic search failover between Kinogo mirrors.",
+        "Fast Collaps Circuit Breaker (422/403 Cooldown) — When Collaps hosts return 422/403, a short per-host cooldown instantly routes playback to working HDVB streams and auto-recovers once Collaps is back."
+      ]
+    },
+    {
+      "tag": "v0.16.0",
+      "version": "0.16.0",
+      "platform": "desktop",
+      "name": "v0.16.0",
+      "date": "2026-12-10",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.16.0",
+      "notes": [
+        "Кнопки окна в плеере при просмотре — В верхнюю панель плеера (включая встроенный плеер, загрузку и ошибки) добавлены кнопки свернуть, развернуть и закрыть окно.",
+        "Автоперевод описаний, жанров и метаданных — Описания фильмов и сериалов, страны, длительность, режиссёры и актёры автоматически переводятся на язык интерфейса (RU / UK / EN).",
+        "Точный подбор озвучки под язык интерфейса — Исправлена маршрутизация кросс-зеркальных озвучек (Kinogo / Collaps / Kinobase) и очищены лишние суффиксы «HD Rezka» в названиях.",
+        "Улучшен перевод названий без смешанных сбоев — Батч-перевод названий теперь группируется по исходному языку и не кэширует сетевые сбои, переводя каждый заголовок корректно.",
+        "Синхронное обновление ПК и Android v0.16.0 — Обновлены сборки Windows и HDREZKA-Android-0.16.0.apk с полным переводом карточек и удобным управлением окном плеера.",
+        "Desktop Window Controls Inside the Video Player — Added Minimize, Maximize/Restore, and Close Window buttons to the player top bar (including embedded player, loading, and error overlays).",
+        "Auto-Translated Descriptions, Genres & Metadata — Movie and series synopses, countries, durations, directors, and cast lists now automatically translate to your interface language (RU / UK / EN).",
+        "Accurate Voiceover Routing for UI Language — Fixed cross-mirror voiceover routing (Kinogo / Collaps / Kinobase) and stripped mirror \"HD Rezka\" suffixes from movie titles."
+      ]
+    },
+    {
+      "tag": "android-v0.16.0",
+      "version": "0.16.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.16.0",
+      "date": "2026-12-10",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.16.0",
+      "notes": [
+        "Кнопки окна в плеере при просмотре — В верхнюю панель плеера (включая встроенный плеер, загрузку и ошибки) добавлены кнопки свернуть, развернуть и закрыть окно.",
+        "Автоперевод описаний, жанров и метаданных — Описания фильмов и сериалов, страны, длительность, режиссёры и актёры автоматически переводятся на язык интерфейса (RU / UK / EN).",
+        "Точный подбор озвучки под язык интерфейса — Исправлена маршрутизация кросс-зеркальных озвучек (Kinogo / Collaps / Kinobase) и очищены лишние суффиксы «HD Rezka» в названиях.",
+        "Улучшен перевод названий без смешанных сбоев — Батч-перевод названий теперь группируется по исходному языку и не кэширует сетевые сбои, переводя каждый заголовок корректно.",
+        "Синхронное обновление ПК и Android v0.16.0 — Обновлены сборки Windows и HDREZKA-Android-0.16.0.apk с полным переводом карточек и удобным управлением окном плеера.",
+        "Desktop Window Controls Inside the Video Player — Added Minimize, Maximize/Restore, and Close Window buttons to the player top bar (including embedded player, loading, and error overlays).",
+        "Auto-Translated Descriptions, Genres & Metadata — Movie and series synopses, countries, durations, directors, and cast lists now automatically translate to your interface language (RU / UK / EN).",
+        "Accurate Voiceover Routing for UI Language — Fixed cross-mirror voiceover routing (Kinogo / Collaps / Kinobase) and stripped mirror \"HD Rezka\" suffixes from movie titles."
+      ]
+    },
+    {
+      "tag": "v0.15.8",
+      "version": "0.15.8",
+      "platform": "desktop",
+      "name": "v0.15.8",
+      "date": "2026-12-06",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.15.8",
+      "notes": [
+        "Убрана встроенная видеореклама (Lift / liftapp.ink) из потока — Плеер на ПК и Android теперь полностью проходит официальную CDN-авторизацию Collaps, устраняя рекламные видеовставки внутри фильмов и сериалов.",
+        "Защита от рекламной подмены на резервных CDN — Токен источника и шифрование запросов /x-en-x/ работают для всех видео- и аудиодорожек с автоматической коррекцией системного времени.",
+        "Корректные заголовки для всех зеркал Collaps — Добавлена поддержка Referer/Origin для delivembed.cc и резервный откат при нестандартных ответах CDN без прерывания просмотра.",
+        "Обновлён встроенный блокировщик рекламы — Расширен список фильтруемых рекламных доменов (distribrey.com, agl007.site, liftapp.ink, lift3.ws) во встроенном браузере.",
+        "Синхронное обновление ПК и Android v0.15.8 — Обновлены сборки Windows и HDREZKA-Android-0.15.8.apk с чистыми потоками без рекламных перебивок.",
+        "Removed Injected Lift / liftapp.ink Stream Video Ads — PC and Android players now complete full Collaps CDN authentication, eliminating mid-stream video ad slides in movies and series.",
+        "Ad-Substitution Protection Across Failover CDNs — Dynamic stream tokens and /x-en-x/ request encoding apply across video and audio tracks with automatic device clock-skew correction.",
+        "Proper Headers for All Collaps Mirrors — Added Referer/Origin support for delivembed.cc and a safe plain-URL fallback if a CDN responds unexpectedly."
+      ]
+    },
+    {
+      "tag": "v0.15.7",
+      "version": "0.15.7",
+      "platform": "desktop",
+      "name": "v0.15.7",
+      "date": "2026-12-06",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.15.7",
+      "notes": [
+        "Исправлена авторизация Google Диска на Android — Вход через Chrome Custom Tabs с фоновой защитой OAuth-сервера и авто-возвратом в приложение полностью устраняет ошибку ERRCONNECTIONREFUSED на 127.0.0.1.",
+        "Выбор скорости воспроизведения (0.5x–2x) на Android — Кнопка выбора скорости теперь всегда доступна на телефонах и планшетах в портретной и альбомной ориентации, как на ПК.",
+        "Сохранение скорости между сериями и качеством — Выбранная скорость воспроизведения автоматически применяется при загрузке метаданных, старте HLS-потока и переключении качества.",
+        "Прокручиваемое меню скорости в альбомном режиме — На небольших экранах в альбомной ориентации меню скорости плавно прокручивается и не обрезается.",
+        "Синхронное обновление ПК и Android v0.15.7 — Обновлены сборки Windows и HDREZKA-Android-0.15.7.apk с общей синхронизацией просмотра.",
+        "Fixed Google Drive Authorization on Android — Sign-in via Chrome Custom Tabs with foreground OAuth server keep-alive and automatic return to the app eliminates ERRCONNECTIONREFUSED on 127.0.0.1.",
+        "Playback Speed Selector (0.5x–2x) on Android — The speed selector button is now always accessible on phones and tablets in both portrait and landscape modes, matching PC.",
+        "Persistent Speed Across Episodes & Quality Changes — Your chosen playback speed is automatically re-applied on metadata load, HLS playback start, and quality switching."
+      ]
+    },
+    {
+      "tag": "android-v0.15.8",
+      "version": "0.15.8",
+      "platform": "android",
+      "name": "HDREZKA Android v0.15.8",
+      "date": "2026-12-06",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.15.8",
+      "notes": [
+        "Убрана встроенная видеореклама (Lift / liftapp.ink) из потока — Плеер на ПК и Android теперь полностью проходит официальную CDN-авторизацию Collaps, устраняя рекламные видеовставки внутри фильмов и сериалов.",
+        "Защита от рекламной подмены на резервных CDN — Токен источника и шифрование запросов /x-en-x/ работают для всех видео- и аудиодорожек с автоматической коррекцией системного времени.",
+        "Корректные заголовки для всех зеркал Collaps — Добавлена поддержка Referer/Origin для delivembed.cc и резервный откат при нестандартных ответах CDN без прерывания просмотра.",
+        "Обновлён встроенный блокировщик рекламы — Расширен список фильтруемых рекламных доменов (distribrey.com, agl007.site, liftapp.ink, lift3.ws) во встроенном браузере.",
+        "Синхронное обновление ПК и Android v0.15.8 — Обновлены сборки Windows и HDREZKA-Android-0.15.8.apk с чистыми потоками без рекламных перебивок.",
+        "Removed Injected Lift / liftapp.ink Stream Video Ads — PC and Android players now complete full Collaps CDN authentication, eliminating mid-stream video ad slides in movies and series.",
+        "Ad-Substitution Protection Across Failover CDNs — Dynamic stream tokens and /x-en-x/ request encoding apply across video and audio tracks with automatic device clock-skew correction.",
+        "Proper Headers for All Collaps Mirrors — Added Referer/Origin support for delivembed.cc and a safe plain-URL fallback if a CDN responds unexpectedly."
+      ]
+    },
+    {
+      "tag": "android-v0.15.7",
+      "version": "0.15.7",
+      "platform": "android",
+      "name": "HDREZKA Android v0.15.7",
+      "date": "2026-12-06",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.15.7",
+      "notes": [
+        "Исправлена авторизация Google Диска на Android — Вход через Chrome Custom Tabs с фоновой защитой OAuth-сервера и авто-возвратом в приложение полностью устраняет ошибку ERRCONNECTIONREFUSED на 127.0.0.1.",
+        "Выбор скорости воспроизведения (0.5x–2x) на Android — Кнопка выбора скорости теперь всегда доступна на телефонах и планшетах в портретной и альбомной ориентации, как на ПК.",
+        "Сохранение скорости между сериями и качеством — Выбранная скорость воспроизведения автоматически применяется при загрузке метаданных, старте HLS-потока и переключении качества.",
+        "Прокручиваемое меню скорости в альбомном режиме — На небольших экранах в альбомной ориентации меню скорости плавно прокручивается и не обрезается.",
+        "Синхронное обновление ПК и Android v0.15.7 — Обновлены сборки Windows и HDREZKA-Android-0.15.7.apk с общей синхронизацией просмотра.",
+        "Fixed Google Drive Authorization on Android — Sign-in via Chrome Custom Tabs with foreground OAuth server keep-alive and automatic return to the app eliminates ERRCONNECTIONREFUSED on 127.0.0.1.",
+        "Playback Speed Selector (0.5x–2x) on Android — The speed selector button is now always accessible on phones and tablets in both portrait and landscape modes, matching PC.",
+        "Persistent Speed Across Episodes & Quality Changes — Your chosen playback speed is automatically re-applied on metadata load, HLS playback start, and quality switching."
+      ]
+    },
+    {
+      "tag": "v0.15.6",
+      "version": "0.15.6",
+      "platform": "desktop",
+      "name": "v0.15.6",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.15.6",
+      "notes": [
+        "Единый слайдер громкости в плеере трейлеров — Ползунок громкости в окне трейлера приведён к точному виду основного плеера «Neon Ember Cinema» — с градиентным треком, индикатором процентов и поддержкой светлой темы.",
+        "Воспроизведение Collaps (api.datavex.ws) и раздел «Эротика 18+» — Сохранена полная поддержка обновлённого домена балансера, сортировки, поджанров и фильтра по году на ПК и Android.",
+        "Встроенный HLS-плеер трейлеров (без YouTube) — Трейлеры воспроизводятся прямо в нативном плеере приложения с управлением с клавиатуры и полноэкранным режимом.",
+        "Надёжное запоминание озвучки и подсказка по выбору — Выбранная озвучка сохраняется между зеркалами, а подсказка анализирует все доступные дорожки тайтла.",
+        "Синхронное обновление ПК и Android v0.15.6 — Обновлены сборки Windows и HDREZKA-Android-0.15.6.apk с общей синхронизацией просмотра.",
+        "Unified Volume Slider in Trailer Player — Updated the trailer volume slider to match the main Neon Ember Cinema player with the fiery gradient track, percentage readout, and light-theme protection.",
+        "Collaps (api.datavex.ws) Playback & \"Erotica 18+\" Catalog — Includes full support for the rotated Collaps domain, sorting, sub-genres, and year filtering on both PC and Android.",
+        "Native In-App HLS Trailer Player (Zero YouTube) — Trailers play directly in the native app player with keyboard shortcuts and fullscreen support."
+      ]
+    },
+    {
+      "tag": "v0.15.5",
+      "version": "0.15.5",
+      "platform": "desktop",
+      "name": "v0.15.5",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.15.5",
+      "notes": [
+        "Исправлен раздел и жанр «Эротика 18+» (включая фильтр по году) — Каталог «Эротика 18+» работает на актуальном источнике с полной выдачей фильмов и сериалов, сортировкой, поджанрами и фильтром по году.",
+        "Воспроизведение Collaps (api.datavex.ws) на ПК и Android — Добавлена поддержка обновлённого домена балансера (api.datavex.ws) с корректными заголовками Referer/Origin в десктопном окне и Android StreamProxyServer.",
+        "Корректные ссылки и постеры при делегировании зеркал — Относительные ссылки и постеры карточек 18+ всегда резолвятся относительно целевого зеркала rezka.ac, не ломаясь при активном Kinogo или HDStudio.",
+        "Исключены нерабочие анонсы и исправлена пагинация — Из выдачи 18+ убраны пустые карточки анонсов (/announce/), а прокрутка страниц теперь точно останавливается на последней странице.",
+        "Синхронное обновление ПК и Android v0.15.5 — Обновлены сборки Windows и HDREZKA-Android-0.15.5.apk с общей синхронизацией просмотра.",
+        "Fixed \"Erotica 18+\" Catalog & Year Filter — The 18+ catalog runs on a working source with full movie and series listings, proper sorting, sub-genres, and year filtering.",
+        "Collaps (api.datavex.ws) Playback on PC & Android — Added support for the rotated Collaps domain (api.datavex.ws) with proper Referer/Origin headers in both desktop window and Android StreamProxyServer.",
+        "Accurate Links & Posters on Cross-Mirror Delegation — Relative links and posters on delegated 18+ cards now resolve against rezka.ac instead of breaking when Kinogo or HDStudio is active."
+      ]
+    },
+    {
+      "tag": "v0.15.4",
+      "version": "0.15.4",
+      "platform": "desktop",
+      "name": "v0.15.4",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.15.4",
+      "notes": [
+        "Исправлен раздел и жанр «Эротика 18+» — Каталог «Эротика 18+» переведён на рабочий источник с полной выдачей фильмов и сериалов, корректной сортировкой и фильтрацией по поджанрам.",
+        "Восстановлено воспроизведение через плеер Collaps — Добавлена поддержка обновлённого домена балансера (api.datavex.ws) с корректными заголовками Referer/Origin и загрузкой HLS-потоков.",
+        "Полные страницы в «Фильмы → Эротика 18+» — Карточки фильмов 18+ больше не теряются из-за ошибочной разметки зеркала и загружаются полными страницами с точным определением типа.",
+        "Исключены нерабочие анонсы и исправлена пагинация — Из выдачи 18+ убраны пустые карточки анонсов (/announce/), а прокрутка страниц теперь точно останавливается на последней странице.",
+        "Синхронное обновление ПК и Android v0.15.4 — Обновлены сборки Windows и HDREZKA-Android-0.15.4.apk с общей синхронизацией просмотра.",
+        "Fixed \"Erotica 18+\" Section & Genre Catalog — Switched the 18+ catalog to a working source with full movie and series listings, proper sorting, and sub-genre filtering.",
+        "Restored Collaps Player Playback — Added support for the rotated Collaps embed domain (api.datavex.ws) with proper Referer/Origin headers and HLS stream loading.",
+        "Full Pages in \"Movies → Erotica 18+\" — 18+ movie cards are no longer misclassified by mirror HTML markup and load as full pages with accurate content-type detection."
+      ]
+    },
+    {
+      "tag": "v0.15.3",
+      "version": "0.15.3",
+      "platform": "desktop",
+      "name": "v0.15.3",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.15.3",
+      "notes": [
+        "Фирменный встроенный плеер трейлеров (без YouTube) — Трейлеры теперь проигрываются в собственном HLS-плеере приложения «Neon Ember Cinema» с управлением с клавиатуры, громкостью и полным экраном — без чужого YouTube-плеера.",
+        "Исправлено открытие политики конфиденциальности — Окно политики конфиденциальности и окно трейлера открываются через портал строго по центру экрана без прокрутки.",
+        "Анализ всех доступных озвучек для каждого фильма — Подсказка «Не знаешь, какую озвучку выбрать?» анализирует и показывает рейтинг всех озвучек тайтла с распределением на 100%.",
+        "Надёжное запоминание озвучки между зеркалами — Выбранная озвучка сохраняется отдельно для каждого фильма и автоматически восстанавливается при смене зеркала.",
+        "Синхронное обновление ПК и Android v0.15.3 — Обновлены сборки Windows и HDREZKA-Android-0.15.3.apk с общей синхронизацией просмотра.",
+        "Native In-App Trailer Player (Zero YouTube) — Trailers now play directly inside our own Neon Ember Cinema HLS player with keyboard shortcuts, volume, and fullscreen — no third-party YouTube iframe.",
+        "Fixed Privacy Policy Modal Visibility — Both the Privacy Policy and Trailer modals render via a document.body portal dead-center in the viewport with no scrolling.",
+        "Full Analysis of All Available Voiceovers — The \"Not sure which voiceover to pick?\" helper analyzes and ranks every available voiceover for the title across a 100% breakdown."
+      ]
+    },
+    {
+      "tag": "v0.15.2",
+      "version": "0.15.2",
+      "platform": "desktop",
+      "name": "v0.15.2",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.15.2",
+      "notes": [
+        "Встроенный плеер трейлеров точно по центру без скролла — Окно трейлера теперь открывается строго по центру экрана, полностью помещается на любом мониторе и выглядит как нативный плеер приложения без лишних кнопок YouTube.",
+        "Исправлено открытие политики конфиденциальности — Окно политики конфиденциальности перенесено в портал document.body и всегда корректно открывается по центру экрана из Настроек.",
+        "Анализ всех доступных озвучек для каждого фильма — Подсказка «Не знаешь, какую озвучку выбрать?» анализирует и показывает рейтинг всех озвучек тайтла с распределением на 100%.",
+        "Надёжное запоминание озвучки между зеркалами — Выбранная озвучка сохраняется отдельно для каждого фильма и автоматически восстанавливается при смене зеркала.",
+        "Синхронное обновление ПК и Android v0.15.2 — Обновлены сборки Windows и HDREZKA-Android-0.15.2.apk с общей синхронизацией просмотра.",
+        "Centered In-App Trailer Player Without Scrolling — The trailer modal now opens dead-center in the viewport, fits any screen without scrolling, and hides external YouTube chrome for a native in-app experience.",
+        "Fixed Privacy Policy Modal Visibility — The Privacy Policy modal now renders via a document.body portal so it always opens centered in the viewport from Settings.",
+        "Full Analysis of All Available Voiceovers — The \"Not sure which voiceover to pick?\" helper analyzes and ranks every available voiceover for the title across a 100% breakdown."
+      ]
+    },
+    {
+      "tag": "v0.15.1",
+      "version": "0.15.1",
+      "platform": "desktop",
+      "name": "v0.15.1",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.15.1",
+      "notes": [
+        "Исправлена ошибка 153 в плеере трейлеров YouTube — Встроенный просмотр трейлеров на странице фильма теперь передаёт корректный внешний HTTPS-Referer и запускается без ошибки 153.",
+        "Анализ ВСЕХ доступных озвучек для каждого фильма — Подсказка «Не знаешь, какую озвучку выбрать?» теперь анализирует и показывает рейтинг всех озвучек тайтла с распределением долей на 100%.",
+        "Надёжное запоминание озвучки между зеркалами — Выбранная озвучка сохраняется отдельно для каждого фильма и автоматически восстанавливается при смене зеркала.",
+        "Политика конфиденциальности внутри приложения — Полный текст политики конфиденциальности доступен в Настройках (как на официальном сайте) с описанием Google Drive Sync.",
+        "Синхронное обновление ПК и Android v0.15.1 — Обновлены сборки Windows и HDREZKA-Android-0.15.1.apk с общей синхронизацией просмотра.",
+        "Fixed YouTube Error 153 in Trailer Player — Embedded trailer playback on the movie page now sends a valid external HTTPS Referer and plays cleanly without Error 153.",
+        "Full Analysis of ALL Available Voiceovers — The \"Not sure which voiceover to pick?\" helper now analyzes and ranks every available voiceover for the title across a 100% breakdown.",
+        "Reliable Cross-Mirror Voiceover Memory — Your chosen dub is remembered per title and automatically restored even after switching mirrors."
+      ]
+    },
+    {
+      "tag": "v0.15.0",
+      "version": "0.15.0",
+      "platform": "desktop",
+      "name": "v0.15.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.15.0",
+      "notes": [
+        "Просмотр трейлеров прямо на странице фильма — Добавлена кнопка «Трейлер» со встроенным плеером и автоматическим поиском официального трейлера на YouTube.",
+        "Надёжное запоминание озвучки между зеркалами — Выбранная озвучка сохраняется отдельно для каждого фильма и автоматически подбирается даже после смены зеркала.",
+        "Подсказка «Не знаешь, какую озвучку выбрать?» — Показывает топ популярных озвучек именно для этого фильма на основе отзывов зрителей, рейтингов и студий.",
+        "Политика конфиденциальности внутри приложения — Добавлен полный текст политики конфиденциальности в Настройках (как на официальном сайте) с информацией о Google Drive Sync.",
+        "Синхронное обновление ПК и Android v0.15.0 — Все новые функции доступны на Windows и в HDREZKA-Android-0.15.0.apk с общей синхронизацией просмотра.",
+        "Watch Trailers Right on the Movie Page — Added a \"Trailer\" button with an embedded player and automatic official YouTube trailer lookup.",
+        "Reliable Cross-Mirror Voiceover Memory — Your chosen dub is remembered per title and automatically restored even after switching mirrors.",
+        "\"Not sure which voiceover to pick?\" Helper — Shows the most popular voiceovers for the current title based on viewer reviews, popularity, and top studios."
+      ]
+    },
     {
       "tag": "v0.14.0",
       "version": "0.14.0",
@@ -11,9 +1284,14 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.14.0",
       "notes": [
-        "Увеличенный установщик Windows «Neon Ember Cinema» (v0.14.0) — Окно установщика увеличено до 760×520 с карточками возможностей, крупной 2×-графикой и адаптивным масштабированием DPI.",
-        "Синхронное обновление ПК и Android v0.14.0 — Обновлённый фирменный установщик Windows и APK HDREZKA-Android-0.14.0.apk.",
-        "Larger \"Neon Ember Cinema\" Windows Installer (v0.14.0) — Installer window enlarged to 760×520 with dark-glass feature cards, crisp 2x artwork, and DPI-aware layout."
+        "Увеличенный установщик Windows «Neon Ember Cinema» (v0.14.0) — Окно установщика увеличено до 760×520 с карточками возможностей, крупной графикой и адаптивным масштабированием DPI.",
+        "Фирменное оформление и неоновый прогресс-бар — Добавлены высокочёткие боковые баннеры, заголовок с логотипом HDREZKA и плавный прогресс-бар в фирменном градиенте Ember.",
+        "Единый экран выбора папки и ярлыков — Выбирайте папку установки с отображением свободного места на диске, а также создание ярлыков на рабочем столе и в меню «Пуск».",
+        "Полная локализация мастера (RU / UK / EN) — Все шаги установки и удаления переведены на русский, украинский и английский языки с сохранением тихого автообновления.",
+        "Синхронное обновление ПК и Android v0.14.0 — Обновлённый фирменный установщик Windows и APK HDREZKA-Android-0.14.0.apk с общей синхронизацией просмотра.",
+        "Larger \"Neon Ember Cinema\" Windows Installer (v0.14.0) — Installer window enlarged to 760×520 with dark-glass feature cards, crisp 2x artwork, and DPI-aware layout.",
+        "Custom High-DPI Artwork & Ember Progress Bar — Includes crisp 2x HDREZKA sidebar banners, branded header logo artwork, and a crimson-ember installation progress bar.",
+        "Unified Folder & Shortcut Options Screen — Pick your install folder with live drive space readout and toggle Desktop and Start Menu shortcuts from a single clean step."
       ]
     },
     {
@@ -29,11 +1307,238 @@
         "Фирменное оформление и неоновый прогресс-бар — Добавлены высокочёткие боковые баннеры, заголовок с логотипом HDREZKA и плавный прогресс-бар в фирменном градиенте Ember.",
         "Единый экран выбора папки и ярлыков — Выбирайте папку установки с отображением свободного места на диске, а также создание ярлыков на рабочем столе и в меню «Пуск».",
         "Полная локализация мастера (RU / UK / EN) — Все шаги установки и удаления переведены на русский, украинский и английский языки с сохранением тихого автообновления.",
-        "Синхронное обновление ПК и Android v0.13.0 — Обновлённый фирменный установщик Windows и APK HDREZKA-Android-0.13.0.apk.",
+        "Синхронное обновление ПК и Android v0.13.0 — Обновлённый фирменный установщик Windows и APK HDREZKA-Android-0.13.0.apk с общей синхронизацией просмотра.",
         "Branded \"Neon Ember Cinema\" Windows Installer (v0.13.0) — Both setup and uninstaller now feature a dark obsidian-velvet UI with native Windows 10/11 dark titlebar and frame support.",
         "Custom High-DPI Artwork & Ember Progress Bar — Includes crisp 2x HDREZKA sidebar banners, branded header logo artwork, and a crimson-ember installation progress bar.",
-        "Unified Folder & Shortcut Options Screen — Pick your install folder with live drive space readout and toggle Desktop and Start Menu shortcuts from a single clean step.",
-        "Full RU / UK / EN Wizard Localization — Every setup and uninstall page is localized in Russian, Ukrainian, and English while preserving silent one-click auto-updates."
+        "Unified Folder & Shortcut Options Screen — Pick your install folder with live drive space readout and toggle Desktop and Start Menu shortcuts from a single clean step."
+      ]
+    },
+    {
+      "tag": "v0.12.0",
+      "version": "0.12.0",
+      "platform": "desktop",
+      "name": "v0.12.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.12.0",
+      "notes": [
+        "Запоминание выбранной озвучки (v0.12.0) — Программа автоматически запоминает озвучку, в которой вы смотрели фильм или сериал, и включает её при продолжении просмотра.",
+        "Мгновенное продолжение из истории и карточки — При нажатии «Продолжить просмотр» с главной страницы, из истории или карточки сериала сразу выбирается последняя использованная дорожка.",
+        "Сохранение озвучки при переключении зеркал — Если основное зеркало сменилось на другое, приложение подберёт ту же студию озвучки по названию.",
+        "Обмен выбранной озвучкой между ПК и Android — Запомненная дорожка сохраняется в истории просмотров и передаётся через автосинхронизацию между устройствами.",
+        "Синхронное обновление ПК и Android v0.12.0 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.12.0.apk с запоминанием выбранной озвучки.",
+        "Remembered Voiceover Per Title (v0.12.0) — The app automatically remembers the voiceover you watched a movie or series in and restores it when resuming playback.",
+        "Seamless Resume from History & Details — Continuing playback from Home, Watch History, or the title page automatically picks your last used audio track and episodes.",
+        "Cross-Mirror Voiceover Matching — When switching to another mirror, the app matches your remembered voiceover studio by name without losing your choice."
+      ]
+    },
+    {
+      "tag": "v0.11.0",
+      "version": "0.11.0",
+      "platform": "desktop",
+      "name": "v0.11.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.11.0",
+      "notes": [
+        "Двойной тап и настройка шага перемотки (v0.11.0) — На Android двойной тап слева или справа перематывает видео на 10 секунд (повторные нажатия суммируются). Интервал 5–60 сек можно настроить в Настройках видеоплеера.",
+        "Удержание 2x и горизонтальная перемотка по экрану — Зажмите экран пальцем для ускорения воспроизведения в 2x или проведите по экрану влево/вправо для плавной перемотки с превью времени.",
+        "Вертикальные свайпы в плеере на Android — Свайп вверх переводит плеер в полноэкранный альбомный режим, а свайп вниз выходит из полного экрана или сворачивает плеер.",
+        "Точная перемотка по красной шкале времени — Увеличенная сенсорная область ползунка и всплывающее окно точного таймкода при перетаскивании полосы прокрутки.",
+        "Синхронное обновление ПК и Android v0.11.0 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.11.0.apk с поддержкой жестов и улучшенной эргономикой.",
+        "Double-Tap Seek & Configurable Step (v0.11.0) — On Android, double-tap the left or right side of the video to seek 10 seconds (consecutive taps accumulate). Adjust the interval (5–60 sec) in Playback settings.",
+        "Hold for 2x Speed & Horizontal Screen Scrubbing — Press and hold on the screen for 2x playback speed, or drag horizontally across the video for smooth scrubbing with a live time preview.",
+        "Vertical Swipe Gestures on Android — Swipe up to enter landscape fullscreen mode, or swipe down to exit fullscreen and collapse the player."
+      ]
+    },
+    {
+      "tag": "android-v0.15.6",
+      "version": "0.15.6",
+      "platform": "android",
+      "name": "HDREZKA Android v0.15.6",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.15.6",
+      "notes": [
+        "Единый слайдер громкости в плеере трейлеров — Ползунок громкости в окне трейлера приведён к точному виду основного плеера «Neon Ember Cinema» — с градиентным треком, индикатором процентов и поддержкой светлой темы.",
+        "Воспроизведение Collaps (api.datavex.ws) и раздел «Эротика 18+» — Сохранена полная поддержка обновлённого домена балансера, сортировки, поджанров и фильтра по году на ПК и Android.",
+        "Встроенный HLS-плеер трейлеров (без YouTube) — Трейлеры воспроизводятся прямо в нативном плеере приложения с управлением с клавиатуры и полноэкранным режимом.",
+        "Надёжное запоминание озвучки и подсказка по выбору — Выбранная озвучка сохраняется между зеркалами, а подсказка анализирует все доступные дорожки тайтла.",
+        "Синхронное обновление ПК и Android v0.15.6 — Обновлены сборки Windows и HDREZKA-Android-0.15.6.apk с общей синхронизацией просмотра.",
+        "Unified Volume Slider in Trailer Player — Updated the trailer volume slider to match the main Neon Ember Cinema player with the fiery gradient track, percentage readout, and light-theme protection.",
+        "Collaps (api.datavex.ws) Playback & \"Erotica 18+\" Catalog — Includes full support for the rotated Collaps domain, sorting, sub-genres, and year filtering on both PC and Android.",
+        "Native In-App HLS Trailer Player (Zero YouTube) — Trailers play directly in the native app player with keyboard shortcuts and fullscreen support."
+      ]
+    },
+    {
+      "tag": "android-v0.15.4",
+      "version": "0.15.4",
+      "platform": "android",
+      "name": "HDREZKA Android v0.15.4",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.15.4",
+      "notes": [
+        "Исправлен раздел и жанр «Эротика 18+» — Каталог «Эротика 18+» переведён на рабочий источник с полной выдачей фильмов и сериалов, корректной сортировкой и фильтрацией по поджанрам.",
+        "Восстановлено воспроизведение через плеер Collaps — Добавлена поддержка обновлённого домена балансера (api.datavex.ws) с корректными заголовками Referer/Origin и загрузкой HLS-потоков.",
+        "Полные страницы в «Фильмы → Эротика 18+» — Карточки фильмов 18+ больше не теряются из-за ошибочной разметки зеркала и загружаются полными страницами с точным определением типа.",
+        "Исключены нерабочие анонсы и исправлена пагинация — Из выдачи 18+ убраны пустые карточки анонсов (/announce/), а прокрутка страниц теперь точно останавливается на последней странице.",
+        "Синхронное обновление ПК и Android v0.15.4 — Обновлены сборки Windows и HDREZKA-Android-0.15.4.apk с общей синхронизацией просмотра.",
+        "Fixed \"Erotica 18+\" Section & Genre Catalog — Switched the 18+ catalog to a working source with full movie and series listings, proper sorting, and sub-genre filtering.",
+        "Restored Collaps Player Playback — Added support for the rotated Collaps embed domain (api.datavex.ws) with proper Referer/Origin headers and HLS stream loading.",
+        "Full Pages in \"Movies → Erotica 18+\" — 18+ movie cards are no longer misclassified by mirror HTML markup and load as full pages with accurate content-type detection."
+      ]
+    },
+    {
+      "tag": "android-v0.15.3",
+      "version": "0.15.3",
+      "platform": "android",
+      "name": "HDREZKA Android v0.15.3",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.15.3",
+      "notes": [
+        "Фирменный встроенный плеер трейлеров (без YouTube) — Трейлеры теперь проигрываются в собственном HLS-плеере приложения «Neon Ember Cinema» с управлением с клавиатуры, громкостью и полным экраном — без чужого YouTube-плеера.",
+        "Исправлено открытие политики конфиденциальности — Окно политики конфиденциальности и окно трейлера открываются через портал строго по центру экрана без прокрутки.",
+        "Анализ всех доступных озвучек для каждого фильма — Подсказка «Не знаешь, какую озвучку выбрать?» анализирует и показывает рейтинг всех озвучек тайтла с распределением на 100%.",
+        "Надёжное запоминание озвучки между зеркалами — Выбранная озвучка сохраняется отдельно для каждого фильма и автоматически восстанавливается при смене зеркала.",
+        "Синхронное обновление ПК и Android v0.15.3 — Обновлены сборки Windows и HDREZKA-Android-0.15.3.apk с общей синхронизацией просмотра.",
+        "Native In-App Trailer Player (Zero YouTube) — Trailers now play directly inside our own Neon Ember Cinema HLS player with keyboard shortcuts, volume, and fullscreen — no third-party YouTube iframe.",
+        "Fixed Privacy Policy Modal Visibility — Both the Privacy Policy and Trailer modals render via a document.body portal dead-center in the viewport with no scrolling.",
+        "Full Analysis of All Available Voiceovers — The \"Not sure which voiceover to pick?\" helper analyzes and ranks every available voiceover for the title across a 100% breakdown."
+      ]
+    },
+    {
+      "tag": "android-v0.15.2",
+      "version": "0.15.2",
+      "platform": "android",
+      "name": "HDREZKA Android v0.15.2",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.15.2",
+      "notes": [
+        "Встроенный плеер трейлеров точно по центру без скролла — Окно трейлера теперь открывается строго по центру экрана, полностью помещается на любом мониторе и выглядит как нативный плеер приложения без лишних кнопок YouTube.",
+        "Исправлено открытие политики конфиденциальности — Окно политики конфиденциальности перенесено в портал document.body и всегда корректно открывается по центру экрана из Настроек.",
+        "Анализ всех доступных озвучек для каждого фильма — Подсказка «Не знаешь, какую озвучку выбрать?» анализирует и показывает рейтинг всех озвучек тайтла с распределением на 100%.",
+        "Надёжное запоминание озвучки между зеркалами — Выбранная озвучка сохраняется отдельно для каждого фильма и автоматически восстанавливается при смене зеркала.",
+        "Синхронное обновление ПК и Android v0.15.2 — Обновлены сборки Windows и HDREZKA-Android-0.15.2.apk с общей синхронизацией просмотра.",
+        "Centered In-App Trailer Player Without Scrolling — The trailer modal now opens dead-center in the viewport, fits any screen without scrolling, and hides external YouTube chrome for a native in-app experience.",
+        "Fixed Privacy Policy Modal Visibility — The Privacy Policy modal now renders via a document.body portal so it always opens centered in the viewport from Settings.",
+        "Full Analysis of All Available Voiceovers — The \"Not sure which voiceover to pick?\" helper analyzes and ranks every available voiceover for the title across a 100% breakdown."
+      ]
+    },
+    {
+      "tag": "android-v0.15.1",
+      "version": "0.15.1",
+      "platform": "android",
+      "name": "HDREZKA Android v0.15.1",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.15.1",
+      "notes": [
+        "Исправлена ошибка 153 в плеере трейлеров YouTube — Встроенный просмотр трейлеров на странице фильма теперь передаёт корректный внешний HTTPS-Referer и запускается без ошибки 153.",
+        "Анализ ВСЕХ доступных озвучек для каждого фильма — Подсказка «Не знаешь, какую озвучку выбрать?» теперь анализирует и показывает рейтинг всех озвучек тайтла с распределением долей на 100%.",
+        "Надёжное запоминание озвучки между зеркалами — Выбранная озвучка сохраняется отдельно для каждого фильма и автоматически восстанавливается при смене зеркала.",
+        "Политика конфиденциальности внутри приложения — Полный текст политики конфиденциальности доступен в Настройках (как на официальном сайте) с описанием Google Drive Sync.",
+        "Синхронное обновление ПК и Android v0.15.1 — Обновлены сборки Windows и HDREZKA-Android-0.15.1.apk с общей синхронизацией просмотра.",
+        "Fixed YouTube Error 153 in Trailer Player — Embedded trailer playback on the movie page now sends a valid external HTTPS Referer and plays cleanly without Error 153.",
+        "Full Analysis of ALL Available Voiceovers — The \"Not sure which voiceover to pick?\" helper now analyzes and ranks every available voiceover for the title across a 100% breakdown.",
+        "Reliable Cross-Mirror Voiceover Memory — Your chosen dub is remembered per title and automatically restored even after switching mirrors."
+      ]
+    },
+    {
+      "tag": "android-v0.15.0",
+      "version": "0.15.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.15.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.15.0",
+      "notes": [
+        "Просмотр трейлеров прямо на странице фильма — Добавлена кнопка «Трейлер» со встроенным плеером и автоматическим поиском официального трейлера на YouTube.",
+        "Надёжное запоминание озвучки между зеркалами — Выбранная озвучка сохраняется отдельно для каждого фильма и автоматически подбирается даже после смены зеркала.",
+        "Подсказка «Не знаешь, какую озвучку выбрать?» — Показывает топ популярных озвучек именно для этого фильма на основе отзывов зрителей, рейтингов и студий.",
+        "Политика конфиденциальности внутри приложения — Добавлен полный текст политики конфиденциальности в Настройках (как на официальном сайте) с информацией о Google Drive Sync.",
+        "Синхронное обновление ПК и Android v0.15.0 — Все новые функции доступны на Windows и в HDREZKA-Android-0.15.0.apk с общей синхронизацией просмотра.",
+        "Watch Trailers Right on the Movie Page — Added a \"Trailer\" button with an embedded player and automatic official YouTube trailer lookup.",
+        "Reliable Cross-Mirror Voiceover Memory — Your chosen dub is remembered per title and automatically restored even after switching mirrors.",
+        "\"Not sure which voiceover to pick?\" Helper — Shows the most popular voiceovers for the current title based on viewer reviews, popularity, and top studios."
+      ]
+    },
+    {
+      "tag": "android-v0.14.0",
+      "version": "0.14.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.14.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.14.0",
+      "notes": [
+        "Увеличенный установщик Windows «Neon Ember Cinema» (v0.14.0) — Окно установщика увеличено до 760×520 с карточками возможностей, крупной графикой и адаптивным масштабированием DPI.",
+        "Фирменное оформление и неоновый прогресс-бар — Добавлены высокочёткие боковые баннеры, заголовок с логотипом HDREZKA и плавный прогресс-бар в фирменном градиенте Ember.",
+        "Единый экран выбора папки и ярлыков — Выбирайте папку установки с отображением свободного места на диске, а также создание ярлыков на рабочем столе и в меню «Пуск».",
+        "Полная локализация мастера (RU / UK / EN) — Все шаги установки и удаления переведены на русский, украинский и английский языки с сохранением тихого автообновления.",
+        "Синхронное обновление ПК и Android v0.14.0 — Обновлённый фирменный установщик Windows и APK HDREZKA-Android-0.14.0.apk с общей синхронизацией просмотра.",
+        "Larger \"Neon Ember Cinema\" Windows Installer (v0.14.0) — Installer window enlarged to 760×520 with dark-glass feature cards, crisp 2x artwork, and DPI-aware layout.",
+        "Custom High-DPI Artwork & Ember Progress Bar — Includes crisp 2x HDREZKA sidebar banners, branded header logo artwork, and a crimson-ember installation progress bar.",
+        "Unified Folder & Shortcut Options Screen — Pick your install folder with live drive space readout and toggle Desktop and Start Menu shortcuts from a single clean step."
+      ]
+    },
+    {
+      "tag": "android-v0.13.0",
+      "version": "0.13.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.13.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.13.0",
+      "notes": [
+        "Новый установщик Windows «Neon Ember Cinema» (v0.13.0) — Установщик и деинсталлятор полностью переведены в фирменный тёмный обсидиановый стиль с поддержкой тёмной рамки окна Windows 10/11.",
+        "Фирменное оформление и неоновый прогресс-бар — Добавлены высокочёткие боковые баннеры, заголовок с логотипом HDREZKA и плавный прогресс-бар в фирменном градиенте Ember.",
+        "Единый экран выбора папки и ярлыков — Выбирайте папку установки с отображением свободного места на диске, а также создание ярлыков на рабочем столе и в меню «Пуск».",
+        "Полная локализация мастера (RU / UK / EN) — Все шаги установки и удаления переведены на русский, украинский и английский языки с сохранением тихого автообновления.",
+        "Синхронное обновление ПК и Android v0.13.0 — Обновлённый фирменный установщик Windows и APK HDREZKA-Android-0.13.0.apk с общей синхронизацией просмотра.",
+        "Branded \"Neon Ember Cinema\" Windows Installer (v0.13.0) — Both setup and uninstaller now feature a dark obsidian-velvet UI with native Windows 10/11 dark titlebar and frame support.",
+        "Custom High-DPI Artwork & Ember Progress Bar — Includes crisp 2x HDREZKA sidebar banners, branded header logo artwork, and a crimson-ember installation progress bar.",
+        "Unified Folder & Shortcut Options Screen — Pick your install folder with live drive space readout and toggle Desktop and Start Menu shortcuts from a single clean step."
+      ]
+    },
+    {
+      "tag": "android-v0.12.0",
+      "version": "0.12.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.12.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.12.0",
+      "notes": [
+        "Запоминание выбранной озвучки (v0.12.0) — Программа автоматически запоминает озвучку, в которой вы смотрели фильм или сериал, и включает её при продолжении просмотра.",
+        "Мгновенное продолжение из истории и карточки — При нажатии «Продолжить просмотр» с главной страницы, из истории или карточки сериала сразу выбирается последняя использованная дорожка.",
+        "Сохранение озвучки при переключении зеркал — Если основное зеркало сменилось на другое, приложение подберёт ту же студию озвучки по названию.",
+        "Обмен выбранной озвучкой между ПК и Android — Запомненная дорожка сохраняется в истории просмотров и передаётся через автосинхронизацию между устройствами.",
+        "Синхронное обновление ПК и Android v0.12.0 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.12.0.apk с запоминанием выбранной озвучки.",
+        "Remembered Voiceover Per Title (v0.12.0) — The app automatically remembers the voiceover you watched a movie or series in and restores it when resuming playback.",
+        "Seamless Resume from History & Details — Continuing playback from Home, Watch History, or the title page automatically picks your last used audio track and episodes.",
+        "Cross-Mirror Voiceover Matching — When switching to another mirror, the app matches your remembered voiceover studio by name without losing your choice."
+      ]
+    },
+    {
+      "tag": "android-v0.11.0",
+      "version": "0.11.0",
+      "platform": "android",
+      "name": "HDREZKA Android v0.11.0",
+      "date": "2026-12-05",
+      "prerelease": false,
+      "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.11.0",
+      "notes": [
+        "Двойной тап и настройка шага перемотки (v0.11.0) — На Android двойной тап слева или справа перематывает видео на 10 секунд (повторные нажатия суммируются). Интервал 5–60 сек можно настроить в Настройках видеоплеера.",
+        "Удержание 2x и горизонтальная перемотка по экрану — Зажмите экран пальцем для ускорения воспроизведения в 2x или проведите по экрану влево/вправо для плавной перемотки с превью времени.",
+        "Вертикальные свайпы в плеере на Android — Свайп вверх переводит плеер в полноэкранный альбомный режим, а свайп вниз выходит из полного экрана или сворачивает плеер.",
+        "Точная перемотка по красной шкале времени — Увеличенная сенсорная область ползунка и всплывающее окно точного таймкода при перетаскивании полосы прокрутки.",
+        "Синхронное обновление ПК и Android v0.11.0 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.11.0.apk с поддержкой жестов и улучшенной эргономикой.",
+        "Double-Tap Seek & Configurable Step (v0.11.0) — On Android, double-tap the left or right side of the video to seek 10 seconds (consecutive taps accumulate). Adjust the interval (5–60 sec) in Playback settings.",
+        "Hold for 2x Speed & Horizontal Screen Scrubbing — Press and hold on the screen for 2x playback speed, or drag horizontally across the video for smooth scrubbing with a live time preview.",
+        "Vertical Swipe Gestures on Android — Swipe up to enter landscape fullscreen mode, or swipe down to exit fullscreen and collapse the player."
       ]
     },
     {
@@ -143,7 +1648,7 @@
         "Встроенный Google OAuth для входа в 1 клик (v0.10.2) — В релизных сборках Windows и Android уже встроен официальный OAuth Client ID приложения: кнопка «Подключить Google Диск» сразу открывает браузер по умолчанию без ввода Client ID и токенов.",
         "Автосоздание папки HDREZKA на Google Диске — При подключении приложение само создаёт на вашем Google Диске папку HDREZKA и хранит внутри файл синхронизации hdrezka-sync.json (с бережным переносом старых бэкапов).",
         "Нативный Android-модуль OAuth с автовозвратом в приложение — Добавлен нативный плагин авторизации для Android, который открывает браузер по умолчанию, принимает токен и возвращает вас обратно в HDREZKA.",
-        "Подклю��ение в 1 клик прямо из окна напоминания — Нажатие «Подключить Google Диск» во всплывающем напоминании сразу запускает авторизацию через браузер, а запасной ввод Client ID или токена убран в скрытый спойлер.",
+        "Подключение в 1 клик прямо из окна напоминания — Нажатие «Подключить Google Диск» во всплывающем напоминании сразу запускает авторизацию через браузер, а запасной ввод Client ID или токена убран в скрытый спойлер.",
         "Синхронное обновление ПК и Android v0.10.2 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.10.2.apk с готовой OAuth-конфигурацией и политикой приватности.",
         "Built-In Google OAuth for 1-Click Sign-In (v0.10.2) — Official release builds for Windows and Android now embed the configured OAuth Client ID: clicking \"Connect Google Drive\" opens your default browser immediately without manual setup.",
         "Automatic HDREZKA Folder on Google Drive — Upon connecting, the app automatically creates a dedicated HDREZKA folder on your Google Drive and stores hdrezka-sync.json inside it (smoothly migrating legacy backups).",
@@ -160,7 +1665,7 @@
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.10.1",
       "notes": [
         "Встроенный Google OAuth для входа в 1 клик (v0.10.1) — В релизных сборках Windows и Android уже встроен официальный OAuth Client ID приложения: кнопка «Подключить Google Диск» сразу открывает браузер по умолчанию без ввода Client ID и токенов.",
-        "Автосоздание папки HDREZKA на Google Диске — При под��лючении приложение само создаёт на вашем Google Диске папку HDREZKA и хранит внутри файл синхронизации hdrezka-sync.json (с бережным переносом старых бэкапов).",
+        "Автосоздание папки HDREZKA на Google Диске — При подключении приложение само создаёт на вашем Google Диске папку HDREZKA и хранит внутри файл синхронизации hdrezka-sync.json (с бережным переносом старых бэкапов).",
         "Нативный Android-модуль OAuth с автовозвратом в приложение — Добавлен нативный плагин авторизации для Android, который открывает браузер по умолчанию, принимает токен и возвращает вас обратно в HDREZKA.",
         "Подключение в 1 клик прямо из окна напоминания — Нажатие «Подключить Google Диск» во всплывающем напоминании сразу запускает авторизацию через браузер, а запасной ввод Client ID или токена убран в скрытый спойлер.",
         "Синхронное обновление ПК и Android v0.10.1 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.10.1.apk с готовой OAuth-конфигурацией и политикой приватности.",
@@ -197,7 +1702,7 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.9.0",
       "notes": [
-        "Адаптивный интерфейс Android для телефонов и планшетов (v0.9.0) — Автоматическое переключение между мобильной навигацией на телефонах и боковой панел��ю с шапкой на планшетах (sw600dp), без сброса при открытии клавиатуры.",
+        "Адаптивный интерфейс Android для телефонов и планшетов (v0.9.0) — Автоматическое переключение между мобильной навигацией на телефонах и боковой панелью с шапкой на планш��тах (sw600dp), без сброса при открытии клавиатуры.",
         "Поддержка альбомной ориентации и вырезов экрана — Компактная панель навигации в ландшафтном режиме, учёт безопасных отступов (safe-area) для скролла, баннеров и тостов без горизонтального переполнения.",
         "Адаптивные сетки, карточки и переключатель библиотеки — Оптимизированные колонки каталога, поиска, деталей и настроек под разные экраны, а также удобный переключатель Избранного, Коллекций и Истории на телефонах.",
         "Обновлённый мобильный плеер и прокручиваемые окна — Компактное размещение кнопок и всплывающих меню плеера на узких экранах, а также вертикальная прокрутка модальных окон в альбомном режиме.",
@@ -274,7 +1779,7 @@
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.8.2",
       "notes": [
         "Синхронный выпуск ПК и Android APK v0.8.2 — Обновлены правила и конвейер релизов: каждая новая версия одновременно публикуется для Windows (.exe) и Android (.apk) на GitHub Releases.",
-        "Стабильный PIN и ID устройства при подключении ПК ↔ Android — Сохраняется единый LAN PIN-код и идентификатор у��тройства после установки и обновления — сопряжение по Wi-Fi и перенос звука работают без ошибки 401.",
+        "Стабильный PIN и ID устройства при подключении ПК ↔ Android — Сохраняется единый LAN PIN-код и идентификатор устройства после установки и обновления — сопряжение по Wi-Fi и перенос звука работают без ошибки 401.",
         "Надёжная фоновая служба переноса звука на Android 8–16 — Служба AudioKeepAlive обновляет уведомления напрямую через NotificationManager с мягким откатом на Android 12+ и мгновенным запуском при возврате в приложение.",
         "Защита Google Диск от дублей и безопасное отключение — Сериализованы параллельные синхронизации hdrezka-sync.json, а отключение облака во время сетевого запроса больше не возвращает старый токен.",
         "Изоляция локальных профилей и быстрый перезапуск LAN — Локальные профили без синхронизации строго блокируют автосинхронизацию при вводе LAN-кода, а перезапуск LAN-сервера мгновенно закрывает старые соединения.",
@@ -331,7 +1836,7 @@
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.7.1",
       "notes": [
         "Официальный порт на Android (APK) — HDREZKA теперь доступна на Android с удобным мобильным интерфейсом, нижней навигацией, жестами плеера и отдельными APK-релизами.",
-        "Автосинхронизация просмотра ПК ↔ Android — История просмотра, точная секунда паузы и избранное автоматически син��ронизируются между ПК и телефоном по локальной Wi-Fi сети или через GitHub Gist.",
+        "Автосинхронизация просмотра ПК ↔ Android — История просмотра, точная секунда паузы и избранное автоматически синхронизируются между ПК и телефоном по локальной Wi-Fi сети или через GitHub Gist.",
         "Новый универсальный логотип и ребрендинг HDREZKA — Обновлённая фирменная иконка в стиле Neon Ember для Windows и Android и единое название приложения HDREZKA.",
         "Удобный мобильный интерфейс и плеер — Адаптивная шапка, нижнее меню навигации, двойной тап для перемотки на ±10 сек и поддержка системной кнопки «Назад» на Android.",
         "Раздельные релизы и стабильность обновлений — ПК и Android обновляются синхронно, но с раздельными релизами и независимой проверкой версий без конфликтов.",
@@ -351,7 +1856,7 @@
       "notes": [
         "Автопереход на следующий сезон с уведомлением — После окончания последней серии сезона плеер автоматически включает первую серию следующего сезона и показывает уведомление о переходе.",
         "Нативное плавное перетаскивание «Картинка в картинке» — Режим PiP перетаскивается средствами Windows (DWM) без лагов, рывков и случайного разворачивания, сохраняя клик паузы и панель при наведении.",
-        "А��товыбор озвучки по языку интерфейса — Приложение автоматически подбирает русскую, украинскую или английскую/оригинальную озвучку под выбранный язык интерфейса с откатом на русский.",
+        "Автовыбор озвучки по языку интерфейса — Приложение автоматически подбирает русскую, украинскую или английскую/оригинальную озвучку под выбранный язык интерфейса с откатом на русский.",
         "Уважение настройки автоперехода в плеере — Кнопка «Следующий сезон» доступна на финальной серии сезона, а автопереход по завершении серии теперь учитывает переключатель в Настройках.",
         "Стабильность плеера, поиска и ресайза окна — Устранены гонки запросов, двойной поиск, утечки слушателей при ресайзе и рассинхрон полноэкранного режима.",
         "Auto-advance to next season with notification — When you finish the last episode of a season, the player automatically starts Episode 1 of the next season and notifies you on screen.",
@@ -390,7 +1895,7 @@
         "Исправлена бесконечная загрузка на Android (v0.8.5) — Прямые нативные HTTP-запросы через пул CapacitorHttp с реальными таймаутами подключения/чтения и поддержкой отмены полностью устраняют зависание WebView после поиска зеркал.",
         "Умное автопереключение активного зеркала на Android — Поиск и проверка зеркал на Android теперь синхронно обновляют и сохраняют рабочее активное зеркало в настройках и сразу перезагружают главную витрину.",
         "Защита от ложных URL прокси и localhost в зеркалах — Очистка служебного пути capacitorhttpinterceptor гарантирует корректное определение адресов зеркал и относительных HLS-потоков (.m3u8).",
-        "Быстрый старт каталога и надёжные фолбэки — Ограничены таймауты стартовых запросов и перебора зеркал, добавлено автовосстановление главной страницы после завершения поиска зеркал �� полифилл AbortSignal.timeout.",
+        "Быстрый старт каталога и надёжные фолбэки — Ограничены таймауты стартовых запросов и перебора зеркал, добавлено автовосстановление главной страницы после завершения поиска зеркал и полифилл AbortSignal.timeout.",
         "Стабильный стриминг-прокси и синхронный APK v0.8.5 — Улучшена обработка редиректов и HLS-плейлистов в нативном прокси Android, а также обновлён установочный пакет HDREZKA-Android-0.8.5.apk.",
         "Fixed Infinite Loading After Mirror Check on Android (v0.8.5) — Direct native HTTP requests via CapacitorHttp thread pool with real connect/read timeouts and AbortSignal support prevent WebView request starvation and stalled POSTs.",
         "Automatic Active Mirror Switching on Android — Android mirror discovery and probing now persist and activate the fastest clean mirror in settings and automatically reload the home showcase.",
@@ -406,7 +1911,7 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.8.4",
       "notes": [
-        "Локальный стриминг-прокси для Android (v0.8.4) — Встроенный нативный HTTP-прокси на Android автоматически подставляет нужные Referer/Origin и CORS для CDN-потоков, переписывая HLS-плейлисты (.m3u8) и Range-запросы.",
+        "Локальный ст��иминг-прокси для Android (v0.8.4) — Встроенный нативный HTTP-прокси на Android автоматически подставляет нужные Referer/Origin и CORS для CDN-потоков, переписывая HLS-плейлисты (.m3u8) и Range-запросы.",
         "Прямой WebFetch-загрузчик HLS без сбоев XHR — Плеер на Android обходит сломанный патч XMLHttpRequest в CapacitorHttp и загружает HLS-сегменты напрямую через WebFetch — видео стартует и перематывается стабильно.",
         "Передача звука с Android на ПК по Wi-Fi — Добавлен crossOrigin=\"anonymous\" для видео на Android и CORS-заголовки в прокси — захват звука фильма в режиме «Android → ПК» больше не уходит в тишину.",
         "Мгновенный Wi-Fi аудиомост ПК ↔ Android — Добавлены заголовки Private Network Access (PNA) на LAN-сервере ПК, прямой WebFetch с поддержкой отмены для pull/push и надёжная разблокировка Web Audio по касанию.",
@@ -425,7 +1930,7 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.8.3",
       "notes": [
-        "Стабильный PIN и ID устройства при подключении ПК ↔ Android — Сохраняе��ся единый LAN PIN-код и идентификатор устройства после установки и обновления — сопряжение по Wi-Fi и перенос звука работают без ошибки 401.",
+        "Стабильный PIN и ID устройства при подключении ПК ↔ Android — Сохраняется единый LAN PIN-код и идентификатор устройства после установки и обновления — сопряжение по Wi-Fi и перенос звука работают без ошибки 401.",
         "Надёжная фоновая служба переноса звука на Android 8–16 — Служба AudioKeepAlive обновляет уведомления напрямую через NotificationManager с мягким откатом на Android 12+ и мгновенным запуском при возврате в приложение.",
         "Защита Google Диск от дублей и безопасное отключение — Сериализованы параллельные синхронизации hdrezka-sync.json, а отключение облака во время сетевого запроса больше не возвращает старый токен.",
         "Изоляция локальных профилей и быстрый перезапуск LAN — Локальные профили без синхронизации строго блокируют автосинхронизацию при вводе LAN-кода, а перезапуск LAN-сервера мгновенно закрывает старые соединения.",
@@ -447,7 +1952,7 @@
         "Синхронный выпуск ПК и Android APK v0.8.2 — Обновлены правила и конвейер релизов: каждая новая версия одновременно публикуется для Windows (.exe) и Android (.apk) на GitHub Releases.",
         "Стабильный PIN и ID устройства при подключении ПК ↔ Android — Сохраняется единый LAN PIN-код и идентификатор устройства после установки и обновления — сопряжение по Wi-Fi и перенос звука работают без ошибки 401.",
         "Надёжная фоновая служба переноса звука на Android 8–16 — Служба AudioKeepAlive обновляет уведомления напрямую через NotificationManager с мягким откатом на Android 12+ и мгновенным запуском при возврате в приложение.",
-        "Защита Google Диск от дублей и безопасное отключение — Сериализованы параллельные синхронизации hdrezka-sync.json, а отключение облака во время сетевого зап��оса больше не возвращает старый токен.",
+        "Защита Google Диск от дублей и безопасное отключение — Сериализованы параллельные синхронизации hdrezka-sync.json, а отключение облака во время сетевого запроса больше не возвращает старый токен.",
         "Изоляция локальных профилей и быстрый перезапуск LAN — Локальные профили без синхронизации строго блокируют автосинхронизацию при вводе LAN-кода, а перезапуск LAN-сервера мгновенно закрывает старые соединения.",
         "Synchronized PC & Android APK v0.8.2 Release — Updated release rules and CI pipeline so every new version simultaneously publishes both Windows (.exe) and Android (.apk) builds on GitHub Releases.",
         "Stable Sync PIN & Device ID for PC ↔ Android Pairing — Keeps LAN PIN and deviceId consistent across fresh installs and upgrades so Wi-Fi pairing and audio transfer work without HTTP 401 errors.",
@@ -466,7 +1971,7 @@
         "Стабильный PIN и ID устройства при подключении ПК ↔ Android — Исправлена регенерация LAN PIN-кода и идентификатора устройства на новых установках и после обновления — сопряжение по Wi-Fi и перенос звука работают с первой попытки без ошибки 401.",
         "Надёжная фоновая служба переноса звука на Android 8–16 — Обновление уведомления службы AudioKeepAlive выполняется напрямую через NotificationManager без фонового startService(), а при отказе Android 12+ работает мягкий откат и мгновенный запуск при возврате в приложение.",
         "Защита Google Диск от дублей и гонок синхронизации — Добавлена блокировка параллельных синхронизаций на ПК и Android, чтобы в Google Диске никогда не создавались дубликаты резервной копии hdrezka-sync.json.",
-        "Безопасное отключение Google Диск во время фоновой синхронизации — Фоновая синхронизация больше не перезаписывает актуальные настройки и не «возвращает» отключённый токен Google Диск, если вы отключили облако во время сетевого запроса.",
+        "Безопасное отключение Google Диск во вре��я фоновой синхронизации — Фоновая синхронизация больше не перезаписывает актуальные настройки и не «возвращает» отключённый токен Google Диск, если вы отключили облако во время сетевого запроса.",
         "Соблюдение изоляции локальных профилей и быстрый перезапуск LAN — Локальные профили без синхронизации строго блокируют автосинхронизацию при вводе LAN-кода, а перезапуск LAN-сервера мгновенно закрывает старые соединения.",
         "Stable Sync PIN & Device ID for PC ↔ Android Pairing — Fixed random LAN PIN and deviceId regeneration on fresh installs and upgrades — Wi-Fi pairing and audio transfer now work on the first try without HTTP 401 errors.",
         "Hardened Android 8–16 Background Audio Keep-Alive — AudioKeepAlive now updates ongoing notifications in-place via NotificationManager without calling background startService(), adds backoff after Android 12+ denials, and retries immediately on foreground return.",
@@ -482,7 +1987,7 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.8.0",
       "notes": [
-        "Локальные профили без синхронизации — Создавайте отдельные локальные профили со своей историей, избранным и коллекциями — они полностью изолированы и не синхронизируются с облаком и другими устройствами.",
+        "Локальные профили без синхронизации — Создавайте отдельные локальные профили со своей историей, избранным и коллекциями — они полностью изолированы и не синхронизируются с облаком и другими устройства��и.",
         "Перенос звука по Wi-Fi (ПК ↔ Android) — Отправляйте звук фильма с ПК на смартфон или со смартфона на ПК по домашнему Wi-Fi — достаточно, чтобы приложение было открыто на обоих устройствах (можно в фоне).",
         "Облачный перенос и синхронизация через Google Диск — Подключите личный Google Диск для безопасного переноса библиотеки на новое устройство или восстановления после сброса.",
         "Связанные данные ПК и Android без перезаписи — История, таймкоды, избранное, коллекции и вкусы с ПК и Android объединяются интеллектуально и никогда не затирают друг друга.",
@@ -504,8 +2009,8 @@
         "Официальный порт на Android (APK) — HDREZKA теперь доступна на Android с удобным мобильным интерфейсом, нижней навигацией, жестами плеера и отдельными APK-релизами.",
         "Автосинхронизация просмотра ПК ↔ Android — История просмотра, точная секунда паузы и избранное автоматически синхронизируются между ПК и телефоном по локальной Wi-Fi сети или через GitHub Gist.",
         "Новый универсальный логотип и ребрендинг HDREZKA — Обновлённая фирменная иконка в стиле Neon Ember для Windows и Android и единое название приложения HDREZKA.",
-        "Удо��ный мобильный интерфейс и плеер — Адаптивная шапка, нижнее меню навигации, двойной тап для перемотки на ±10 сек и поддержка системной кнопки «Назад» на Android.",
-        "Раздельные релизы и стабильность обновлений — ПК и Android обновляются синхронно, но с раздельными релизами и независимой проверкой версий без конфликтов.",
+        "Удобный мобильный интерфейс и плеер — Адаптивная шапка, нижнее меню навигации, двойной тап для перемотки на ±10 сек и поддержка системной кнопки «Назад» на Android.",
+        "Раздельные релизы и стабильность обновлений — ПК и Android обновляются синхронно, но с раздельными релизами и независимой проверкой версий без конфл��ктов.",
         "Official Android Port (APK) — HDREZKA is now available on Android with a touch-friendly mobile UI, bottom navigation bar, player gestures, and dedicated APK releases.",
         "PC ↔ Android Watch Auto-Sync — Watch history, exact playback resume position, and favorites stay automatically synced between PC and Android over local Wi-Fi or GitHub Gist.",
         "New Universal Neon Ember Logo & HDREZKA Rebrand — Fresh cross-platform Neon Ember app icon across Windows and Android along with the unified HDREZKA app name."
@@ -520,9 +2025,9 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.10.7",
       "notes": [
-        "Сохранение сезона и серии при смене зеркал (v0.10.7) — Приложение теперь запоминает выбранный сезон, серию и позицию просмотра даже при переключении между разными зеркалами (HDRezka, Kinogo, Kinobase, HDStudio).",
+        "Сохранение сезона и серии при смене зеркал (v0.10.7) ��� Приложение теперь запоминает выбранный сезон, серию и позицию просмотра даже при переключении между разными зеркалами (HDRezka, Kinogo, Kinobase, HDStudio).",
         "Сохранение всех озвучек между зеркалами — В карточке фильма и плеере объединяются озвучки с HDRezka, Collaps и Kinogo, чтобы доступные переводы не пропадали при смене источника.",
-        "Автообновление карточки при смене источника — Переключение зеркала прямо на странице сериала мгновенно подгружает да��ные нового источника без потери текущей серии.",
+        "Автообновление карточки при смене источника — Переключение зеркала прямо на странице сериала мгновенно подгружает данные нового источника без потери текущей серии.",
         "Исправлена прокрутка каталога и меню PiP — Сохранены сброс прокрутки при пагинации каталога и стабильная работа меню размера окна в режиме PiP.",
         "Синхронное обновление ПК и Android v0.10.7 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.10.7.apk с исправлениями.",
         "Season & Episode Preserved Across Mirrors (v0.10.7) — The app now remembers your watched season, episode, and resume timestamp even when switching between different mirrors (HDRezka, Kinogo, Kinobase, HDStudio).",
@@ -579,7 +2084,7 @@
       "notes": [
         "Новая фирменная иконка приложения (v0.10.4) — Обновлена иконка HDREZKA для Windows (ICO/PNG) и Android (адаптивные, обычные и круглые иконки).",
         "Единый логотип в интерфейсе — Новый логотип с неоновым свечением и киноплёнкой теперь используется на экране загрузки, в шапке и карточках.",
-        "Адаптивная иконка для Android — Оптимизированы отступы и тёмный фон для всех форм значков на современных лаунчерах Android.",
+        "Адаптивная иконка для Android — Оптимизированы отступы и тёмный фон для всех фор�� значков на современных лаунчерах Android.",
         "Быстрый старт и фоновая проверка зеркал — Сохранены ускоренный запуск на Android и лёгкая фоновая проверка рабочих открытых зеркал.",
         "Синхронное обновление ПК и Android v0.10.4 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.10.4.apk с новой иконкой.",
         "New Signature App Icon (v0.10.4) — Updated the HDREZKA icon for Windows (ICO/PNG) and Android (adaptive, standard, and round launcher icons).",
@@ -597,7 +2102,7 @@
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.10.3",
       "notes": [
         "Быстрый старт на Android (v0.10.3) — Убрана тяжёлая проверка зеркал при запуске — приложение больше не сканирует десятки хостов перед открытием главной страницы.",
-        "Мгновенная загрузка зеркал и категорий — На Android теперь используется лёгкая ��ыстрая проверка только рабочих открытых зеркал с таймаутом 4 секунды вместо 7.",
+        "Мгновенная загрузка зеркал и категорий — На Android теперь используется лёгкая быстрая проверка только рабочих открытых зеркал с таймаутом 4 секунды вместо 7.",
         "Убраны лишние проверки HDRezka-зеркал — При проверке зеркал на Android пропускаются HDRezka и устаревшие зеркала — они всё равно недоступны без авторизации.",
         "Обновление зеркал каждые 5 минут в фоне — Вместо медленного сканирования новых источников Android использует быструю фоновую проверку активных зеркал.",
         "Синхронное обновление ПК и Android v0.10.3 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.10.3.apk с ускоренным стартом на мобильных устройствах.",
@@ -616,9 +2121,9 @@
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/android-v0.10.2",
       "notes": [
         "Встроенный Google OAuth для входа в 1 клик (v0.10.2) — В релизных сборках Windows и Android уже встроен официальный OAuth Client ID приложения: кнопка «Подключить Google Диск» сразу открывает браузер по умолчанию без ввода Client ID и токенов.",
-        "Автосоздание папки HDREZKA на Google Диске — При подключении прилож��ние само создаёт на вашем Google Диске папку HDREZKA и хранит внутри файл синхронизации hdrezka-sync.json (с бережным переносом старых бэкапов).",
+        "Автосоздание папки HDREZKA на Google Диске — При подключении приложение само создаёт на вашем Google Диске папку HDREZKA и хранит внутри файл синхронизации hdrezka-sync.json (с бережным переносом старых бэкапов).",
         "Нативный Android-модуль OAuth с автовозвратом в приложение — Добавлен нативный плагин авторизации для Android, который открывает браузер по умолчанию, принимает токен и возвращает вас обратно в HDREZKA.",
-        "Подключение в 1 клик прямо из окна напоминания — Нажатие «Подключить Google Диск» во всплывающем напоминании сразу запускает авторизацию через браузер, а запасной ввод Client ID или токена убран в скрытый спойлер.",
+        "Подключение в 1 клик прямо из окна напоминания — Нажатие «Подключить Google Диск» во всплывающем напомин��нии сразу запускает авторизацию через браузер, а запасной ввод Client ID или токена убран в скрытый спойлер.",
         "Синхронное обновление ПК и Android v0.10.2 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.10.2.apk с готовой OAuth-конфигурацией и политикой приватности.",
         "Built-In Google OAuth for 1-Click Sign-In (v0.10.2) — Official release builds for Windows and Android now embed the configured OAuth Client ID: clicking \"Connect Google Drive\" opens your default browser immediately without manual setup.",
         "Automatic HDREZKA Folder on Google Drive — Upon connecting, the app automatically creates a dedicated HDREZKA folder on your Google Drive and stores hdrezka-sync.json inside it (smoothly migrating legacy backups).",
@@ -636,7 +2141,7 @@
       "notes": [
         "Встроенный Google OAuth для входа в 1 клик (v0.10.1) — В релизных сборках Windows и Android уже встроен официальный OAuth Client ID приложения: кнопка «Подключить Google Диск» сразу открывает браузер по умолчанию без ввода Client ID и токенов.",
         "Автосоздание папки HDREZKA на Google Диске — При подключении приложение само создаёт на вашем Google Диске папку HDREZKA и хранит внутри файл синхронизации hdrezka-sync.json (с бережным переносом старых бэкапов).",
-        "Нативный Android-модуль OAuth с автовозвратом в приложение — Добавлен нативный плагин авторизации для Android, который открывает браузер по умолчанию, принимает токен и возвращает вас обратно в HDREZKA.",
+        "Нативный Android-модуль OAuth с автовозвратом в приложение — Добавл��н нативный плагин авторизации для Android, который открывает браузер по умолчанию, принимает токен и возвращает вас обратно в HDREZKA.",
         "Подключение в 1 клик прямо из окна напоминания — Нажатие «Подключить Google Диск» во всплывающем напоминании сразу запускает авторизацию через браузер, а запасной ввод Client ID или токена убран в скрытый спойлер.",
         "Синхронное обновление ПК и Android v0.10.1 — Обновлённый инсталлятор Windows и APK HDREZKA-Android-0.10.1.apk с готовой OAuth-конфигурацией и политикой приватности.",
         "Built-In Google OAuth for 1-Click Sign-In (v0.10.1) — Official release builds for Windows and Android now embed the configured OAuth Client ID: clicking \"Connect Google Drive\" opens your default browser immediately without manual setup.",
@@ -657,7 +2162,7 @@
         "Автосоздание папки HDREZKA на Google Диске — При подключении приложение само создаёт на вашем Google Диске папку HDREZKA и хранит внутри файл синхронизации hdrezka-sync.json (с бережным переносом старых бэкапов).",
         "Нативный Android-модуль OAuth с автовозвратом в приложение — Добавлен нативный плагин авторизации для Android, который открывает браузер по умолчанию, принимает токен и возвращает вас обратно в HDREZKA.",
         "Подключение в 1 клик прямо из окна напоминания — Нажатие «Подключить Google Диск» во всплывающем напоминании сразу запускает авторизацию через браузер, а запасной ввод Client ID или токена убран в скрытый спойлер.",
-        "Синхронное обновление ПК и Android v0.10.0 — Встроенная передача OAuth-конфигура��ии на этапе сборки и обновлённый APK HDREZKA-Android-0.10.0.apk с полной двусторонней синхронизацией.",
+        "Синхронное обновление ПК и Android v0.10.0 — Встроенная передача OAuth-конфигурации на этапе сборки и обновлённый APK HDREZKA-Android-0.10.0.apk с полной двусторонней синхронизацией.",
         "1-Click Google Drive Sign-In via Default Browser (v0.10.0) — Clicking \"Connect Google Drive\" on PC and Android now opens your system default browser directly, requests the required permissions, and signs in without pasting manual tokens.",
         "Automatic HDREZKA Folder on Google Drive — Upon connecting, the app automatically creates a dedicated HDREZKA folder on your Google Drive and stores hdrezka-sync.json inside it (smoothly migrating legacy backups).",
         "Native Android Default-Browser OAuth Plugin — Added a native Android OAuth flow that launches your default browser, completes PKCE authorization, and brings you right back into HDREZKA."
@@ -672,10 +2177,10 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.5.0",
       "notes": [
-        "Нативное плавное перетаскивание «��артинка в картинке» — Режим PiP теперь перетаскивается средствами Windows (DWM) без лагов, рывков и случайного разворачивания, сохраняя клик паузы и появление панели при наведении.",
+        "Нативное плавное перетаскивание «Картинка в картинке» — Режим PiP теперь перетаскивается средствами Windows (DWM) без лагов, рывков и случайного разворачивания, сохраняя клик паузы и появление панели при наведении.",
         "Автовыбор озвучки по языку интерфейса — Приложение автоматически подбирает русскую, украинскую или английскую/оригинальную озвучку под выбранный язык интерфейса с надёжным откатом на русский.",
-        "Устранены гонки запросов и двойной поиск — Исправлены дублирующие запросы на странице поиска, перезапись карточек при быстром переключении страниц, каталогов и подсказок автодополнения.",
-        "Стабильность плеера и ресайза окна — Устранены утечки слушателей при изменении размера окна, рассинхрон полноэкранного режима, некорректная длительность потока и паде��ия play().",
+        "Устранены гонки запросов и двойной поиск — Исправлены дублирующие запросы на странице поиска, перезапись карточек при быстр��м переключении страниц, каталогов и подсказок автодополнения.",
+        "Стабильность плеера и ресайза окна — Устранены утечки слушателей при изменении размера окна, рассинхрон полноэкранного режима, некорректная длительность потока и падения play().",
         "Шёлковый баннер и стартовое меню загрузки — 60 FPS каскад главного баннера с 3D-постером, мерцающие скелетоны и стартовый экран с живыми этапами инициализации.",
         "Native silky Picture-in-Picture dragging — PiP windows now move via native Windows DWM drag with zero lag, zero jitter, and no accidental maximize, while preserving hover OSD and click-to-pause.",
         "Auto voiceover matching interface language — Automatically selects Russian, Ukrainian, or English/original audio to match your UI language, with clean fallback to Russian when unavailable.",
@@ -710,8 +2215,8 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.4.3",
       "notes": [
-        "Стаби��ьный размер окна «Картинка в картинке» — Исправлено увеличение окна при перетаскивании на экранах Windows с масштабом 125–175% и добавлена плавная покадровая синхронизация перемещения.",
-        "Шёлковое листание главного баннера (60 FPS) — Плавный каскадный переход слайдов без тяжёлых размытий, с живым фоном и 3D-предпросмотром следующего постера.",
+        "Стабильный размер окна «Картинка в картинке» — Исправлено увеличение окна при перетаскивании на экранах Windows с масштабом 125–175% и добавлена плавная покадровая синхронизация перемещения.",
+        "Шёлковое листание главного баннера (60 FPS) — Плавный каскадный переход слайдов без тяжёлых размытий, с живым фоном и 3D-пред��росмотром следующего постера.",
         "Новый стартовый экран и меню загрузки — Запуск с живыми этапами инициализации, индикатором прогресса, активным источником и кнопкой пропуска.",
         "Плавные переходы страниц и каскад карточек — Мягкая смена разделов, деталей фильмов и последовательное появление постеров в сетках и лентах.",
         "Мерцающие скелетоны загрузки витрины — Главная страница и каталог сразу показывают фирменный неоновый каркас во время загрузки.",
@@ -729,7 +2234,7 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.4.2",
       "notes": [
-        "Шёлковое листание главного баннера (60 FPS) — Плавный каскадный переход слайдов без тяжёлых размытий, с живым фоном, 3D-предпрос��отром следующего постера и поддержкой свайпа мышью.",
+        "Шёлковое листание главного баннера (60 FPS) — Плавный каскадный переход слайдов без тяжёлых размытий, с живым фоном, 3D-предпросмотром следующего постера и поддержкой свайпа мышью.",
         "Новый стартовый экран и меню загрузки — Запуск с живыми этапами инициализации, индикатором прогресса, активным источником и кнопкой пропуска.",
         "Плавные переходы страниц и каскад карточек — Мягкая смена разделов, деталей фильмов и последовательное появление постеров в сетках и лентах.",
         "Мерцающие скелетоны загрузки витрины — Главная страница и каталог сразу показывают фирменный неоновый каркас во время загрузки.",
@@ -751,7 +2256,7 @@
         "Шёлковое листание главного баннера — Плавный направленный переход слайдов на главной странице с мягким перетеканием фона, параллаксом постера и закреплёнными кнопками.",
         "Новый стартовый экран и меню загрузки — Запуск с живыми этапами инициализации, индикатором прогресса, активным источником и кнопкой пропуска.",
         "Плавные переходы страниц и каскад карточек — Мягкая смена разделов, деталей фильмов и последовательное появление постеров в сетках и лентах.",
-        "Мерцающие скелетоны загрузки витрины — Главная страница и каталог сразу показывают фирменный неоновый каркас во время загрузки.",
+        "Мерцающие скелетоны загрузки витрины — Главная страница и каталог сразу показывают фирменный неон��вый каркас во время загрузки.",
         "Анимации диалогов и режим сниженного движения — Нативные модальные окна, тосты и микро-отклики работают плавно на композиторе с уважением prefers-reduced-motion.",
         "Silky directional Hero banner sliding — Smooth directional slide transitions on Home with zero-flash backdrop crossfade, poster parallax, and pinned controls.",
         "New startup loading screen & launch menu — A cinematic launch screen with live initialization stages, progress bar, active source badge, and instant skip.",
@@ -768,7 +2273,7 @@
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.4.0",
       "notes": [
         "Новый стартовый экран и меню загрузки — Эффектный запуск с живыми этапами инициализации, индикатором прогресса, активным источником и кнопкой пропуска.",
-        "Плавные переходы страниц и каскад карточек — Мягкая смена разделов, деталей фильмов и последовательное появление постеров в сетках и лентах.",
+        "Плавные переходы страниц и кас��ад карточек — Мягкая смена разделов, деталей фильмов и последовательное появление постеров в сетках и лентах.",
         "Мерцающие скелетоны загрузки витрины — Вместо пустых экранов главная страница и каталог сразу показывают фирменный неоновый каркас во время загрузки.",
         "Плавная анимация модальных окон и уведомлений — Нативные диалоги и всплывающие статусы раскрываются мягко и полностью уважают системный режим сниженного движения.",
         "Утончённые микроанимации Neon Ember — Плавное проявление постеров, отклик кнопок, ховер-эффекты бокового меню и динамика слайдов на главной.",
@@ -787,7 +2292,7 @@
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.3.0",
       "notes": [
         "Напоминания о новых версиях при выходе обновления — Приложение периодически проверяет выходы релизов, уведомляет о новой версии и предлагает скачать её в один клик.",
-        "Автозагрузка при открытии со статусом в баннере — Если обновление вышло, пока приложение было закрыто, при запуске начнётся фоновая загрузка с понятным статусом и прогрессом в верхней панели.",
+        "Автозагрузка при открытии со статусом в баннере — Если обновление вышло, пока приложение было закрыто, при запуске начнётся фоновая загрузка с понятным стату��ом и прогрессом в верхней панели.",
         "Тихое напоминание при отказе от автообновлений — Если выбрано «Не напоминать», приложение больше не скачивает файлы и не открывает окна, но оставляет аккуратный значок в шапке.",
         "Отмена запланированного обновления при отказе — Нажатие «Не напоминать об обновлениях» сразу отменяет отложенную установку при выходе.",
         "Автотесты новой политики обновлений — Обновлены тесты проверки автозагрузки при старте, периодических напоминаний и тихого режима без скачивания.",
@@ -807,7 +2312,7 @@
       "notes": [
         "Перетаскивание окна за любую область видео — В режиме поверх всех окон окно можно перемещать, потянув за любое место видео; короткий клик по-прежнему ставит паузу и возобновляет просмотр.",
         "Исправлена зона перетаскивания верхней панели — Свободное пространство и заголовок в верхней панели плеера и кино-браузера теперь работают как полноценная шапка для перемещения окна.",
-        "Видимая ручка захвата и кнопка перемещения — Вверху закреплённого окна появилась аккуратная ручка перетаскивания, а иконка перемещения больше ��е скрывается в компактном режиме.",
+        "Видимая ручка захвата и кнопка перемещения — Вверху закреплённого окна появилась аккуратная ручка перетаскивания, а иконка перемещения больше не скрывается в компактном режиме.",
         "Плавное перемещение без искажения размера на DPI — Сдвиг позиции окна выполняется напрямую через win.setPosition без случайного изменения ширины и высоты на масштабированных экранах.",
         "Автотесты перетаскивания в режиме поверх окон — Добавлена проверка перетаскивания видео, разблокированной верхней шапки, видимости кнопки перемещения и setPosition в IPC.",
         "Drag the Always-on-Top window from anywhere on the video — In Always-on-Top mode, drag any part of the video to reposition the window while a quick click still toggles play/pause.",
@@ -843,11 +2348,11 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.2.4",
       "notes": [
-        "Устранено мерцание панели управления ��леера — Наведение на верхнюю панель и кнопку перемещения окна поверх всех окон больше не вызывает ложного скрытия и мигания интерфейса.",
+        "Устранено мерцание панели управления плеера — Наведение на верхнюю панель и кнопку перемещения окна поверх всех окон больше не вызывает ложного скрытия и мигания интерфейса.",
         "Синхронное исчезновение элементов плеера — Шкала перемотки и ползунок громкости теперь исчезают синхронно со всей панелью управления без остаточных теней.",
         "Кнопка продолжения просмотра внутри границ окна — Исправлено смещение плашки «Продолжено с ...» за левый край плеера и добавлен симметричный отступ со всех сторон.",
         "Автоскрытие интерфейса при потере фокуса окна — При переключении на другое окно элементы управления плеера автоматически скрываются, не перекрывая видео в режиме поверх всех окон.",
-        "Автоматические тесты стабильности плеера — Добавлена проверка защиты от ложного mouseleave ��а областях перетаскивания и корректного позиционирования плашки продолжения.",
+        "Автоматические тесты стабильности плеера — Добавлена проверка защиты от ложного mouseleave на областях перетаскивания и корректного позиционирования плашки продолжения.",
         "Fixed player OSD flickering over drag regions — Hovering the top bar or Always-on-Top move handle no longer triggers synthetic mouseleave events that caused controls to flicker.",
         "Synchronized OSD fade-out without ghost sliders — The seekbar track and volume slider now fade out in lockstep with the rest of the player overlay without lingering shadows.",
         "Resume pill stays inside player bounds — Fixed the left-aligned resume pill shifting past the left edge of the player and added symmetric horizontal padding."
@@ -862,11 +2367,11 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.2.3",
       "notes": [
-        "Мгновенный ползунок громкости без ��нерции — Ползунок громкости переведён на нативный контрол .ember-range с прямым откликом 1:1 — убрано запаздывание CSS-анимации при перетаскивании.",
+        "Мгновенный ползунок громкости без инерции — Ползунок громкости переведён на нативный контрол .ember-range с прямым откликом 1:1 — убрано запаздывание CSS-анимации при перетаскивании.",
         "Точное позиционирование ползунка без наложений — Устранено смещение индикатора у краёв шкалы и перекрытие таймкода в обычном и компактном режимах (включая окно поверх всех окон).",
         "Доступность и управление с клавиатуры — Добавлена чёткая рамка фокуса :focus-visible и атрибут aria-valuetext с точным процентом громкости для программ экранного доступа.",
         "Синхронная работа колеса мыши и горячих клавиш — Прокрутка колесом над блоком громкости и клавиши управления звуком мгновенно обновляют положение ползунка и шкалу заполнения.",
-        "Регрессионный тест контрола громкости — Добавлена автоматическая про��ерка использования нативного .ember-range в плеере и отсутствия задержек анимации ползунка.",
+        "Регрессионный тест контрола громкости — Добавлена автоматическая проверка использования нативного .ember-range в плеере и отсутствия задержек анимации ползунка.",
         "Instant zero-inertia volume slider — Replaced the custom volume overlay with the native .ember-range control for direct 1:1 pointer tracking with zero CSS transition lag.",
         "Accurate thumb alignment without overlap — Fixed edge dead zones and prevented the volume thumb from overlapping the player timestamp in both full and compact/PiP modes.",
         "Keyboard focus and screen-reader support — Added a visible :focus-visible ring and aria-valuetext reporting the exact volume percentage."
@@ -881,7 +2386,7 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.2.2",
       "notes": [
-        "Полная локализация интерфейса (RU / UK / EN) — Пе��еведены все элементы интерфейса: статус поиска зеркал в шапке, кнопки управления окном, настройки темы, плеер, кино-браузер, поиск и карточка фильма.",
+        "Полная локализация интерфейса (RU / UK / EN) — Переведены все элементы интерфейса: статус поиска зеркал в шапке, кнопки управления окном, настройки темы, плеер, кино-браузер, поиск и карточка фильма.",
         "Локализованные подсказки (tooltips) и горячие клавиши — Всплывающие подсказки при наведении, aria-метки доступности, поля поиска серий/озвучек и уведомления плеера теперь мгновенно подстраиваются под выбранный язык.",
         "Локализованные сообщения об ошибках и статусы — Ошибки загрузки потока, тайм-ауты, уведомления об анти-бот проверке и сообщения автообновления отображаются на языке интерфейса.",
         "Исправлены неточности и недочёты переводов — Устранены смешанные строки, унифицированы сокращения сезонов и серий, а подсветка кнопки проверки работает на всех языках.",
@@ -940,7 +2445,7 @@
       "notes": [
         "Надёжное обнаружение обновлений (обход лимита GitHub API) — Если api.github.com возвращает ошибку лимита 403, автообновление автоматически переключается на ленту releases.atom и прямой редирект GitHub, чтобы всегда видеть новые версии.",
         "Убраны ложные срабатывания антивирусов (Bitdefender и др.) — Запросы парсера зеркал используют cache: \"no-store\" — сторонние HTML и рекламные скрипты не попадают в дисковый кэш CacheData.",
-        "Защита кэша до первых сетевых запросов — Фильтр сессий и очистка устаревшего кэша з��пускаются строго до старта фонового поиска зеркал и предзагрузки главной страницы.",
+        "Защита кэша до первых сетевых запросов — Фильтр сессий и очистка устаревшего кэша запускаются строго до старта фонового поиска зеркал и предзагрузки главной страницы.",
         "Онлайн-список и автовозврат зеркал — Приложение обновляет домены из GitHub/jsDelivr, запоминает редиректы и каждые 5 минут перепроверяет заблокированные источники.",
         "Проверка каждого источника перед подключением — Любой найденный адрес подключается только после реальной проверки каталога фильмов, без капчи и заглушек.",
         "Reliable update detection (GitHub API rate-limit fallback) — When api.github.com returns HTTP 403 rate limit exceeded, the updater automatically falls back to GitHub releases.atom and direct release redirects so new versions are always detected.",
@@ -1014,7 +2519,7 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.0.79",
       "notes": [
-        "Убраны умершие зеркала — kinobase.org, www.kinobase.org и kinovod.pro закрылись капчей и больше не стоят в списке по умолчанию. Ра��очие: rezka.ac, rezka.ai, kinogo.film, hdstudio.org.",
+        "Убраны умершие зеркала — kinobase.org, www.kinobase.org и kinovod.pro закрылись капчей и больше не стоят в списке по умолчанию. Рабочие: rezka.ac, rezka.ai, kinogo.film, hdstudio.org.",
         "Онлайн-список зеркал без обновления приложения — Приложение само скачивает свежий список зеркал с GitHub (с резервом через jsDelivr), поэтому новые домены появляются у всех сразу, без выхода новой версии.",
         "Автоматический переезд на новый домен — Если зеркало переехало и перенаправляет на новый адрес, приложение запоминает новый домен вместо старого.",
         "Автовозврат закрытых зеркал — Kinobase и Kinovod остаются в фоновой проверке (каждые 5 минут) и включатся обратно сами, как только снимут капчу.",
@@ -1033,8 +2538,8 @@
       "prerelease": false,
       "url": "https://github.com/KDGOfficial/HDRezka-App/releases/tag/v0.0.78",
       "notes": [
-        "Закрытие всех модальных окон кликом снаружи — Окна обновлений, «Что нового», коллекций и интересов теперь гарантированно закрываются при нажатии за пред��лами окна.",
-        "Понятный список изменений прямо в окне обновления — Вместо общей фразы окно обновления и релизы на GitHub теперь сразу показывают конкретные пункты — что именно нового получит пользователь.",
+        "Закрытие всех модальных окон кликом снаружи — Окна обновлений, «Что нового», коллекций и интересов теперь гарантированно закрываются при нажатии за пределами окна.",
+        "Понятный список изменений прямо в окне обновления — Вместо общей фразы окно обновления и релизы на GitHub те��ерь сразу показывают конкретные пункты — что именно нового получит пользователь.",
         "Кнопка «Не напоминать об обновлениях» — В окне обновления можно в один клик отключить авто-напоминания об обновлениях (в любой момент можно вернуть в Настройках).",
         "Каналы обновлений Stable и Dev — В Настройках появился выбор канала обновлений: стабильные релизы (Stable) по умолчанию или ранние тестовые сборки (Dev / Pre-release).",
         "Всегда актуальная ссылка releases/latest и фикс обложек — Все кнопки GitHub и публикации ведут на releases/latest, чтобы никто не скачивал старую версию, а обложки на rezka.ai/rezka.ac загружаются стабильно.",

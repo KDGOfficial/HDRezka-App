@@ -6,8 +6,16 @@
   <meta name="google-site-verification" content="HVYgeby-hb9LIbde0Kd65iYbV0xsCeSA0jjTe2_IiOE" />
   <title>HDREZKA — Desktop (Windows) &amp; Android Media Client</title>
   <link rel="icon" type="image/png" href="./logo.png" />
-  <link rel="stylesheet" href="./style.css" />
-  <script src="./i18n.js" defer></script>
+  <script>
+    try {
+      var w = localStorage.getItem('hdrezka_site_winter');
+      var m = new Date().getMonth();
+      var on = w === 'on' ? true : w === 'off' ? false : (m === 11 || m === 0 || m === 1);
+      document.documentElement.dataset.winter = on ? 'true' : 'false';
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="./style.css?v=20261221" />
+  <script src="./i18n.js?v=20261221" defer></script>
 </head>
 <body data-page="home">
   <header class="topbar">
@@ -22,12 +30,18 @@
       <div class="nav-group">
         <nav class="nav-links" aria-label="Main navigation">
           <a class="nav-link" href="./" aria-current="page" data-i18n="navHome">Home</a>
+          <a class="nav-link" href="#sections" data-i18n="navSections">Sections</a>
           <a class="nav-link" href="#screenshots" data-i18n="navShots">Screenshots</a>
           <a class="nav-link" href="#changelog" data-i18n="navChangelog">Changelog</a>
           <a class="nav-link" href="#author" data-i18n="navAuthor">Author</a>
           <a class="nav-link" href="./privacy.html" data-i18n="navPrivacy">Privacy Policy</a>
           <a class="nav-link" href="https://t.me/HDRezkaPC" target="_blank" rel="noopener noreferrer" data-i18n="navTelegram">Telegram</a>
         </nav>
+
+        <button type="button" class="winter-toggle" data-winter-toggle aria-pressed="false">
+          <span class="winter-toggle-icon" aria-hidden="true">❄</span>
+          <span data-i18n="winterToggle">Winter</span>
+        </button>
 
         <div class="lang-switcher" role="group" aria-label="Language">
           <button type="button" class="lang-btn" data-lang-btn="ru" aria-pressed="false">RU</button>
@@ -114,6 +128,51 @@
             </div>
           </article>
         </div>
+      </div>
+    </section>
+
+    <section class="section" id="sections" aria-labelledby="sections-heading">
+      <div class="section-header">
+        <h2 id="sections-heading" data-i18n="sectionsTitle">App Sections &amp; Modes</h2>
+        <p data-i18n="sectionsSubtitle">Dedicated spaces for co-watching, tracking premieres, personalized picks, and ad-free discovery.</p>
+      </div>
+
+      <div class="sections-grid">
+        <article class="card">
+          <span class="section-tag" data-i18n="sec1Badge">Social · PC &amp; Android</span>
+          <h3 data-i18n="sec1Title">Watch Together</h3>
+          <p data-i18n="sec1Desc">Cross-platform rooms with zero-config Cloud Relay, live open lobbies, two-way pause/seek sync, voice chat (PTT or open mic) with movie auto-ducking, in-player chat, and host mute/kick controls.</p>
+        </article>
+
+        <article class="card">
+          <span class="section-tag" data-i18n="sec2Badge">My Library</span>
+          <h3 data-i18n="sec2Title">Wishlist &amp; Countdown</h3>
+          <p data-i18n="sec2Desc">Wide cinema cards with automatic internet release date lookup, live countdowns to premiere, trailer previews, and instant notifications when clean HD streams arrive.</p>
+        </article>
+
+        <article class="card">
+          <span class="section-tag" data-i18n="sec3Badge">Premieres</span>
+          <h3 data-i18n="sec3Title">Coming Soon</h3>
+          <p data-i18n="sec3Desc">Dedicated non-overlapping category for upcoming movies and series with instant trailer playback and one-click Wishlist saving.</p>
+        </article>
+
+        <article class="card">
+          <span class="section-tag" data-i18n="sec4Badge">Recommendations</span>
+          <h3 data-i18n="sec4Title">What to Watch</h3>
+          <p data-i18n="sec4Desc">Personalized movie and series recommendations tailored to your selected genres and viewing tastes.</p>
+        </article>
+
+        <article class="card">
+          <span class="section-tag" data-i18n="sec5Badge">Discovery</span>
+          <h3 data-i18n="sec5Title">Smart Search &amp; Trailers</h3>
+          <p data-i18n="sec5Desc">Instant content-type filters (movies, series, cartoons, anime), dedicated trailer search, and discovery of unreleased titles.</p>
+        </article>
+
+        <article class="card">
+          <span class="section-tag" data-i18n="sec6Badge">Fallback Mode</span>
+          <h3 data-i18n="sec6Title">Built-in Cinema Browser</h3>
+          <p data-i18n="sec6Desc">Dark-themed in-app browser with ad pop-up blocking and one-click &ldquo;Open in Player&rdquo; playback for any found title.</p>
+        </article>
       </div>
     </section>
 
@@ -210,6 +269,18 @@
         <article class="card">
           <h3 data-i18n="feat6Title">Open-Source &amp; Transparent</h3>
           <p data-i18n="feat6Text">MIT-licensed public source code with automated GitHub Actions builds and SHA-256 checksums.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat7Title">Zero On-Screen &amp; Audio Ads</h3>
+          <p data-i18n="feat7Text">Removes injected video ads, filters ad-bearing casino dubs, and prioritizes clean direct HLS streams (HDRezka, Collaps, Kodik).</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat8Title">6 Dark Palettes, Light &amp; Winter Theme</h3>
+          <p data-i18n="feat8Text">Choose from 6 dark palettes (Neon Ember, Nordic, Forest, Ocean, Amethyst, Graphite), Light Mode, or animated Winter Theme 2027 with garlands and snowfall.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="feat9Title">Flexible Player &amp; Window Controls</h3>
+          <p data-i18n="feat9Text">Customizable top/bottom player menu, PiP window presets, Escape-to-exit fullscreen, and dedicated window controls.</p>
         </article>
       </div>
     </section>

@@ -197,6 +197,42 @@ code {
   box-shadow: 0 4px 14px rgba(255, 18, 79, 0.35);
 }
 
+.winter-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 0.42rem 0.82rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.winter-toggle:hover {
+  color: var(--text);
+  background: var(--panel-elevated);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.winter-toggle[aria-pressed="true"] {
+  background: var(--gradient-ember);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(14, 165, 233, 0.38);
+}
+
+.winter-toggle-icon {
+  font-size: 0.92em;
+  line-height: 1;
+}
+
 /* Main */
 main {
   flex: 1;
@@ -401,6 +437,26 @@ main {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 1rem;
+}
+
+.sections-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 1.1rem;
+}
+
+.section-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.68rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  margin-bottom: 0.75rem;
+  background: rgba(255, 51, 61, 0.14);
+  border: 1px solid rgba(255, 51, 61, 0.32);
+  color: #ffd7dc;
 }
 
 .card-wrap {
@@ -1043,4 +1099,156 @@ main {
   .shot-card:hover {
     transform: none;
   }
+}
+
+/* ==========================================================================
+   Winter Theme 2027 — Frosty Aurora Palette, Garland & Snowfall
+   ========================================================================== */
+html[data-winter="true"] {
+  accent-color: #38bdf8;
+  scrollbar-color: #2b507a var(--void);
+  --void: #040b16;
+  --canvas: #071222;
+  --panel: #0d1c33;
+  --panel-elevated: #132744;
+  --panel-hover: #1b355a;
+  --border: rgba(186, 230, 253, 0.16);
+  --border-accent: rgba(56, 189, 248, 0.45);
+  --text: #f0f7ff;
+  --muted: #b6cbe0;
+  --gold: #fbbf24;
+  --ember-1: #0284c7;
+  --ember-2: #38bdf8;
+  --ember-3: #f59e0b;
+  --gradient-ember: linear-gradient(135deg, #0284c7 0%, #38bdf8 54%, #f59e0b 100%);
+  --shadow-ember: 0 12px 32px rgba(14, 165, 233, 0.28);
+}
+
+html[data-winter="true"] ::selection {
+  background: rgba(56, 189, 248, 0.35);
+  color: #ffffff;
+}
+
+html[data-winter="true"] body {
+  background:
+    radial-gradient(68rem 42rem at 85% -8%, rgba(56, 189, 248, 0.24), transparent 62%),
+    radial-gradient(54rem 38rem at 12% 10%, rgba(45, 212, 191, 0.14), transparent 60%),
+    radial-gradient(50rem 36rem at 52% 104%, rgba(251, 191, 36, 0.1), transparent 65%),
+    var(--canvas);
+}
+
+html[data-winter="true"] .topbar {
+  background: rgba(7, 18, 34, 0.86);
+  border-bottom-color: rgba(186, 230, 253, 0.18);
+  box-shadow: 0 1px 0 rgba(56, 189, 248, 0.14);
+}
+
+html[data-winter="true"] .topbar::after {
+  content: "";
+  display: block;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 4%, #38bdf8 28%, #e0f2fe 50%, #fbbf24 72%, transparent 96%);
+  opacity: 0.72;
+}
+
+html[data-winter="true"] .hero {
+  background: linear-gradient(155deg, rgba(19, 39, 68, 0.94), rgba(13, 28, 51, 0.96));
+  border-color: rgba(186, 230, 253, 0.2);
+}
+
+html[data-winter="true"] .hero::after {
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.22), transparent 70%);
+}
+
+html[data-winter="true"] .card-highlight {
+  background: linear-gradient(170deg, rgba(19, 44, 77, 0.92), rgba(13, 28, 51, 0.98));
+}
+
+html[data-winter="true"] .section-tag,
+html[data-winter="true"] .platform-badge:not(.gold),
+html[data-winter="true"] .release-badge.desktop {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.34);
+  color: #bae6fd;
+}
+
+html[data-winter="true"] code {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(186, 230, 253, 0.2);
+  color: #e0f2fe;
+}
+
+html[data-winter="true"] .brand-logo-wrap,
+html[data-winter="true"] .hero-logo-ring,
+html[data-winter="true"] .author-avatar-ring {
+  box-shadow: 0 12px 30px rgba(14, 165, 233, 0.36);
+}
+
+html[data-winter="true"] .lang-btn[aria-pressed="true"],
+html[data-winter="true"] .filter-pill[aria-pressed="true"] {
+  box-shadow: 0 4px 16px rgba(14, 165, 233, 0.35);
+}
+
+html[data-winter="true"] .btn-ember:hover {
+  box-shadow: 0 16px 36px rgba(14, 165, 233, 0.4);
+}
+
+html[data-winter="true"] .notice-box {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.winter-garland {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 42px;
+  pointer-events: none;
+  z-index: 60;
+  overflow: hidden;
+  user-select: none;
+  display: none;
+}
+
+html[data-winter="true"] .winter-garland {
+  display: block;
+}
+
+.winter-garland svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@keyframes winterTwinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.winter-bulb-halo,
+.winter-bulb-core {
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .winter-bulb-halo,
+  .winter-bulb-core {
+    animation-name: winterTwinkle;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+}
+
+.winter-snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 40;
 }
