@@ -161,7 +161,7 @@
         'This Privacy Policy applies to both the Windows desktop application (Setup and Portable builds) and the Android APK client distributed via our official GitHub repository.',
       privacyDriveTitle: '2. Optional Google Drive Data Access',
       privacyDriveIntro:
-        'Google Sign-In is completely optional. If you choose to enable personal Google Drive synchronization on Windows or Android:',
+        'Google Sign-In is completely optional. If you choose to enable personal Google Drive synchronization and cloud backup on Windows or Android:',
       privacyScopeDriveTitle: 'Minimal File Scope',
       privacyScopeDriveDesc:
         'Allows HDREZKA to create a dedicated HDREZKA folder in your personal Google Drive and read/write only its own sync file (hdrezka-sync.json).',
@@ -169,19 +169,23 @@
       privacyScopeEmailDesc:
         'Displays the connected Google account email inside Settings so you know which account is used for cross-device sync.',
       privacyDriveBullet1:
-        'Synced data includes only watch history, playback resume timestamps, favorites, custom collections, and linked device names.',
+        'Synced data includes only watch history, playback resume timestamps, favorites, wishlist, custom collections, interests, and linked device names — enabling automatic sync and cloud restoration on a new device.',
       privacyDriveBullet2:
         'HDREZKA does NOT access, read, index, or modify any other files or folders in your Google Drive.',
       privacyDriveBullet3:
         'No data is ever sold, shared with third parties, or uploaded to developer-hosted servers.',
-      privacyStorageTitle: '3. Local Storage & Direct Transfers',
+      privacyStorageTitle: '3. Local Storage, Android Device Backup & Direct Transfers',
       privacyStorageText:
         'Watch history, settings, and OAuth tokens are stored locally on your Windows PC or Android device. Sync requests are sent directly from your device to official Google APIs.',
+      privacyStorageAndroidBackup:
+        'On Android, HDREZKA automatically keeps a local library backup file (Documents/HDREZKA/hdrezka-backup.json) and an app-private backup copy eligible for Android Auto Backup so your history, favorites, collections, profiles, and settings survive APK uninstall/reinstall. OAuth tokens and secrets are NEVER written to the public Documents/HDREZKA/hdrezka-backup.json file.',
       privacyDeleteTitle: '4. Disconnecting & Deleting Your Data',
       privacyDeleteStep1:
         'On Windows or Android, open Settings -> Personal Google Drive -> Disconnect to immediately remove stored OAuth tokens from the device.',
       privacyDeleteStep2:
         'To erase synced library data from the cloud, delete the HDREZKA folder directly in your Google Drive.',
+      privacyDeleteStep3:
+        'To remove the local Android backup file, delete Documents/HDREZKA/hdrezka-backup.json using your device’s Files app.',
       privacyContactTitle: '5. Developer Contact & Community',
       privacyContactText:
         'Questions about privacy or app builds? Contact the developer KDG (@KDGOfficial) directly or join the Telegram group:',
@@ -344,7 +348,7 @@
         'Настоящая политика конфиденциальности действует как для десктопной версии под Windows (Setup и Portable), так и для мобильного клиента Android (APK), распространяемых через официальный репозиторий GitHub.',
       privacyDriveTitle: '2. Доступ к Google Drive (только при подключении пользователем)',
       privacyDriveIntro:
-        'Вход через Google полностью необязателен. Если вы включаете синхронизацию через личный Google Drive на ПК или Android:',
+        'Вход через Google полностью необязателен. Если вы включаете синхронизацию и облачный резерв через личный Google Drive на ПК или Android:',
       privacyScopeDriveTitle: 'Минимальный доступ к файлам',
       privacyScopeDriveDesc:
         'Позволяет приложению создать отдельную папку HDREZKA на вашем Google Drive и работать только со своим файлом синхронизации (hdrezka-sync.json).',
@@ -352,19 +356,23 @@
       privacyScopeEmailDesc:
         'Используется только для отображения подключённого адреса в настройках синхронизации приложения.',
       privacyDriveBullet1:
-        'В файл синхронизации сохраняются только история просмотров, таймкоды остановки, избранное, коллекции и названия ваших устройств.',
+        'В файл синхронизации сохраняются только история просмотров, таймкоды остановки, избранное, список ожидания, коллекции, интересы и названия ваших устройств — для автосинхронизации и автоматического восстановления на новом устройстве.',
       privacyDriveBullet2:
         'HDREZKA НЕ читает, не индексирует и не изменяет никакие другие файлы и папки на вашем Google Drive.',
       privacyDriveBullet3:
         'Данные не передаются третьим лицам, не продаются и не отправляются на серверы разработчика.',
-      privacyStorageTitle: '3. Локальное хранение и прямой обмен',
+      privacyStorageTitle: '3. Локальное хранение, резервная копия на Android и прямой обмен',
       privacyStorageText:
         'История, настройки и OAuth-токены хранятся локально на вашем компьютере или Android-смартфоне. Обмен идёт напрямую между вашим устройством и официальными API Google.',
+      privacyStorageAndroidBackup:
+        'На Android приложение автоматически сохраняет резервный файл библиотеки (Documents/HDREZKA/hdrezka-backup.json) и защищённую внутреннюю копию для системного Android Auto Backup, чтобы история, избранное, коллекции и настройки сохранялись при удалении и переустановке APK. В публичный файл Documents/HDREZKA/hdrezka-backup.json НЕ записываются OAuth-токены и пароли.',
       privacyDeleteTitle: '4. Отключение и удаление данных',
       privacyDeleteStep1:
         'На Windows или Android откройте Настройки -> Личный Google Drive -> Отключить, чтобы сразу удалить сохранённые токены с устройства.',
       privacyDeleteStep2:
         'Чтобы удалить облачную копию данных, удалите папку HDREZKA непосредственно на вашем Google Drive.',
+      privacyDeleteStep3:
+        'Чтобы удалить локальный резервный файл на Android, удалите файл Documents/HDREZKA/hdrezka-backup.json через приложение «Файлы» на устройстве.',
       privacyContactTitle: '5. Контакты разработчика и группа',
       privacyContactText:
         'По любым вопросам о конфиденциальности или сборках пишите разработчику KDG (@KDGOfficial) на почту или в Telegram-группу:',
@@ -527,7 +535,7 @@
         'Ця політика конфіденційності поширюється як на десктопну версію для Windows (Setup та Portable), так і на мобільний клієнт Android (APK), що розповсюджуються через офіційний репозиторій GitHub.',
       privacyDriveTitle: '2. Доступ до Google Drive (лише за бажанням користувача)',
       privacyDriveIntro:
-        'Вхід через Google є повністю необов’язковим. Якщо ви вмикаєте синхронізацію через особистий Google Drive на ПК або Android:',
+        'Вхід через Google є повністю необов’язковим. Якщо ви вмикаєте синхронізацію та хмарний резерв через особистий Google Drive на ПК або Android:',
       privacyScopeDriveTitle: 'Мінімальний доступ до файлів',
       privacyScopeDriveDesc:
         'Дозволяє застосунку створити окрему папку HDREZKA на вашому Google Drive і працювати лише зі своїм файлом синхронізації (hdrezka-sync.json).',
@@ -535,19 +543,23 @@
       privacyScopeEmailDesc:
         'Використовується лише для відображення підключеної адреси в налаштуваннях синхронізації застосунку.',
       privacyDriveBullet1:
-        'У файл синхронізації зберігаються лише історія переглядів, таймкоди зупинки, вибране, колекції та назви ваших пристроїв.',
+        'У файл синхронізації зберігаються лише історія переглядів, таймкоди зупинки, вибране, список очікування, колекції, інтереси та назви ваших пристроїв — для автосинхронізації та автоматичного відновлення на новому пристрої.',
       privacyDriveBullet2:
         'HDREZKA НЕ читає, не індексує і не змінює жодних інших файлів чи папок на вашому Google Drive.',
       privacyDriveBullet3:
         'Дані не передаються третім особам, не продаються та не надсилаються на сервери розробника.',
-      privacyStorageTitle: '3. Локальне зберігання та прямий обмін',
+      privacyStorageTitle: '3. Локальне зберігання, резервна копія на Android та прямий обмін',
       privacyStorageText:
         'Історія, налаштування та OAuth-токени зберігаються локально на вашому комп’ютері або Android-смартфоні. Обмін відбувається напряму між вашим пристроєм і офіційними API Google.',
+      privacyStorageAndroidBackup:
+        'На Android застосунок автоматично зберігає резервний файл бібліотеки (Documents/HDREZKA/hdrezka-backup.json) та захищену внутрішню копію для системного Android Auto Backup, щоб історія, вибране, колекції й налаштування зберігалися після видалення та перевстановлення APK. У публічний файл Documents/HDREZKA/hdrezka-backup.json НЕ записуються OAuth-токени та паролі.',
       privacyDeleteTitle: '4. Відключення та видалення даних',
       privacyDeleteStep1:
         'На Windows або Android відкрийте Налаштування -> Особистий Google Drive -> Відключити, щоб одразу видалити збережені токени з пристрою.',
       privacyDeleteStep2:
         'Щоб видалити хмарну копію даних, видаліть папку HDREZKA безпосередньо у вашому Google Drive.',
+      privacyDeleteStep3:
+        'Щоб видалити локальний резервний файл на Android, видаліть файл Documents/HDREZKA/hdrezka-backup.json через застосунок «Файли» на пристрої.',
       privacyContactTitle: '5. Контакти розробника та група',
       privacyContactText:
         'З будь-яких питань щодо конфіденційності або збірок пишіть розробнику KDG (@KDGOfficial) на пошту або до Telegram-групи:',

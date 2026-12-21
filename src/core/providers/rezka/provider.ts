@@ -980,7 +980,7 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.28.2';
+  public version = '0.29.0';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();

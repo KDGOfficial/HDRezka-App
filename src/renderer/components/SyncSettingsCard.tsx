@@ -16,6 +16,8 @@ import {
   ChevronDown,
   ChevronUp,
   Lock,
+  Save,
+  FolderOpen,
 } from 'lucide-react';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useMediaStore } from '../stores/useMediaStore';
@@ -27,6 +29,7 @@ import {
   createDefaultSyncConfig,
   SyncStatus,
 } from '../../shared/sync';
+import { LOCAL_BACKUP_PUBLIC_PATH, LocalBackupInfo } from '../../shared/localBackup';
 
 export const SyncSettingsCard: React.FC = () => {
   const { settings, updateSettings, activeProfile, setProfileModalOpen } = useSettingsStore();
@@ -59,6 +62,13 @@ export const SyncSettingsCard: React.FC = () => {
   const [showOAuthAdvanced, setShowOAuthAdvanced] = useState(false);
   const [gdBusy, setGdBusy] = useState(false);
   const [gdFeedback, setGdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backupInfo, setBackupInfo] = useState<LocalBackupInfo>({
+    supported: false,
+    publicPath: LOCAL_BACKUP_PUBLIC_PATH,
+    restoredFrom: null,
+  });
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupFeedback, setBackupFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const refreshStatus = async () => {
     if (!window.api?.getSyncStatus) return;
@@ -71,6 +81,9 @@ export const SyncSettingsCard: React.FC = () => {
   useEffect(() => {
     refreshStatus();
     refreshAudioConfig();
+    if (!isDesktop && window.api?.getLocalBackupInfo) {
+      window.api.getLocalBackupInfo().then(setBackupInfo).catch(() => {});
+    }
   }, [syncCfg.lanServerEnabled, syncCfg.enabled, syncCfg.mode, activeProfile?.id]);
 
   useEffect(() => {
@@ -234,6 +247,46 @@ export const SyncSettingsCard: React.FC = () => {
     });
   };
 
+  const handleLocalBackupSaveNow = async () => {
+    if (!window.api?.backupLocalNow) return;
+    setBackupBusy(true);
+    setBackupFeedback(null);
+    try {
+      const res = await window.api.backupLocalNow();
+      if (res?.info) setBackupInfo(res.info);
+      setBackupFeedback(
+        res?.ok
+          ? { ok: true, text: t.localBackup.savedSuccess }
+          : { ok: false, text: t.localBackup.restoreError }
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleLocalBackupRestoreFile = async () => {
+    if (!window.api?.restoreLocalBackupFromFile) return;
+    setBackupBusy(true);
+    setBackupFeedback(null);
+    try {
+      const res = await window.api.restoreLocalBackupFromFile();
+      if (res?.cancelled) return;
+      if (res?.ok) {
+        if (res.info) setBackupInfo(res.info);
+        if (res.settings) useSettingsStore.setState({ settings: res.settings });
+        await useSettingsStore.getState().loadSettings();
+        await loadWatchHistory();
+        await loadFavorites();
+        useSettingsStore.getState().bumpLibraryRevision();
+        setBackupFeedback({ ok: true, text: t.localBackup.restoredFileSuccess });
+      } else {
+        setBackupFeedback({ ok: false, text: res?.error || t.localBackup.restoreError });
+      }
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const lastSyncedLabel = status.lastSyncedAt
     ? `${t.sync.syncedAt}: ${new Date(status.lastSyncedAt).toLocaleTimeString()}`
     : t.sync.neverSynced;
@@ -258,6 +311,85 @@ export const SyncSettingsCard: React.FC = () => {
             {t.profiles.switchBtn}
           </button>
         </div>
+      )}
+
+      {/* Android On-Device Backup Card (survives APK uninstall/reinstall) */}
+      {!isDesktop && (
+        <section className="cinema-panel rounded-2xl p-5 sm:p-6 border border-white/[0.08] space-y-3.5">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+              <HardDrive className="w-5 h-5 text-emerald-400" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-display font-bold text-white">
+                {t.localBackup.title}
+              </h2>
+              <p className="text-xs text-white/60 mt-0.5 leading-relaxed">{t.localBackup.desc}</p>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-black/30 border border-white/[0.06] space-y-1 text-xs">
+            <div className="text-white/50">{t.localBackup.pathLabel}:</div>
+            <code className="block font-mono text-[11px] text-brand-orange break-all">
+              {backupInfo.publicPath || LOCAL_BACKUP_PUBLIC_PATH}
+            </code>
+            {backupInfo.lastSavedAt ? (
+              <div className="text-[11px] text-emerald-300/90 pt-0.5">
+                {t.localBackup.savedAt}: {new Date(backupInfo.lastSavedAt).toLocaleString()}
+              </div>
+            ) : null}
+          </div>
+
+          {backupFeedback && (
+            <div
+              className={`text-xs px-3 py-2 rounded-xl border ${
+                backupFeedback.ok
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+              }`}
+            >
+              {backupFeedback.text}
+            </div>
+          )}
+
+          {backupInfo.hadGoogleDriveWithoutToken && !gdConnected && !isLocalOnly && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200">
+              <span>
+                {t.localBackup.reconnectDriveHint}
+                {backupInfo.googleDriveEmail ? ` (${backupInfo.googleDriveEmail})` : ''}
+              </span>
+              <button
+                type="button"
+                disabled={gdBusy}
+                onClick={handleConnectGDriveBrowser}
+                className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-[11px] font-bold text-amber-100 shrink-0 cursor-pointer"
+              >
+                {t.gdrive.connectBtn}
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={handleLocalBackupSaveNow}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl btn-ember text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{t.localBackup.saveNow}</span>
+            </button>
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={handleLocalBackupRestoreFile}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-brand-orange" />
+              <span>{t.localBackup.restoreFromFile}</span>
+            </button>
+          </div>
+        </section>
       )}
 
       {/* 1. PC <-> Android LAN / Gist / Custom Auto-Sync */}

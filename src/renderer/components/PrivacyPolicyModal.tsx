@@ -124,10 +124,13 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ isOpen, 
             </ul>
           </section>
 
-          {/* 3. Local Storage & Direct Transfers */}
+          {/* 3. Local Storage, Android Device Backup & Direct Transfers */}
           <section className="space-y-2.5">
             <h3 className="font-display text-sm font-black text-white">{t.privacy.storageTitle}</h3>
             <p>{t.privacy.storageText}</p>
+            <p className="p-3 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-zinc-200">
+              {t.privacy.storageAndroidBackup}
+            </p>
             <div className="flex flex-wrap gap-2">
               {['accounts.google.com', 'oauth2.googleapis.com', 'www.googleapis.com'].map((host) => (
                 <code
@@ -146,6 +149,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ isOpen, 
             <ul className="list-disc pl-5 space-y-1.5 text-zinc-300">
               <li>{t.privacy.deleteStep1}</li>
               <li>{t.privacy.deleteStep2}</li>
+              <li>{t.privacy.deleteStep3}</li>
             </ul>
           </section>
 

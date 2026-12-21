@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AudioKeepAlivePlugin.class);
         registerPlugin(StreamProxyPlugin.class);
         registerPlugin(GoogleOAuthPlugin.class);
+        registerPlugin(LocalBackupPlugin.class);
         super.onCreate(savedInstanceState);
         try {
             if (getBridge() != null && getBridge().getWebView() != null) {

@@ -308,6 +308,27 @@ export const api = {
       ipcRenderer.removeListener(IPC_CHANNELS.APP_DEEP_LINK, handler);
     };
   },
+
+  // Android Local Device Backup (no-op stubs on Windows desktop)
+  getLocalBackupInfo: async (): Promise<import('../shared/localBackup').LocalBackupInfo> => ({
+    supported: false,
+    publicPath: 'Documents/HDREZKA/hdrezka-backup.json',
+    restoredFrom: null,
+  }),
+  backupLocalNow: async (): Promise<{
+    ok: boolean;
+    info: import('../shared/localBackup').LocalBackupInfo;
+  }> => ({
+    ok: false,
+    info: { supported: false, publicPath: 'Documents/HDREZKA/hdrezka-backup.json', restoredFrom: null },
+  }),
+  restoreLocalBackupFromFile: async (): Promise<{
+    ok: boolean;
+    cancelled?: boolean;
+    error?: string;
+    settings?: UserSettings;
+    info?: import('../shared/localBackup').LocalBackupInfo;
+  }> => ({ ok: false, error: 'Not supported on desktop' }),
 };
 
 contextBridge.exposeInMainWorld('api', api);

@@ -8,6 +8,7 @@ import {
   GoogleDriveSyncConfig,
   LinkedDeviceInfo,
   SyncConfig,
+  WishlistItem,
 } from './types';
 import { AppPlatform } from './platform';
 import { deduplicateWatchHistory } from './utils';
@@ -35,6 +36,7 @@ export interface SyncPayload {
   deletedCollectionItems?: Record<string, number>;
   searchHistory?: SearchHistoryEntry[];
   interests?: UserInterestsProfile;
+  wishlist?: WishlistItem[];
   linkedDevices?: Record<string, LinkedDeviceInfo>;
 }
 
@@ -546,6 +548,39 @@ export function mergeSyncPayloads(local: SyncPayload, remote: SyncPayload): Sync
     remoteChanged = true;
   }
 
+  // 9b. Merge wishlist (union by mediaId; newer addedAt/notifiedAt wins)
+  const localWishMap = new Map<string, WishlistItem>();
+  for (const w of local.wishlist || []) {
+    if (w?.mediaId) localWishMap.set(w.mediaId, w);
+  }
+  const remoteWishMap = new Map<string, WishlistItem>();
+  for (const w of remote.wishlist || []) {
+    if (w?.mediaId) remoteWishMap.set(w.mediaId, w);
+  }
+  const mergedWishMap = new Map<string, WishlistItem>();
+  for (const mediaId of new Set([...localWishMap.keys(), ...remoteWishMap.keys()])) {
+    const l = localWishMap.get(mediaId);
+    const r = remoteWishMap.get(mediaId);
+    if (l && !r) {
+      mergedWishMap.set(mediaId, l);
+      remoteChanged = true;
+    } else if (!l && r) {
+      mergedWishMap.set(mediaId, r);
+      localChanged = true;
+    } else if (l && r) {
+      const lTs = Math.max(Number(l.notifiedAt) || 0, Number(l.addedAt) || 0);
+      const rTs = Math.max(Number(r.notifiedAt) || 0, Number(r.addedAt) || 0);
+      if (rTs > lTs) {
+        mergedWishMap.set(mediaId, r);
+        localChanged = true;
+      } else {
+        mergedWishMap.set(mediaId, l);
+        if (lTs > rTs) remoteChanged = true;
+      }
+    }
+  }
+  const mergedWishlist = Array.from(mergedWishMap.values()).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+
   // 10. Link devices registry (records both PC and Android so they stay linked in the shared cloud record)
   const localLinked = local.linkedDevices || {};
   const linkedDevices: Record<string, LinkedDeviceInfo> = { ...localLinked };
@@ -604,6 +639,7 @@ export function mergeSyncPayloads(local: SyncPayload, remote: SyncPayload): Sync
     deletedCollectionItems,
     searchHistory: mergedSearchHistory,
     ...(mergedInterests ? { interests: mergedInterests } : {}),
+    ...(mergedWishlist.length > 0 ? { wishlist: mergedWishlist } : {}),
     linkedDevices,
   };
 

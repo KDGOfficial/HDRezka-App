@@ -47,6 +47,15 @@ import {
   getBuiltInGoogleOAuthConfig,
   syncWithGoogleDrive,
 } from '../shared/googleDriveSync';
+import {
+  LOCAL_BACKUP_PUBLIC_PATH,
+  LocalBackupInfo,
+  LocalBackupSnapshot,
+  hasMeaningfulUserData,
+  parseLocalBackupSnapshot,
+  pickBestBackupSnapshot,
+  sanitizeBackupForPublicStorage,
+} from '../shared/localBackup';
 
 const STORAGE_KEY = 'hdrezka_mobile_db_v1';
 const PROFILES_KEY = 'hdrezka_mobile_profiles_v1';
@@ -145,39 +154,43 @@ function createDefaultStorage(): MobileStorage {
   };
 }
 
+function normalizeStorage(parsed: any): MobileStorage {
+  const base = createDefaultStorage();
+  if (!parsed || typeof parsed !== 'object') return base;
+  return {
+    ...base,
+    ...parsed,
+    settings: {
+      ...base.settings,
+      ...(parsed.settings || {}),
+      homeSections: { ...base.settings.homeSections, ...(parsed.settings?.homeSections || {}) },
+      player: { ...base.settings.player, ...(parsed.settings?.player || {}) },
+      hotkeys: { ...DEFAULT_HOTKEYS, ...(parsed.settings?.hotkeys || {}) },
+      subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE, ...(parsed.settings?.subtitleStyle || {}) },
+      interests: { ...DEFAULT_USER_INTERESTS, ...(parsed.settings?.interests || {}) },
+      sync: {
+        ...createDefaultSyncConfig('android'),
+        ...(parsed.settings?.sync || {}),
+        googleDrive: {
+          ...createDefaultGoogleDriveConfig(),
+          ...(parsed.settings?.sync?.googleDrive || {}),
+        },
+      },
+      app: { ...base.settings.app, ...(parsed.settings?.app || {}) },
+    },
+    deletedFavorites: parsed.deletedFavorites || {},
+    deletedHistory: parsed.deletedHistory || {},
+    deletedCollections: parsed.deletedCollections || {},
+    deletedCollectionItems: parsed.deletedCollectionItems || {},
+    linkedDevices: parsed.linkedDevices || {},
+  };
+}
+
 function loadStorage(profileId = DEFAULT_PROFILE_ID): MobileStorage {
   try {
     const raw = localStorage.getItem(getStorageKeyForProfile(profileId));
     if (!raw) return createDefaultStorage();
-    const parsed = JSON.parse(raw);
-    const base = createDefaultStorage();
-    return {
-      ...base,
-      ...parsed,
-      settings: {
-        ...base.settings,
-        ...(parsed.settings || {}),
-        homeSections: { ...base.settings.homeSections, ...(parsed.settings?.homeSections || {}) },
-        player: { ...base.settings.player, ...(parsed.settings?.player || {}) },
-        hotkeys: { ...DEFAULT_HOTKEYS, ...(parsed.settings?.hotkeys || {}) },
-        subtitleStyle: { ...DEFAULT_SUBTITLE_STYLE, ...(parsed.settings?.subtitleStyle || {}) },
-        interests: { ...DEFAULT_USER_INTERESTS, ...(parsed.settings?.interests || {}) },
-        sync: {
-          ...createDefaultSyncConfig('android'),
-          ...(parsed.settings?.sync || {}),
-          googleDrive: {
-            ...createDefaultGoogleDriveConfig(),
-            ...(parsed.settings?.sync?.googleDrive || {}),
-          },
-        },
-        app: { ...base.settings.app, ...(parsed.settings?.app || {}) },
-      },
-      deletedFavorites: parsed.deletedFavorites || {},
-      deletedHistory: parsed.deletedHistory || {},
-      deletedCollections: parsed.deletedCollections || {},
-      deletedCollectionItems: parsed.deletedCollectionItems || {},
-      linkedDevices: parsed.linkedDevices || {},
-    };
+    return normalizeStorage(JSON.parse(raw));
   } catch {
     return createDefaultStorage();
   }
@@ -211,11 +224,120 @@ export function selectAndroidApkAsset(assets: any[]): any | null {
 export function createMobileApi() {
   let registry = loadProfileRegistry();
   let store = loadStorage(registry.activeProfileId);
-  const persistStore = () => saveStorage(store, registry.activeProfileId);
+
+  const getLocalBackupPlugin = () =>
+    (typeof window !== 'undefined' ? (window as any)?.Capacitor?.Plugins?.LocalBackup : null) as
+      | {
+          writeBackup?: (args: { privateJson: string; publicJson: string }) => Promise<{
+            ok?: boolean;
+            privateSaved?: boolean;
+            publicSaved?: boolean;
+            publicPath?: string;
+            updatedAt?: number;
+          }>;
+          readBackup?: () => Promise<{
+            ok?: boolean;
+            privateJson?: string;
+            publicJson?: string;
+            publicPath?: string;
+          }>;
+          getBackupInfo?: () => Promise<{
+            supported?: boolean;
+            publicPath?: string;
+            privateExists?: boolean;
+            publicExists?: boolean;
+            privateUpdatedAt?: number;
+          }>;
+          pickBackupFile?: () => Promise<{
+            ok?: boolean;
+            cancelled?: boolean;
+            content?: string;
+            error?: string;
+          }>;
+        }
+      | null;
+
+  let initialRestoreComplete = false;
+  let localBackupDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let localBackupState: LocalBackupInfo = {
+    supported: Boolean(getLocalBackupPlugin()?.writeBackup),
+    publicPath: LOCAL_BACKUP_PUBLIC_PATH,
+    restoredFrom: null,
+  };
+
+  const buildLocalBackupSnapshot = (): LocalBackupSnapshot => {
+    const stores: Record<string, MobileStorage> = {};
+    let hadGDrive = false;
+    let gdEmail = '';
+    for (const p of registry.profiles) {
+      const pStore = p.id === registry.activeProfileId ? store : loadStorage(p.id);
+      stores[p.id] = pStore;
+      const gd = pStore.settings?.sync?.googleDrive;
+      if (gd?.connected && (gd.accessToken || gd.refreshToken)) {
+        hadGDrive = true;
+        if (!gdEmail && gd.accountEmail) gdEmail = gd.accountEmail;
+      }
+    }
+    return {
+      schemaVersion: 1,
+      exportedAt: Date.now(),
+      platform: 'android',
+      appVersion: APP_VERSION,
+      activeProfileId: registry.activeProfileId,
+      profiles: registry.profiles.slice(),
+      stores,
+      hadGoogleDriveConnected: hadGDrive,
+      ...(gdEmail ? { googleDriveEmail: gdEmail } : {}),
+    };
+  };
+
+  const saveLocalBackupNow = async (): Promise<{ ok: boolean; info: LocalBackupInfo }> => {
+    const plugin = getLocalBackupPlugin();
+    if (!plugin?.writeBackup) {
+      localBackupState = { ...localBackupState, supported: false };
+      return { ok: false, info: { ...localBackupState } };
+    }
+    try {
+      const snapshot = buildLocalBackupSnapshot();
+      const publicSnapshot = sanitizeBackupForPublicStorage(snapshot);
+      const res = await plugin.writeBackup({
+        privateJson: JSON.stringify(snapshot),
+        publicJson: JSON.stringify(publicSnapshot, null, 2),
+      });
+      const now = res?.updatedAt || Date.now();
+      localBackupState = {
+        ...localBackupState,
+        supported: true,
+        publicPath: res?.publicPath || LOCAL_BACKUP_PUBLIC_PATH,
+        privateExists: Boolean(res?.privateSaved ?? localBackupState.privateExists),
+        publicExists: Boolean(res?.publicSaved ?? localBackupState.publicExists),
+        lastSavedAt: res?.ok ? now : localBackupState.lastSavedAt,
+      };
+      return { ok: Boolean(res?.ok), info: { ...localBackupState } };
+    } catch {
+      return { ok: false, info: { ...localBackupState } };
+    }
+  };
+
+  const scheduleLocalBackupSave = () => {
+    if (!initialRestoreComplete) return;
+    if (!getLocalBackupPlugin()?.writeBackup) return;
+    if (!hasMeaningfulUserData(store, registry.profiles)) return;
+    if (localBackupDebounceTimer) clearTimeout(localBackupDebounceTimer);
+    localBackupDebounceTimer = setTimeout(() => {
+      localBackupDebounceTimer = null;
+      saveLocalBackupNow().catch(() => {});
+    }, 1200);
+  };
+
+  const persistStore = () => {
+    saveStorage(store, registry.activeProfileId);
+    scheduleLocalBackupSave();
+  };
   // Ensure generated sync deviceId/PIN are persisted on first launch
   try {
     if (!localStorage.getItem(getStorageKeyForProfile(registry.activeProfileId))) {
-      persistStore();
+      saveStorage(store, registry.activeProfileId);
     }
   } catch {}
   const getActiveProfile = (): UserProfile =>
@@ -305,6 +427,9 @@ export function createMobileApi() {
       deletedCollectionItems: store.deletedCollectionItems,
       searchHistory: store.searchHistory,
       ...(store.settings.interests ? { interests: store.settings.interests } : {}),
+      ...(Array.isArray(store.settings.wishlist) && store.settings.wishlist.length > 0
+        ? { wishlist: store.settings.wishlist }
+        : {}),
       linkedDevices: store.linkedDevices,
     };
   };
@@ -317,6 +442,9 @@ export function createMobileApi() {
     if (Array.isArray(payload.collectionItems)) store.collectionItems = payload.collectionItems;
     if (Array.isArray(payload.searchHistory)) store.searchHistory = payload.searchHistory;
     if (payload.interests) store.settings.interests = payload.interests;
+    if (Array.isArray(payload.wishlist) && payload.wishlist.length > 0) {
+      store.settings.wishlist = payload.wishlist;
+    }
     store.deletedFavorites = payload.deletedFavorites || {};
     store.deletedHistory = payload.deletedHistory || {};
     store.deletedCollections = payload.deletedCollections || {};
@@ -498,6 +626,144 @@ export function createMobileApi() {
     }, 4000);
   };
 
+  const applyBackupSnapshot = async (
+    snapshot: LocalBackupSnapshot,
+    source: 'private' | 'public' | 'file'
+  ): Promise<boolean> => {
+    const storeEntries = Object.entries(snapshot.stores || {});
+    if (storeEntries.length === 0) return false;
+
+    const restoredProfiles: UserProfile[] =
+      Array.isArray(snapshot.profiles) && snapshot.profiles.length > 0
+        ? snapshot.profiles.slice()
+        : [createDefaultProfile()];
+    if (!restoredProfiles.some((p) => p?.id === DEFAULT_PROFILE_ID)) {
+      restoredProfiles.unshift(createDefaultProfile());
+    }
+    const nextActiveId = restoredProfiles.some((p) => p.id === snapshot.activeProfileId)
+      ? snapshot.activeProfileId
+      : DEFAULT_PROFILE_ID;
+
+    const prevActiveId = registry.activeProfileId;
+    registry = {
+      activeProfileId: nextActiveId,
+      profiles: restoredProfiles,
+    };
+    saveProfileRegistry(registry);
+
+    for (const [profileId, rawProfileStore] of storeEntries) {
+      const normalized = normalizeStorage(rawProfileStore);
+      if (source === 'public' || source === 'file') {
+        const existingStore = profileId === prevActiveId ? store : loadStorage(profileId);
+        const existingGd = existingStore?.settings?.sync?.googleDrive;
+        const incomingGd = normalized.settings?.sync?.googleDrive;
+        const incomingHasLiveToken = Boolean(
+          incomingGd?.connected && (incomingGd.accessToken || incomingGd.refreshToken)
+        );
+        const existingHasLiveToken = Boolean(
+          existingGd?.connected && (existingGd.accessToken || existingGd.refreshToken)
+        );
+        const sameAccount =
+          !incomingGd?.accountEmail ||
+          !existingGd?.accountEmail ||
+          incomingGd.accountEmail === existingGd.accountEmail;
+        if (!incomingHasLiveToken && existingGd && existingHasLiveToken && sameAccount && normalized.settings?.sync) {
+          normalized.settings.sync.googleDrive = {
+            ...createDefaultGoogleDriveConfig(),
+            ...incomingGd,
+            ...existingGd,
+          };
+        }
+      }
+      saveStorage(normalized, profileId);
+    }
+
+    store = loadStorage(registry.activeProfileId);
+    applyStoreMirrors();
+
+    const gd = store.settings?.sync?.googleDrive;
+    const hasLiveGDriveToken = Boolean(gd?.connected && (gd.accessToken || gd.refreshToken));
+    const hadGDriveWithoutToken =
+      !hasLiveGDriveToken && Boolean(snapshot.hadGoogleDriveConnected || gd?.accountEmail);
+
+    const now = Date.now();
+    localBackupState = {
+      ...localBackupState,
+      restoredFrom: source,
+      restoredAt: now,
+      hadGoogleDriveWithoutToken: hadGDriveWithoutToken,
+      googleDriveEmail: snapshot.googleDriveEmail || gd?.accountEmail || undefined,
+    };
+
+    for (const cb of syncListeners) {
+      try {
+        cb({ peerName: source === 'private' ? 'Android Auto Backup' : 'Local Backup', at: now });
+      } catch {}
+    }
+
+    // If restored backup includes live Google Drive credentials, immediately pull latest cloud reserve
+    if (hasLiveGDriveToken && !isLocalOnlyProfile()) {
+      runGoogleDriveSync().catch(() => {});
+    }
+    if (source === 'public') {
+      saveLocalBackupNow().catch(() => {});
+    }
+    return true;
+  };
+
+  const restoreFromLocalBackupIfNeeded = async (): Promise<void> => {
+    try {
+      const plugin = getLocalBackupPlugin();
+      if (!plugin?.readBackup) return;
+      localBackupState.supported = true;
+
+      if (hasMeaningfulUserData(store, registry.profiles)) {
+        return;
+      }
+
+      const res = await plugin.readBackup();
+      if (!res?.ok) return;
+
+      const privSnap = parseLocalBackupSnapshot(res.privateJson);
+      const pubSnap = parseLocalBackupSnapshot(res.publicJson);
+      const best = pickBestBackupSnapshot(privSnap, pubSnap);
+      if (!best) return;
+
+      const activeStore =
+        best.snapshot.stores?.[best.snapshot.activeProfileId] ||
+        best.snapshot.stores?.[DEFAULT_PROFILE_ID] ||
+        Object.values(best.snapshot.stores || {})[0];
+      if (!hasMeaningfulUserData(activeStore, best.snapshot.profiles)) {
+        return;
+      }
+
+      await applyBackupSnapshot(best.snapshot, best.source);
+    } catch (err) {
+      console.warn('[LocalBackup] Automatic restore failed:', err);
+    } finally {
+      initialRestoreComplete = true;
+    }
+  };
+
+  const initialRestorePromise = restoreFromLocalBackupIfNeeded();
+
+  // Flush pending local backup immediately when app moves to background or closes
+  if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+    const flushBackupOnHide = () => {
+      if (!initialRestoreComplete) return;
+      if (!hasMeaningfulUserData(store, registry.profiles)) return;
+      if (localBackupDebounceTimer) {
+        clearTimeout(localBackupDebounceTimer);
+        localBackupDebounceTimer = null;
+      }
+      saveLocalBackupNow().catch(() => {});
+    };
+    document.addEventListener?.('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushBackupOnHide();
+    });
+    window.addEventListener?.('pagehide', flushBackupOnHide);
+  }
+
   const openExternalUrl = async (url: string): Promise<boolean> => {
     if (!url || !/^https?:\/\//i.test(url)) return false;
     try {
@@ -662,6 +928,7 @@ export function createMobileApi() {
 
     // Watch History
     getWatchHistory: async (limit = 100) => {
+      await initialRestorePromise;
       return deduplicateWatchHistory(store.watchHistory).slice(0, limit);
     },
     saveWatchHistory: async (entry: WatchHistoryEntry) => {
@@ -710,6 +977,7 @@ export function createMobileApi() {
 
     // Playback Progress
     getProgress: async (mediaId: string, season = 0, episode = 0) => {
+      await initialRestorePromise;
       const key = `${mediaId}:${season}:${episode}`;
       const entry = store.playbackProgress[key];
       return entry ? { currentTime: entry.currentTime, duration: entry.duration } : null;
@@ -722,7 +990,10 @@ export function createMobileApi() {
     },
 
     // Favorites
-    getFavorites: async () => [...store.favorites].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)),
+    getFavorites: async () => {
+      await initialRestorePromise;
+      return [...store.favorites].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+    },
     addFavorite: async (item: FavoriteItem) => {
       const idx = store.favorites.findIndex((f) => f.mediaId === item.mediaId);
       if (idx >= 0) store.favorites[idx] = item;
@@ -739,11 +1010,13 @@ export function createMobileApi() {
     isFavorite: async (mediaId: string) => store.favorites.some((f) => f.mediaId === mediaId),
 
     // Collections
-    getCollections: async () =>
-      store.collections.map((c) => ({
+    getCollections: async () => {
+      await initialRestorePromise;
+      return store.collections.map((c) => ({
         ...c,
         itemsCount: store.collectionItems.filter((ci) => ci.collectionId === c.id).length,
-      })),
+      }));
+    },
     createCollection: async (name: string, description?: string) => {
       const now = Date.now();
       const col: Collection = {
@@ -825,7 +1098,10 @@ export function createMobileApi() {
     },
 
     // Search History
-    getSearchHistory: async (limit = 20): Promise<SearchHistoryEntry[]> => store.searchHistory.slice(0, limit),
+    getSearchHistory: async (limit = 20): Promise<SearchHistoryEntry[]> => {
+      await initialRestorePromise;
+      return store.searchHistory.slice(0, limit);
+    },
     addSearchHistory: async (query: string) => {
       const q = (query || '').trim();
       if (!q) return;
@@ -845,8 +1121,12 @@ export function createMobileApi() {
     },
 
     // Settings
-    getSettings: async () => store.settings,
+    getSettings: async () => {
+      await initialRestorePromise;
+      return store.settings;
+    },
     saveSettings: async (partial: Partial<UserSettings>) => {
+      await initialRestorePromise;
       store.settings = {
         ...store.settings,
         ...partial,
@@ -873,6 +1153,9 @@ export function createMobileApi() {
         providerManager.getProvider().setActiveMirror(partial.app.activeMirror);
       }
       persistStore();
+      if (partial.wishlist || partial.interests) {
+        scheduleAutoSync();
+      }
       return store.settings;
     },
 
@@ -950,8 +1233,14 @@ export function createMobileApi() {
     onBrowserWebviewKey: () => () => {},
 
     // Auto-Sync (Android <-> PC)
-    syncNow: () => runSync(),
-    getSyncStatus: async () => buildStatus(),
+    syncNow: async () => {
+      await initialRestorePromise;
+      return runSync();
+    },
+    getSyncStatus: async () => {
+      await initialRestorePromise;
+      return buildStatus();
+    },
     applySyncCode: async (code: string) => {
       const parsed = parseSyncCode(code);
       if (!parsed) return { ok: false, error: 'Invalid sync code format' };
@@ -978,11 +1267,14 @@ export function createMobileApi() {
     },
 
     // Local Profiles (isolated profiles without sync)
-    getProfiles: async () => ({
-      profiles: registry.profiles.slice(),
-      activeProfileId: registry.activeProfileId,
-      activeProfile: getActiveProfile(),
-    }),
+    getProfiles: async () => {
+      await initialRestorePromise;
+      return {
+        profiles: registry.profiles.slice(),
+        activeProfileId: registry.activeProfileId,
+        activeProfile: getActiveProfile(),
+      };
+    },
     createProfile: async (input: {
       name: string;
       localOnly?: boolean;
@@ -1015,6 +1307,7 @@ export function createMobileApi() {
       saveStorage(seeded, profile.id);
       registry.profiles.push(profile);
       saveProfileRegistry(registry);
+      scheduleLocalBackupSave();
       return {
         profile,
         profiles: registry.profiles.slice(),
@@ -1061,6 +1354,7 @@ export function createMobileApi() {
       if (typeof patch.avatarEmoji === 'string') target.avatarEmoji = patch.avatarEmoji;
       target.updatedAt = Date.now();
       saveProfileRegistry(registry);
+      scheduleLocalBackupSave();
       return {
         profile: { ...target },
         profiles: registry.profiles.slice(),
@@ -1102,6 +1396,7 @@ export function createMobileApi() {
       try {
         localStorage.removeItem(getStorageKeyForProfile(profileId));
       } catch {}
+      scheduleLocalBackupSave();
       return {
         ok: true,
         profiles: registry.profiles.slice(),
@@ -1155,6 +1450,7 @@ export function createMobileApi() {
             }
             return { ok: false, error: status.googleDrive.error, status: buildStatus(), settings: store.settings };
           }
+          saveLocalBackupNow().catch(() => {});
           return { ok: true, email: store.settings.sync.googleDrive?.accountEmail, status, settings: store.settings };
         } catch (err: any) {
           if (registry.activeProfileId === startedProfileId) {
@@ -1248,6 +1544,7 @@ export function createMobileApi() {
           }
           return { ok: false, error: status.googleDrive.error, status: buildStatus(), settings: store.settings };
         }
+        saveLocalBackupNow().catch(() => {});
         return { ok: true, email: store.settings.sync.googleDrive?.accountEmail, status, settings: store.settings };
       } catch (err: any) {
         if (registry.activeProfileId === startedProfileId) {
@@ -1257,8 +1554,12 @@ export function createMobileApi() {
         return { ok: false, error: err?.message || 'Google Drive OAuth failed' };
       }
     },
-    syncGoogleDriveNow: () => runGoogleDriveSync(),
+    syncGoogleDriveNow: async () => {
+      await initialRestorePromise;
+      return runGoogleDriveSync();
+    },
     disconnectGoogleDrive: async () => {
+      await initialRestorePromise;
       const curSync = store.settings.sync || createDefaultSyncConfig('android');
       const curGd = curSync.googleDrive || createDefaultGoogleDriveConfig();
       store.settings.sync = {
@@ -1276,6 +1577,7 @@ export function createMobileApi() {
         },
       };
       persistStore();
+      await saveLocalBackupNow();
       return { ok: true, status: buildStatus(), settings: store.settings };
     },
 
@@ -1290,6 +1592,66 @@ export function createMobileApi() {
         deviceName: cfg.deviceName || 'Android',
         lanServerRunning: Boolean(host && cfg.lanPin),
         lanUrls: [],
+      };
+    },
+
+    // Android Local Device Backup (survives uninstall/reinstall)
+    getLocalBackupInfo: async (): Promise<LocalBackupInfo> => {
+      await initialRestorePromise;
+      const plugin = getLocalBackupPlugin();
+      if (!plugin?.getBackupInfo) {
+        return { ...localBackupState, supported: false };
+      }
+      try {
+        const nativeInfo = await plugin.getBackupInfo();
+        localBackupState = {
+          ...localBackupState,
+          supported: Boolean(nativeInfo?.supported),
+          publicPath: nativeInfo?.publicPath || LOCAL_BACKUP_PUBLIC_PATH,
+          privateExists: Boolean(nativeInfo?.privateExists),
+          publicExists: Boolean(nativeInfo?.publicExists),
+          lastSavedAt: localBackupState.lastSavedAt || nativeInfo?.privateUpdatedAt || undefined,
+        };
+      } catch {}
+      return { ...localBackupState };
+    },
+    backupLocalNow: async (): Promise<{ ok: boolean; info: LocalBackupInfo }> => {
+      await initialRestorePromise;
+      return saveLocalBackupNow();
+    },
+    restoreLocalBackupFromFile: async (): Promise<{
+      ok: boolean;
+      cancelled?: boolean;
+      error?: string;
+      settings?: UserSettings;
+      info?: LocalBackupInfo;
+    }> => {
+      await initialRestorePromise;
+      const plugin = getLocalBackupPlugin();
+      if (!plugin?.pickBackupFile) {
+        return { ok: false, error: 'Local backup file picker is unavailable' };
+      }
+      const picked = await plugin.pickBackupFile();
+      if (!picked?.ok) {
+        return {
+          ok: false,
+          cancelled: Boolean(picked?.cancelled),
+          error: picked?.error,
+        };
+      }
+      const snapshot = parseLocalBackupSnapshot(picked.content);
+      if (!snapshot) {
+        return { ok: false, error: 'Invalid HDREZKA backup file' };
+      }
+      const applied = await applyBackupSnapshot(snapshot, 'file');
+      if (!applied) {
+        return { ok: false, error: 'Backup file has no data to restore' };
+      }
+      await saveLocalBackupNow();
+      return {
+        ok: true,
+        settings: store.settings,
+        info: { ...localBackupState },
       };
     },
   };

@@ -14,7 +14,7 @@
     } catch (_) {}
   </script>
   <link rel="stylesheet" href="./style.css?v=20261221" />
-  <script src="./i18n.js?v=20261221" defer></script>
+  <script src="./i18n.js?v=20261222" defer></script>
 </head>
 <body data-page="privacy">
   <header class="topbar">
@@ -84,7 +84,7 @@
 
       <h2 data-i18n="privacyDriveTitle">2. Optional Google Drive Data Access</h2>
       <p data-i18n="privacyDriveIntro">
-        Google Sign-In is completely optional. If you choose to enable personal Google Drive synchronization on Windows or Android:
+        Google Sign-In is completely optional. If you choose to enable personal Google Drive synchronization and cloud backup on Windows or Android:
       </p>
 
       <div class="scope-grid">
@@ -106,7 +106,7 @@
 
       <ul class="clean-list">
         <li data-i18n="privacyDriveBullet1">
-          Synced data includes only watch history, playback resume timestamps, favorites, custom collections, and linked device names.
+          Synced data includes only watch history, playback resume timestamps, favorites, wishlist, custom collections, interests, and linked device names — enabling automatic sync and cloud restoration on a new device.
         </li>
         <li data-i18n="privacyDriveBullet2">
           HDREZKA does NOT access, read, index, or modify any other files or folders in your Google Drive.
@@ -116,9 +116,12 @@
         </li>
       </ul>
 
-      <h2 data-i18n="privacyStorageTitle">3. Local Storage &amp; Direct Transfers</h2>
+      <h2 data-i18n="privacyStorageTitle">3. Local Storage, Android Device Backup &amp; Direct Transfers</h2>
       <p data-i18n="privacyStorageText">
         Watch history, settings, and OAuth tokens are stored locally on your Windows PC or Android device. Sync requests are sent directly from your device to official Google APIs.
+      </p>
+      <p data-i18n="privacyStorageAndroidBackup">
+        On Android, HDREZKA automatically keeps a local library backup file (Documents/HDREZKA/hdrezka-backup.json) and an app-private backup copy eligible for Android Auto Backup so your history, favorites, collections, profiles, and settings survive APK uninstall/reinstall. OAuth tokens and secrets are NEVER written to the public Documents/HDREZKA/hdrezka-backup.json file.
       </p>
       <div>
         <code>accounts.google.com</code>
@@ -133,6 +136,9 @@
         </li>
         <li data-i18n="privacyDeleteStep2">
           To erase synced library data from the cloud, delete the HDREZKA folder directly in your Google Drive.
+        </li>
+        <li data-i18n="privacyDeleteStep3">
+          To remove the local Android backup file, delete Documents/HDREZKA/hdrezka-backup.json using your device&rsquo;s Files app.
         </li>
       </ul>
 

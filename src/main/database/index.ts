@@ -1510,6 +1510,7 @@ export class AppDatabase {
       deletedCollectionItems: tombstones.deletedCollectionItems,
       searchHistory,
       ...(settings.interests ? { interests: settings.interests } : {}),
+      ...(Array.isArray(settings.wishlist) && settings.wishlist.length > 0 ? { wishlist: settings.wishlist } : {}),
       linkedDevices: tombstones.linkedDevices,
     };
   }
@@ -1589,6 +1590,9 @@ export class AppDatabase {
         if (payload.interests) {
           this.saveSettings({ interests: payload.interests });
         }
+        if (Array.isArray(payload.wishlist) && payload.wishlist.length > 0) {
+          this.saveSettings({ wishlist: payload.wishlist });
+        }
         this.saveSyncTombstones({
           deletedFavorites: payload.deletedFavorites || {},
           deletedHistory: payload.deletedHistory || {},
@@ -1626,6 +1630,12 @@ export class AppDatabase {
       this.storage.settings = {
         ...this.getSettings(),
         interests: payload.interests,
+      };
+    }
+    if (Array.isArray(payload.wishlist) && payload.wishlist.length > 0) {
+      this.storage.settings = {
+        ...this.getSettings(),
+        wishlist: payload.wishlist,
       };
     }
     this.storage.deletedFavorites = payload.deletedFavorites || {};

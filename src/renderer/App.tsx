@@ -32,7 +32,7 @@ import { usePlayerStore } from './stores/usePlayerStore';
 import { useSettingsStore } from './stores/useSettingsStore';
 import { useAudioBridgeStore } from './stores/useAudioBridgeStore';
 import { useWatchTogetherStore } from './stores/useWatchTogetherStore';
-import { useTranslation } from './i18n';
+import { useTranslation, translations } from './i18n';
 import { APP_VERSION } from '../shared/constants';
 import {
   getLayoutMode,
@@ -453,6 +453,23 @@ export const App: React.FC = () => {
         // On Android, skip the expensive findOnlineMirrors (scrapes GitHub/Telegram + probes many hosts).
         // Just do a quick checkMirrors to pick the fastest available open mirror.
         useSettingsStore.getState().checkMirrors();
+        window.api?.getLocalBackupInfo?.().then((info) => {
+          if (info?.restoredFrom) {
+            loadFavorites();
+            loadWatchHistory();
+            useSettingsStore.getState().bumpLibraryRevision();
+            const restoredLang = useSettingsStore.getState().settings.language;
+            const liveT = translations[restoredLang] || t;
+            useSettingsStore.getState().showGlobalNotice(
+              {
+                type: 'success',
+                title: liveT.localBackup.restoredTitle,
+                message: liveT.localBackup.restoredMsg,
+              },
+              6000
+            );
+          }
+        }).catch(() => {});
       } else {
         useSettingsStore.getState().findOnlineMirrors();
       }
