@@ -14,6 +14,7 @@ import {
   Minimize,
 } from 'lucide-react';
 import { TrailerResult } from '../../shared/types';
+import { usePlayerStore } from '../stores/usePlayerStore';
 import { useTranslation } from '../i18n';
 
 function formatTrailerTime(sec: number): string {
@@ -40,9 +41,11 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation();
+  const setTrailerOpen = usePlayerStore((s) => s.setTrailerOpen);
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const lastReportedTimeRef = useRef(0);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -58,6 +61,12 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
   const streamUrl = trailer?.streamUrl || '';
   const isHls = Boolean(trailer?.isHls || /\.m3u8(?:$|[?#])/i.test(streamUrl));
 
+  // Suspend heavy background overlays (snowfall, garland, mascot) while trailer plays in windowed mode
+  useEffect(() => {
+    setTrailerOpen(isOpen);
+    return () => setTrailerOpen(false);
+  }, [isOpen, setTrailerOpen]);
+
   // Attach direct HLS / MP4 stream to our own native <video> player
   useEffect(() => {
     if (!isOpen || !streamUrl) return;
@@ -66,6 +75,7 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
 
     setPlaybackError(false);
     setIsBuffering(true);
+    lastReportedTimeRef.current = 0;
     setCurrentTime(0);
     setDuration(0);
 
@@ -217,14 +227,14 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[140] flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
+      className="fixed inset-0 z-[140] flex items-center justify-center p-3 sm:p-5 bg-black/90"
       role="dialog"
       aria-modal="true"
       aria-label={`${t.details.watchTrailerTitle}: ${title}`}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[min(92vw,960px,calc((88vh-64px)*16/9))] max-h-[90vh] flex flex-col rounded-2xl sm:rounded-3xl cinema-panel border border-white/[0.12] shadow-[0_32px_90px_rgba(0,0,0,0.9)] overflow-hidden"
+        className="w-full max-w-[min(92vw,960px,calc((88vh-64px)*16/9))] max-h-[90vh] flex flex-col rounded-2xl sm:rounded-3xl bg-[#120D11] border border-white/[0.12] shadow-2xl overflow-hidden [contain:layout_paint]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -255,7 +265,7 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
         {/* Native Neon Ember Cinema 16:9 Video Player */}
         <div
           ref={stageRef}
-          className="cinema-player-surface relative w-full aspect-video bg-black flex items-center justify-center overflow-hidden group select-none"
+          className="cinema-player-surface relative w-full aspect-video bg-black flex items-center justify-center overflow-hidden group select-none [contain:layout_paint] [transform:translateZ(0)]"
         >
           {loading ? (
             <div className="flex flex-col items-center gap-3" role="status" aria-live="polite">
@@ -278,13 +288,19 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
                 onWaiting={() => setIsBuffering(true)}
                 onPlaying={() => setIsBuffering(false)}
                 onCanPlay={() => setIsBuffering(false)}
-                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
+                onTimeUpdate={(e) => {
+                  const next = e.currentTarget.currentTime || 0;
+                  if (next === 0 || Math.abs(next - lastReportedTimeRef.current) >= 0.25) {
+                    lastReportedTimeRef.current = next;
+                    setCurrentTime(next);
+                  }
+                }}
                 onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
                 onError={() => {
                   setIsBuffering(false);
                   setPlaybackError(true);
                 }}
-                className="w-full h-full object-contain bg-black cursor-pointer"
+                className="w-full h-full object-contain bg-black cursor-pointer [transform:translateZ(0)] will-change-transform"
               />
 
               {/* Buffering indicator */}

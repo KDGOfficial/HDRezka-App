@@ -1043,16 +1043,18 @@ export const WinterThemeOverlay: React.FC<WinterThemeOverlayProps> = ({
   isPhone,
 }) => {
   const isPlayerOpen = usePlayerStore((s) => s.isOpen);
+  const isTrailerOpen = usePlayerStore((s) => s.isTrailerOpen);
+  const isVideoActive = isPlayerOpen || isTrailerOpen;
 
-  if (!active || isPlayerOpen) return null;
+  if (!active || isVideoActive) return null;
 
   return (
     <>
       {!isPhone && <FrostCornerOrnaments />}
-      {showSnow && <SnowfallCanvas paused={isPlayerOpen} />}
+      {showSnow && <SnowfallCanvas paused={isVideoActive} />}
       <WinterGarland isDesktop={isDesktop} />
-      <FireGoatMascot paused={isPlayerOpen} isPhone={isPhone} />
-      <NewYearWishToast paused={isPlayerOpen} isPhone={isPhone} />
+      <FireGoatMascot paused={isVideoActive} isPhone={isPhone} />
+      <NewYearWishToast paused={isVideoActive} isPhone={isPhone} />
     </>
   );
 };

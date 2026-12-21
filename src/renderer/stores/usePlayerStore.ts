@@ -14,6 +14,7 @@ import { useMediaStore } from './useMediaStore';
 
 interface PlayerState {
   isOpen: boolean;
+  isTrailerOpen: boolean;
   mediaDetails: MediaDetails | null;
   translatorId: number;
   seasonId?: number;
@@ -42,6 +43,7 @@ interface PlayerState {
     silentResume?: boolean;
   }) => Promise<void>;
   closePlayer: () => void;
+  setTrailerOpen: (open: boolean) => void;
   dismissResumeOffer: () => void;
   setQuality: (quality: string, resumeAt?: number) => void;
   syncHlsQualities: (streams: VideoQualityStream[], activeQuality?: string) => void;
@@ -57,6 +59,7 @@ let playRequestSeq = 0;
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
   isOpen: false,
+  isTrailerOpen: false,
   mediaDetails: null,
   translatorId: 0,
   seasonId: undefined,
@@ -243,6 +246,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   dismissResumeOffer: () => set({ resumeOfferTime: null }),
+  setTrailerOpen: (open) => set({ isTrailerOpen: open }),
 
   setQuality: (quality: string, resumeAt?: number) => {
     const { streamData, currentStreamUrl } = get();

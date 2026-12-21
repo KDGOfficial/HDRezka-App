@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.28.1',
+          getVersion: () => '0.28.2',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -412,6 +412,14 @@ test('UI wiring for TrailerModal, voiceover hint, voiceover persistence, and Pri
   assert.match(trailerModalSrc, /player-vol-track/);
   assert.match(trailerModalSrc, /--control-value/);
   assert.match(trailerModalSrc, /cinema-player-surface/);
+  assert.doesNotMatch(trailerModalSrc, /backdrop-blur/);
+  assert.match(trailerModalSrc, /setTrailerOpen/);
+  assert.match(trailerModalSrc, /translateZ\(0\)/);
+  const winterOverlaySrc = fs.readFileSync(path.join(rootDir, 'src/renderer/components/WinterThemeOverlay.tsx'), 'utf8');
+  const playerStoreSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/stores/usePlayerStore.ts'), 'utf8');
+  assert.match(winterOverlaySrc, /isTrailerOpen/);
+  assert.match(playerStoreSrc, /isTrailerOpen/);
+  assert.match(playerStoreSrc, /setTrailerOpen/);
   assert.doesNotMatch(trailerModalSrc, /<iframe/i);
   assert.doesNotMatch(trailerModalSrc, /youtube/i);
   assert.doesNotMatch(trailerModalSrc, /openTrailerOnYoutube/);
