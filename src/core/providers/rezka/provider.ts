@@ -1057,29 +1057,56 @@ export function parseShizaQualityStreams(decoded: string): VideoQualityStream[] 
   if (!decoded) return [];
   const streams: VideoQualityStream[] = [];
   const seen = new Set<string>();
+  const normalizeLabel = (rawLabel: string): string => {
+    const clean = rawLabel.trim();
+    if (/^auto$/i.test(clean)) return '1080p';
+    if (/^(?:4k|uhd|2160p?)$/i.test(clean)) return '2160p';
+    if (/^(?:2k|qhd|1440p?)$/i.test(clean)) return '1440p';
+    return clean;
+  };
   const taggedRe = /\[([^\]]+)\]\s*(https?:\/\/[^\s,]+)/g;
   let m: RegExpExecArray | null;
   while ((m = taggedRe.exec(decoded)) !== null) {
-    const rawLabel = m[1].trim();
     const url = m[2].trim();
     if (!url || seen.has(url)) continue;
     seen.add(url);
-    const quality = /^auto$/i.test(rawLabel) ? '1080p' : rawLabel;
-    streams.push({ quality, hls: url, mp4: url });
+    const quality = normalizeLabel(m[1]);
+    const isHlsUrl = /\.m3u8(?:$|\?)/i.test(url);
+    streams.push({ quality, hls: isHlsUrl ? url : '', mp4: isHlsUrl ? '' : url });
   }
   if (streams.length === 0) {
     const directMatch = decoded.match(/https?:\/\/[^\s,"']+/);
     if (directMatch?.[0]) {
-      streams.push({ quality: '1080p', hls: directMatch[0], mp4: directMatch[0] });
+      const url = directMatch[0];
+      const isHlsUrl = /\.m3u8(?:$|\?)/i.test(url);
+      streams.push({ quality: '1080p', hls: isHlsUrl ? url : '', mp4: isHlsUrl ? '' : url });
     }
   }
   return streams.sort((a, b) => getQualityScore(b.quality) - getQualityScore(a.quality));
 }
 
+export function mergeStreamQualities(
+  primary: VideoQualityStream[],
+  extra: VideoQualityStream[]
+): VideoQualityStream[] {
+  const byQuality = new Map<string, VideoQualityStream>();
+  for (const s of primary) {
+    if (!s?.quality || (!s.hls && !s.mp4)) continue;
+    if (!byQuality.has(s.quality)) byQuality.set(s.quality, s);
+  }
+  for (const s of extra) {
+    if (!s?.quality || (!s.hls && !s.mp4)) continue;
+    if (!byQuality.has(s.quality)) byQuality.set(s.quality, s);
+  }
+  return Array.from(byQuality.values()).sort(
+    (a, b) => getQualityScore(b.quality) - getQualityScore(a.quality)
+  );
+}
+
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.29.1';
+  public version = '0.30.0';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -4843,42 +4870,36 @@ export class RezkaProvider implements IProvider {
     const info = await this.fetchLordfilmEnrichment(meta, 5500);
     if (!info) return null;
 
-    // Prefer balancer-api (multi-audio 1080p HLS with LostFilm/Кубик/Дубляж/ENG tracks + subtitles) when no strict single-dub match is required
-    if (info.balancerSrc && !params.strictTranslatorMatch) {
-      const bStream = await this.extractBalancerStream(
-        info.balancerSrc,
-        params.episode,
-        params.season,
-        params.translatorName,
-        false,
-        info.pageUrl
-      );
-      if (bStream && bStream.streams.length > 0) {
-        return bStream;
-      }
-    }
+    // Fetch balancer-api (multi-audio 1080p HLS + subtitles) and bd.shizahd.pro (up to 1440p 2K / 2160p 4K + separate dubs) in parallel
+    const [balRes, shizaRes] = await Promise.allSettled([
+      info.balancerSrc
+        ? this.extractBalancerStream(
+            info.balancerSrc,
+            params.episode,
+            params.season,
+            params.translatorName,
+            Boolean(params.strictTranslatorMatch),
+            info.pageUrl
+          )
+        : Promise.resolve(null),
+      info.shizaEmbedUrl
+        ? this.getShizaStream(info.shizaEmbedUrl, info.pageUrl, params)
+        : Promise.resolve(null),
+    ]);
 
-    // Fallback or strict translator match via bd.shizahd.pro (supports separate dubs + up to 2160p 4K)
-    if (info.shizaEmbedUrl) {
-      const sStream = await this.getShizaStream(info.shizaEmbedUrl, info.pageUrl, params);
-      if (sStream && sStream.streams.length > 0) {
-        return sStream;
-      }
-    }
+    const bStream = balRes.status === 'fulfilled' ? balRes.value : null;
+    const sStream = shizaRes.status === 'fulfilled' ? shizaRes.value : null;
 
-    if (info.balancerSrc && params.strictTranslatorMatch) {
-      const bStream = await this.extractBalancerStream(
-        info.balancerSrc,
-        params.episode,
-        params.season,
-        params.translatorName,
-        true,
-        info.pageUrl
-      );
-      if (bStream && bStream.streams.length > 0) {
-        return bStream;
-      }
+    if (bStream && bStream.streams.length > 0 && sStream && sStream.streams.length > 0) {
+      // Merge 2K/4K (and any missing higher resolutions) from shizahd with balancer-api multi-audio HLS
+      const merged = mergeStreamQualities(bStream.streams, sStream.streams);
+      return {
+        ...bStream,
+        streams: merged,
+      };
     }
+    if (bStream && bStream.streams.length > 0) return bStream;
+    if (sStream && sStream.streams.length > 0) return sStream;
 
     return null;
   }

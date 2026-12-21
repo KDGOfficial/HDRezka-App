@@ -179,9 +179,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         return;
       }
 
-      // Prefer crisp FullHD/4K/HD quality first; avoid auto-selecting low/camrip streams
+      // Respect user's preferred defaultQuality (including 2160p 4K & 1440p 2K) with crisp fallback order
       const streams = stream.streams;
-      const preferredOrder = ['1080p Ultra', '1080p', '2160p', '1440p', '720p'];
+      const defaultQ = useSettingsStore.getState().settings.player.defaultQuality || '1080p';
+      const preferredOrder =
+        defaultQ === '2160p'
+          ? ['2160p', '1440p', '1080p Ultra', '1080p', '720p']
+          : defaultQ === '1440p'
+            ? ['1440p', '1080p Ultra', '1080p', '2160p', '720p']
+            : defaultQ === '1080p'
+              ? ['1080p Ultra', '1080p', '2160p', '1440p', '720p']
+              : [defaultQ, '1080p Ultra', '1080p', '2160p', '1440p', '720p'];
       const targetQuality =
         preferredOrder.map((q) => streams.find((s: VideoQualityStream) => s.quality === q)).find(Boolean) ||
         [...streams].sort((a, b) => (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0))[0];
@@ -269,8 +277,26 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   syncHlsQualities: (streams: VideoQualityStream[], activeQuality?: string) => {
     const { streamData } = get();
     if (!streamData || streams.length === 0) return;
+    const rankOf = (q: string) => {
+      const low = (q || '').toLowerCase();
+      if (low.includes('2160') || low.includes('4k')) return 2160;
+      if (low.includes('1440') || low.includes('2k')) return 1440;
+      if (low.includes('1080') && low.includes('ultra')) return 1081;
+      return parseInt(low.replace(/[^\d]/g, ''), 10) || 0;
+    };
+    const mergedByQuality = new Map<string, VideoQualityStream>();
+    for (const s of streams) {
+      mergedByQuality.set(s.quality, s);
+    }
+    // Preserve extra non-HLS / higher-resolution streams (e.g. 2K 1440p / 4K 2160p) not present in the HLS manifest
+    for (const existing of streamData.streams || []) {
+      if (!mergedByQuality.has(existing.quality) && (!existing.hls || rankOf(existing.quality) >= 1440)) {
+        mergedByQuality.set(existing.quality, existing);
+      }
+    }
+    const merged = Array.from(mergedByQuality.values()).sort((a, b) => rankOf(b.quality) - rankOf(a.quality));
     set({
-      streamData: { ...streamData, streams },
+      streamData: { ...streamData, streams: merged },
       ...(activeQuality ? { currentQuality: activeQuality } : {}),
     });
   },

@@ -90,13 +90,20 @@ function getHlsLevelQualityRank(level: { width?: number; height?: number }): num
 
 function getTargetQualityRank(label: string): number {
   const q = (label || '').toLowerCase();
-  if (q.includes('2160') || q.includes('4k')) return 2160;
-  if (q.includes('1440')) return 1440;
+  if (q.includes('2160') || q.includes('4k') || q.includes('uhd')) return 2160;
+  if (q.includes('1440') || q.includes('2k') || q.includes('qhd')) return 1440;
   if (q.includes('1080')) return 1080;
   if (q.includes('720')) return 720;
   if (q.includes('480')) return 480;
   if (q.includes('360')) return 360;
   return parseInt(q.replace(/[^\d]/g, ''), 10) || 1080;
+}
+
+function getQualityBadge(label: string): '4K' | '2K' | null {
+  const rank = getTargetQualityRank(label);
+  if (rank >= 2160) return '4K';
+  if (rank >= 1440) return '2K';
+  return null;
 }
 
 function findBestHlsLevelIndex(
@@ -3196,7 +3203,7 @@ export const VideoPlayer: React.FC = () => {
                 onClick={() => setActiveMenu(activeMenu === 'quality' ? 'none' : 'quality')}
                 className="player-quality-btn player-pill-btn px-3 py-1.5 rounded-full logo-pill text-xs font-display font-black text-white hover:border-brand-orange/60 cursor-pointer whitespace-nowrap"
               >
-                {currentQuality}
+                {getQualityBadge(currentQuality) ? `${getQualityBadge(currentQuality)} · ${currentQuality}` : currentQuality}
               </button>
 
               <button
@@ -3253,7 +3260,14 @@ export const VideoPlayer: React.FC = () => {
                 }`}
               >
                 <span>{s.quality}</span>
-                {s.isPremium && <span className="text-[9px] bg-brand-gold/20 text-brand-gold px-1.5 py-0.5 rounded-full">PRO</span>}
+                <span className="flex items-center gap-1">
+                  {getQualityBadge(s.quality) && (
+                    <span className="text-[9px] bg-brand-amber/20 text-brand-amber border border-brand-amber/30 px-1.5 py-0.5 rounded-full font-black">
+                      {getQualityBadge(s.quality)}
+                    </span>
+                  )}
+                  {s.isPremium && <span className="text-[9px] bg-brand-gold/20 text-brand-gold px-1.5 py-0.5 rounded-full">PRO</span>}
+                </span>
               </button>
             ))}
           </div>

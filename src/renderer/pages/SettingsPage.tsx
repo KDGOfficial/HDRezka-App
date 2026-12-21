@@ -1324,6 +1324,8 @@ export const SettingsPage: React.FC = () => {
                 }
                 className="bg-[#0B070A] border border-white/[0.12] rounded-full px-4 py-1.5 text-xs text-white outline-none focus:border-brand-ember cursor-pointer font-bold"
               >
+                <option value="2160p" className="bg-[#140E12]">4K (2160p)</option>
+                <option value="1440p" className="bg-[#140E12]">2K (1440p)</option>
                 <option value="1080p" className="bg-[#140E12]">1080p</option>
                 <option value="720p" className="bg-[#140E12]">720p</option>
                 <option value="480p" className="bg-[#140E12]">480p</option>

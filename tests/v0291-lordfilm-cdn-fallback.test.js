@@ -22,6 +22,7 @@ const {
   decodeShizaFile,
   parseBalancerEpisodesSeasons,
   parseShizaQualityStreams,
+  mergeStreamQualities,
   isAdTranslatorName,
 } = mod.exports;
 
@@ -39,14 +40,52 @@ test('decodeShizaFile strips nested /shiza/ trash tokens and decodes Base64 URLs
   assert.equal(decodeShizaFile(injected), plain);
 });
 
-test('parseShizaQualityStreams extracts quality-sorted streams and maps Auto to 1080p', () => {
+test('parseShizaQualityStreams extracts quality-sorted streams, normalizes 2K/4K, and separates HLS from MP4', () => {
   const decoded =
-    '[720p]https://cdn.example/720.mp4,[2160p]https://cdn.example/4k.mp4,[Auto]https://cdn.example/master.m3u8';
+    '[720p]https://cdn.example/720.mp4,[4K]https://cdn.example/4k.mp4,[2K]https://cdn.example/2k.mp4,[Auto]https://cdn.example/master.m3u8';
   const streams = parseShizaQualityStreams(decoded);
-  assert.equal(streams.length, 3);
+  assert.equal(streams.length, 4);
   assert.equal(streams[0].quality, '2160p');
-  assert.equal(streams[1].quality, '1080p');
-  assert.equal(streams[2].quality, '720p');
+  assert.equal(streams[0].hls, '');
+  assert.equal(streams[0].mp4, 'https://cdn.example/4k.mp4');
+  assert.equal(streams[1].quality, '1440p');
+  assert.equal(streams[1].hls, '');
+  assert.equal(streams[1].mp4, 'https://cdn.example/2k.mp4');
+  assert.equal(streams[2].quality, '1080p');
+  assert.equal(streams[2].hls, 'https://cdn.example/master.m3u8');
+  assert.equal(streams[2].mp4, '');
+  assert.equal(streams[3].quality, '720p');
+});
+
+test('mergeStreamQualities merges 2K/4K streams onto 1080p HLS without duplicates', () => {
+  const merged = mergeStreamQualities(
+    [
+      { quality: '1080p', hls: 'https://hls.example/master.m3u8', mp4: '' },
+      { quality: '720p', hls: 'https://hls.example/master.m3u8', mp4: '' },
+    ],
+    [
+      { quality: '2160p', hls: '', mp4: 'https://okcdn.example/4k.mp4' },
+      { quality: '1440p', hls: '', mp4: 'https://okcdn.example/2k.mp4' },
+      { quality: '1080p', hls: '', mp4: 'https://okcdn.example/1080.mp4' },
+    ]
+  );
+  assert.deepEqual(
+    merged.map((s) => s.quality),
+    ['2160p', '1440p', '1080p', '720p']
+  );
+  assert.equal(merged[0].mp4, 'https://okcdn.example/4k.mp4');
+  assert.equal(merged[2].hls, 'https://hls.example/master.m3u8');
+});
+
+test('SettingsPage, usePlayerStore, and VideoPlayer wire 2K (1440p) and 4K (2160p) options & badges', () => {
+  const settingsSrc = fs.readFileSync(path.join(projectRoot, 'src/renderer/pages/SettingsPage.tsx'), 'utf8');
+  const storeSrc = fs.readFileSync(path.join(projectRoot, 'src/renderer/stores/usePlayerStore.ts'), 'utf8');
+  const playerSrc = fs.readFileSync(path.join(projectRoot, 'src/renderer/components/VideoPlayer.tsx'), 'utf8');
+  assert.ok(settingsSrc.includes('value="2160p"'), 'SettingsPage must expose 4K (2160p) option');
+  assert.ok(settingsSrc.includes('value="1440p"'), 'SettingsPage must expose 2K (1440p) option');
+  assert.ok(storeSrc.includes("defaultQ === '2160p'") && storeSrc.includes("defaultQ === '1440p'"), 'usePlayerStore must respect 2K/4K defaultQuality');
+  assert.ok(storeSrc.includes('rankOf(existing.quality) >= 1440'), 'syncHlsQualities must preserve 2K/4K streams');
+  assert.ok(playerSrc.includes('getQualityBadge'), 'VideoPlayer must render 2K/4K quality badges');
 });
 
 test('parseBalancerEpisodesSeasons supports nested season.order objects', () => {
