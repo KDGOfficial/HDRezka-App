@@ -31,7 +31,7 @@ export const GoogleDriveReminderModal: React.FC = () => {
     setGDriveReminderOpen,
     showGlobalNotice,
   } = useSettingsStore();
-  const { setPage } = useMediaStore();
+  const { openSettingsTab } = useMediaStore();
   const { t } = useTranslation();
 
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -95,7 +95,7 @@ export const GoogleDriveReminderModal: React.FC = () => {
       }
     }
     setGDriveReminderOpen(false);
-    setPage('settings');
+    openSettingsTab('account');
     setTimeout(() => {
       document.getElementById('gdrive-sync-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 180);

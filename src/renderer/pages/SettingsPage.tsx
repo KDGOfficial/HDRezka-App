@@ -27,8 +27,14 @@ import {
   Wand2,
   UserPlus,
   CloudOff,
+  Palette,
+  LayoutGrid,
+  Info,
+  X,
+  User,
 } from 'lucide-react';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { useMediaStore, SettingsTabId } from '../stores/useMediaStore';
 import { getTopGenres, normalizeInterestsProfile } from '../../shared/recommendations';
 import {
   APP_VERSION,
@@ -41,7 +47,8 @@ import {
 } from '../../shared/constants';
 import { HotkeyAction } from '../../shared/types';
 import { SEEK_STEP_OPTIONS, normalizeSeekStepSec } from '../../shared/playerGestures';
-import { isWinterThemeActive } from '../../shared/winterTheme';
+import { isWinterThemeActive, isWinterSnowEnabled } from '../../shared/winterTheme';
+import { DARK_THEME_PALETTES, DarkThemePalette, normalizeDarkPalette } from '../../shared/darkPalette';
 import { buildShortcutFromEvent, formatShortcutLabel } from '../../shared/utils';
 import { useTranslation } from '../i18n';
 import { SyncSettingsCard } from '../components/SyncSettingsCard';
@@ -86,6 +93,30 @@ export const SettingsPage: React.FC = () => {
   const [recordingAction, setRecordingAction] = useState<HotkeyAction | null>(null);
   const [hotkeyNotice, setHotkeyNotice] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const hotkeyNoticeTimerRef = useRef<any>(null);
+
+  const activeTab = useMediaStore((s) => s.settingsTab);
+  const setActiveTab = useMediaStore((s) => s.setSettingsTab);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [osPrefersLight, setOsPrefersLight] = useState(() =>
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-color-scheme: light)').matches)
+  );
+
+  useEffect(() => {
+    const mql = window.matchMedia?.('(prefers-color-scheme: light)');
+    if (!mql) return;
+    const onChange = (e: MediaQueryListEvent) => setOsPrefersLight(e.matches);
+    setOsPrefersLight(mql.matches);
+    mql.addEventListener?.('change', onChange);
+    return () => mql.removeEventListener?.('change', onChange);
+  }, []);
+
+  const handleSelectTab = (tab: SettingsTabId) => {
+    setSearchQuery('');
+    setActiveTab(tab);
+    const mainEl = document.querySelector<HTMLElement>('[data-main-scroll]');
+    mainEl?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const showHotkeyNotice = (type: 'error' | 'success', text: string, ms = 3500) => {
     setHotkeyNotice({ type, text });
@@ -297,33 +328,261 @@ export const SettingsPage: React.FC = () => {
           (updateProgress.transferredBytes > 0 && updateProgress.transferredBytes >= updateProgress.totalBytes))));
   const isDownloading = updateProgress?.status === 'downloading' && !isReady;
 
+  const activeDarkPalette = normalizeDarkPalette(settings.darkPalette);
+  const isResolvedDark =
+    settings.theme !== 'light' && !(settings.theme === 'system' && osPrefersLight);
+  const winterEnabled = isWinterThemeActive(settings.winterTheme);
+  const winterSnowEnabled = isWinterSnowEnabled(settings.winterSnow);
+
+  const paletteLabels: Record<DarkThemePalette, string> = {
+    ember: t.settings.paletteEmber,
+    nordic: t.settings.paletteNordic,
+    forest: t.settings.paletteForest,
+    ocean: t.settings.paletteOcean,
+    amethyst: t.settings.paletteAmethyst,
+    graphite: t.settings.paletteGraphite,
+  };
+
+  const activeMirrorStatus = mirrorsStatus.find((m) => m.url === settings.app.activeMirror);
+  const networkNeedsAttention = Boolean(
+    activeMirrorStatus?.isAvailable && activeMirrorStatus?.needsVerification
+  );
+
+  const navTabs: Array<{
+    id: SettingsTabId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: 'update' | 'warn';
+  }> = [
+    { id: 'appearance', label: t.settings.navAppearance, icon: Palette },
+    { id: 'player', label: t.settings.navPlayer, icon: Tv },
+    {
+      id: 'network',
+      label: t.settings.navNetwork,
+      icon: Globe,
+      badge: networkNeedsAttention ? 'warn' : undefined,
+    },
+    { id: 'account', label: t.settings.navAccount, icon: User },
+    {
+      id: 'system',
+      label: t.settings.navSystem,
+      icon: Database,
+      badge: updateInfo?.hasUpdate ? 'update' : undefined,
+    },
+    { id: 'about', label: t.settings.navAbout, icon: Info },
+    { id: 'all', label: t.settings.navAll, icon: LayoutGrid },
+  ];
+
+  const sectionIndex = {
+    theme: {
+      tab: 'appearance' as SettingsTabId,
+      text: `${t.settings.theme} ${t.settings.themeDesc} ${t.settings.themeDark} ${t.settings.themeLight} ${t.settings.themeSystem} ${t.settings.darkPalette} ${t.settings.darkPaletteDesc} ${Object.values(paletteLabels).join(' ')} ${t.winter.settingsTitle} ${t.winter.settingsDesc} ${t.winter.snowTitle} ${t.winter.snowDesc}`.toLowerCase(),
+    },
+    language: {
+      tab: 'appearance' as SettingsTabId,
+      text: `${t.settings.language} ${t.settings.languageDesc} русский українська english`.toLowerCase(),
+    },
+    homeSections: {
+      tab: 'appearance' as SettingsTabId,
+      text: `${t.settings.homeSections} ${t.settings.secHero} ${t.settings.secContinue} ${t.settings.secPopular} ${t.settings.secNew} ${t.settings.secTopMovies} ${t.settings.secTopSeries} ${t.settings.secRecommendations} ${t.settings.secExpected}`.toLowerCase(),
+    },
+    player: {
+      tab: 'player' as SettingsTabId,
+      text: `${t.settings.player} ${t.settings.autoplay} ${t.settings.autoNext} ${t.settings.defaultQuality} ${t.settings.seekInterval} ${t.settings.playerMenuPosition}`.toLowerCase(),
+    },
+    hotkeys: {
+      tab: 'player' as SettingsTabId,
+      text: `${t.settings.hotkeys} ${t.settings.hotkeysDesc} ${hotkeyItems.map((h) => h.label).join(' ')}`.toLowerCase(),
+    },
+    mirrors: {
+      tab: 'network' as SettingsTabId,
+      text: `${t.settings.mirrors} ${t.settings.mirrorsDesc} ${t.settings.mainMirrors} ${t.settings.animeMirrors} ${t.settings.findOnlineMirrors} ping`.toLowerCase(),
+    },
+    profiles: {
+      tab: 'account' as SettingsTabId,
+      text: `${t.profiles.subtitle} ${t.profiles.createBtn} ${t.profiles.switchBtn} ${t.profiles.localOnlyBadge} ${activeProfile?.name || ''}`.toLowerCase(),
+    },
+    sync: {
+      tab: 'account' as SettingsTabId,
+      text: `${t.settings.navAccount} android google drive sync wi-fi audio синхронизация синхронізація`.toLowerCase(),
+    },
+    interests: {
+      tab: 'account' as SettingsTabId,
+      text: `${t.interests.settingsTitle} ${t.interests.settingsDesc} ${t.interests.editBtn}`.toLowerCase(),
+    },
+    updates: {
+      tab: 'system' as SettingsTabId,
+      text: `${t.settings.updates} ${t.settings.updatesDesc} ${t.settings.updateChannel} ${t.settings.autoCheckOnStart} ${t.settings.autoInstallMinor} github`.toLowerCase(),
+    },
+    data: {
+      tab: 'system' as SettingsTabId,
+      text: `${t.settings.dataManagement} ${t.settings.clearCache} ${t.settings.exportBackup} ${t.settings.importBackup}`.toLowerCase(),
+    },
+    about: {
+      tab: 'about' as SettingsTabId,
+      text: `${t.settings.aboutDesc} ${t.settings.authorToggle} ${t.privacy.buttonLabel} github telegram kdg`.toLowerCase(),
+    },
+  };
+
+  type SectionKey = keyof typeof sectionIndex;
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const isSectionVisible = (key: SectionKey) => {
+    if (normalizedSearch) {
+      return sectionIndex[key].text.includes(normalizedSearch);
+    }
+    return activeTab === 'all' || sectionIndex[key].tab === activeTab;
+  };
+  const visibleSectionCount = (Object.keys(sectionIndex) as SectionKey[]).filter(isSectionVisible).length;
+
   return (
-    <div className="w-full pb-20 text-left select-none max-w-4xl mx-auto animate-fadeIn">
-      {/* Header */}
-      <div className="mb-8 pb-5 border-b border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl md:text-3xl font-black text-white flex items-center gap-3">
-            <span className="w-9 h-9 rounded-2xl play-squircle flex items-center justify-center flex-shrink-0">
-              <Settings className="w-4 h-4 text-white" />
-            </span>
-            <span>{t.settings.title}</span>
-          </h1>
-          <p className="text-xs text-zinc-400 mt-1.5">
-            {t.settings.subtitle} <span className="font-mono text-zinc-300">v{APP_VERSION}</span>
-          </p>
+    <div className="w-full pb-20 text-left select-none max-w-6xl mx-auto animate-fadeIn">
+      {/* Header + Quick Search */}
+      <div className="mb-6 pb-5 border-b border-white/[0.06] flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display text-2xl md:text-3xl font-black text-white flex items-center gap-3">
+              <span className="w-9 h-9 rounded-2xl play-squircle flex items-center justify-center flex-shrink-0">
+                <Settings className="w-4 h-4 text-white" />
+              </span>
+              <span>{t.settings.title}</span>
+            </h1>
+            <p className="text-xs text-zinc-400 mt-1.5">
+              {t.settings.subtitle} <span className="font-mono text-zinc-300">v{APP_VERSION}</span>
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="search-input-shell relative flex items-center bg-[#0B070A] border border-white/[0.1] focus-within:border-brand-ember rounded-full px-3.5 py-2 w-full sm:w-64">
+              <Search className="w-3.5 h-3.5 text-zinc-400 mr-2 flex-shrink-0" aria-hidden="true" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.settings.searchPlaceholder}
+                aria-label={t.settings.searchPlaceholder}
+                className="bg-transparent text-xs text-white placeholder-zinc-500 outline-none w-full min-w-0"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label={t.settings.searchClear}
+                  title={t.settings.searchClear}
+                  className="ml-1.5 p-0.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer flex-shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsPrivacyOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] hover:border-brand-orange/45 text-xs font-bold text-zinc-200 hover:text-white active:scale-95 cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 text-brand-orange flex-shrink-0" aria-hidden="true" />
+              <span>{t.privacy.buttonLabel}</span>
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsPrivacyOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] hover:border-brand-orange/45 text-xs font-bold text-zinc-200 hover:text-white active:scale-95 cursor-pointer self-start sm:self-auto"
+
+        {/* Mobile / Tablet horizontal category pills */}
+        <nav
+          aria-label={t.settings.title}
+          className="md:hidden flex items-center gap-1.5 overflow-x-auto scrollbar-none -mx-1 px-1 pb-0.5"
         >
-          <ShieldCheck className="w-4 h-4 text-brand-orange flex-shrink-0" aria-hidden="true" />
-          <span>{t.privacy.buttonLabel}</span>
-        </button>
+          {navTabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = !normalizedSearch && activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => handleSelectTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap flex-shrink-0 cursor-pointer transition-all ${
+                  isActive
+                    ? 'btn-ember text-white'
+                    : 'bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+                <span>{tab.label}</span>
+                {tab.badge && (
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      tab.badge === 'update' ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
-      <div className="space-y-7">
+      {/* Desktop Sticky Left Navigation + Main Content */}
+      <div className="grid grid-cols-1 md:grid-cols-[224px_minmax(0,1fr)] gap-6 items-start">
+        <aside className="hidden md:block sticky top-4">
+          <nav
+            aria-label={t.settings.title}
+            className="cinema-panel rounded-2xl p-2 space-y-1"
+          >
+            {navTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = !normalizedSearch && activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold text-left cursor-pointer transition-all ${
+                    isActive
+                      ? 'btn-ember text-white'
+                      : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 flex-shrink-0 ${
+                        isActive ? 'text-white' : 'text-brand-orange'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{tab.label}</span>
+                  </span>
+                  {tab.badge && (
+                    <span
+                      className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                        tab.badge === 'update' ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <div className="space-y-6 min-w-0">
+          {visibleSectionCount === 0 && (
+            <div className="cinema-panel rounded-2xl p-8 text-center space-y-3">
+              <p className="text-sm font-bold text-zinc-300">
+                {t.settings.searchEmpty.replace('{query}', searchQuery.trim())}
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="px-4 py-2 rounded-full btn-ember text-xs font-extrabold text-white cursor-pointer active:scale-95"
+              >
+                {t.settings.searchReset}
+              </button>
+            </div>
+          )}
+
         {/* Section: Local Profiles without Sync */}
+        {isSectionVisible('profiles') && (
         <section className="cinema-panel rounded-2xl p-5 sm:p-6 border border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
             <div
@@ -361,11 +620,13 @@ export const SettingsPage: React.FC = () => {
             <span>{profiles.length > 1 ? t.profiles.switchBtn : t.profiles.createBtn}</span>
           </button>
         </section>
+        )}
 
         {/* Section: PC <-> Android Watch Auto-Sync, Google Drive & Wi-Fi Audio Transfer */}
-        <SyncSettingsCard />
+        {isSectionVisible('sync') && <SyncSettingsCard />}
 
-        {/* Section: Theme (Light / Dark / System) + Temporary Winter Theme 2027 */}
+        {/* Section: Theme (Light / Dark / System) + Dark Palettes + Temporary Winter Theme 2027 */}
+        {isSectionVisible('theme') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
@@ -412,50 +673,130 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Temporary Seasonal Winter Theme 2027 */}
-          {(() => {
-            const winterEnabled = isWinterThemeActive(settings.winterTheme);
-            return (
-              <div className="pt-4 border-t border-white/[0.06] flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-sky-300 flex-shrink-0">
-                    <Snowflake className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-display text-sm font-black text-white">{t.winter.settingsTitle}</h3>
-                      <span className="btn-ember px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white uppercase tracking-wider">
-                        {t.winter.seasonalBadge}
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-400 mt-0.5">{t.winter.settingsDesc}</p>
-                  </div>
+          {/* Dark Theme Color Palettes */}
+          {isResolvedDark && (
+            <div className="pt-4 border-t border-white/[0.06] space-y-3">
+              <div className="flex items-center gap-3.5">
+                <div className="w-10 h-10 rounded-2xl bg-brand-crimson/15 border border-brand-ember/30 flex items-center justify-center text-brand-orange flex-shrink-0">
+                  <Palette className="w-5 h-5" />
                 </div>
+                <div className="min-w-0">
+                  <h3 className="font-display text-sm font-black text-white">{t.settings.darkPalette}</h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">{t.settings.darkPaletteDesc}</p>
+                </div>
+              </div>
 
+              {winterEnabled && (
+                <p className="text-[11px] text-sky-300/90 bg-sky-500/10 border border-sky-400/25 rounded-xl px-3 py-2">
+                  {t.settings.darkPaletteWinterHint}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {DARK_THEME_PALETTES.map((palette) => {
+                  const isSelected = activeDarkPalette === palette.id;
+                  return (
+                    <button
+                      key={palette.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      data-dark-palette-option={palette.id}
+                      onClick={() => updateSettings({ darkPalette: palette.id })}
+                      className={`flex items-center justify-between gap-2.5 p-3 rounded-2xl border text-left cursor-pointer transition-all ${
+                        isSelected
+                          ? 'bg-brand-crimson/15 border-brand-ember text-white shadow-glow-sm'
+                          : 'bg-white/[0.04] border-white/[0.07] hover:border-white/20 text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className="w-6 h-6 rounded-full flex-shrink-0 border border-white/25 shadow-sm"
+                          style={{
+                            background: `linear-gradient(135deg, ${palette.swatchFrom} 0%, ${palette.swatchTo} 100%)`,
+                          }}
+                        />
+                        <span className="text-xs font-bold truncate">{paletteLabels[palette.id]}</span>
+                      </span>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-brand-orange flex-shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Temporary Seasonal Winter Theme 2027 + Snowfall Toggle */}
+          <div className="pt-4 border-t border-white/[0.06] space-y-3.5">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-sky-300 flex-shrink-0">
+                  <Snowflake className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-sm font-black text-white">{t.winter.settingsTitle}</h3>
+                    <span className="btn-ember px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white uppercase tracking-wider">
+                      {t.winter.seasonalBadge}
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 mt-0.5">{t.winter.settingsDesc}</p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={winterEnabled}
+                aria-label={t.winter.settingsTitle}
+                onClick={() => updateSettings({ winterTheme: winterEnabled ? 'off' : 'on' })}
+                className={`relative inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                  winterEnabled
+                    ? 'bg-gradient-to-r from-sky-500 to-brand-ember border-sky-300/50'
+                    : 'bg-white/[0.08] border-white/[0.12]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
+                    winterEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {winterEnabled && (
+              <div className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.07]">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white">{t.winter.snowTitle}</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">{t.winter.snowDesc}</div>
+                </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={winterEnabled}
-                  aria-label={t.winter.settingsTitle}
-                  onClick={() => updateSettings({ winterTheme: winterEnabled ? 'off' : 'on' })}
-                  className={`relative inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
-                    winterEnabled
+                  aria-checked={winterSnowEnabled}
+                  aria-label={t.winter.snowTitle}
+                  data-winter-snow-toggle="true"
+                  onClick={() => updateSettings({ winterSnow: !winterSnowEnabled })}
+                  className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    winterSnowEnabled
                       ? 'bg-gradient-to-r from-sky-500 to-brand-ember border-sky-300/50'
                       : 'bg-white/[0.08] border-white/[0.12]'
                   }`}
                 >
                   <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-md transition-transform ${
-                      winterEnabled ? 'translate-x-6' : 'translate-x-1'
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform ${
+                      winterSnowEnabled ? 'translate-x-6' : 'translate-x-1'
                     }`}
                   />
                 </button>
               </div>
-            );
-          })()}
+            )}
+          </div>
         </section>
+        )}
 
         {/* Section: Language */}
+        {isSectionVisible('language') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-2xl bg-brand-crimson/15 border border-brand-ember/30 flex items-center justify-center text-brand-orange">
@@ -489,8 +830,10 @@ export const SettingsPage: React.FC = () => {
             ))}
           </div>
         </section>
+        )}
 
         {/* Section: Auto-Update via GitHub */}
+        {isSectionVisible('updates') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-5">
           <div className="flex items-center justify-between pb-4 border-b border-white/[0.06] flex-wrap gap-2">
             <div className="flex items-center gap-3.5">
@@ -587,7 +930,7 @@ export const SettingsPage: React.FC = () => {
                   className="h-full rounded-full transition-all duration-200"
                   style={{
                     width: `${updateProgress.percent}%`,
-                    background: 'linear-gradient(90deg, #FF124F 0%, #FF7A00 100%)',
+                    background: 'var(--gradient-ember)',
                   }}
                 />
               </div>
@@ -637,7 +980,7 @@ export const SettingsPage: React.FC = () => {
                   app: { ...settings.app, checkUpdatesOnStart: e.target.checked },
                 })
               }
-              className="w-4 h-4 accent-[#FF4D1A] cursor-pointer"
+              className="w-4 h-4 accent-brand-ember cursor-pointer"
             />
           </label>
 
@@ -651,14 +994,16 @@ export const SettingsPage: React.FC = () => {
                   app: { ...settings.app, autoInstallMinorUpdates: e.target.checked },
                 })
               }
-              className="w-4 h-4 accent-[#FF4D1A] cursor-pointer"
+              className="w-4 h-4 accent-brand-ember cursor-pointer"
             />
           </label>
 
           <p className="text-[11px] text-zinc-500 leading-relaxed pt-1">{t.settings.updatePolicyHint}</p>
         </section>
+        )}
 
         {/* Section: Mirrors & Network */}
+        {isSectionVisible('mirrors') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-5">
           <div className="flex items-center justify-between pb-4 border-b border-white/[0.06] flex-wrap gap-2">
             <div>
@@ -923,8 +1268,10 @@ export const SettingsPage: React.FC = () => {
             </button>
           </div>
         </section>
+        )}
 
         {/* Section: Video Player */}
+        {isSectionVisible('player') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <h2 className="font-display text-sm font-black text-white flex items-center gap-2 pb-3 border-b border-white/[0.06]">
             <Tv className="w-4 h-4 text-brand-orange" />
@@ -943,7 +1290,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) =>
                   updateSettings({ player: { ...settings.player, autoPlay: e.target.checked } })
                 }
-                className="w-4 h-4 accent-[#FF4D1A] cursor-pointer"
+                className="w-4 h-4 accent-brand-ember cursor-pointer"
               />
             </label>
 
@@ -960,7 +1307,7 @@ export const SettingsPage: React.FC = () => {
                     player: { ...settings.player, autoPlayNextEpisode: e.target.checked },
                   })
                 }
-                className="w-4 h-4 accent-[#FF4D1A] cursor-pointer"
+                className="w-4 h-4 accent-brand-ember cursor-pointer"
               />
             </label>
 
@@ -1042,8 +1389,10 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
         </section>
+        )}
 
         {/* Section: Keyboard Shortcuts */}
+        {isSectionVisible('hotkeys') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-white/[0.06] flex-wrap gap-3">
             <div className="flex items-center gap-3">
@@ -1131,8 +1480,10 @@ export const SettingsPage: React.FC = () => {
             })}
           </div>
         </section>
+        )}
 
         {/* Section: Interests & Adaptive Recommendations */}
+        {isSectionVisible('interests') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-white/[0.06] flex-wrap gap-3">
             <div className="flex items-center gap-3">
@@ -1218,8 +1569,10 @@ export const SettingsPage: React.FC = () => {
             );
           })()}
         </section>
+        )}
 
         {/* Section: Home Sections */}
+        {isSectionVisible('homeSections') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <h2 className="font-display text-sm font-black text-white pb-3 border-b border-white/[0.06]">
             {t.settings.homeSections}
@@ -1256,8 +1609,10 @@ export const SettingsPage: React.FC = () => {
             })}
           </div>
         </section>
+        )}
 
         {/* Section: Data Management */}
+        {isSectionVisible('data') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-4">
           <h2 className="font-display text-sm font-black text-white flex items-center gap-2 pb-3 border-b border-white/[0.06]">
             <Database className="w-4 h-4 text-brand-orange" />
@@ -1296,8 +1651,10 @@ export const SettingsPage: React.FC = () => {
             </div>
           )}
         </section>
+        )}
 
         {/* Section: About */}
+        {isSectionVisible('about') && (
         <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
             <div className="flex items-center gap-4">
@@ -1440,6 +1797,8 @@ export const SettingsPage: React.FC = () => {
             </div>
           </details>
         </section>
+        )}
+        </div>
       </div>
 
       <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />

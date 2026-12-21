@@ -8,7 +8,6 @@
       try {
         var saved = localStorage.getItem('color-scheme');
         var meta = document.querySelector('meta[name="color-scheme"]');
-        delete document.documentElement.dataset.palette;
         if (meta) meta.content = saved === 'light' || saved === 'dark' ? saved : 'light dark';
         var resolved = saved === 'light' || saved === 'dark'
           ? saved
@@ -23,6 +22,18 @@
           document.documentElement.dataset.winter = 'true';
         } else {
           delete document.documentElement.dataset.winter;
+        }
+
+        var savedPalette = localStorage.getItem('hdrezka_dark_palette');
+        if (
+          resolved === 'dark' &&
+          !isWinter &&
+          savedPalette &&
+          (savedPalette === 'nordic' || savedPalette === 'forest' || savedPalette === 'ocean' || savedPalette === 'amethyst' || savedPalette === 'graphite')
+        ) {
+          document.documentElement.dataset.palette = savedPalette;
+        } else {
+          delete document.documentElement.dataset.palette;
         }
       } catch (e) {}
     </script>
@@ -40,6 +51,46 @@
       html[data-winter="true"] #boot-placeholder-core {
         background: #071426 !important;
       }
+      html[data-palette="nordic"]:not([data-winter="true"]) #boot-placeholder {
+        background: radial-gradient(circle at 30% 25%, rgba(14, 116, 144, 0.24), transparent 52%), radial-gradient(circle at 72% 75%, rgba(45, 212, 191, 0.16), transparent 54%), #040E14 !important;
+      }
+      html[data-palette="nordic"]:not([data-winter="true"]) #boot-placeholder-ring {
+        background: linear-gradient(135deg, #0E7490 0%, #0D9488 52%, #2DD4BF 100%) !important;
+        box-shadow: 0 0 32px rgba(13, 148, 136, 0.45) !important;
+      }
+      html[data-palette="nordic"]:not([data-winter="true"]) #boot-placeholder-core { background: #07151E !important; }
+      html[data-palette="forest"]:not([data-winter="true"]) #boot-placeholder {
+        background: radial-gradient(circle at 30% 25%, rgba(45, 106, 79, 0.24), transparent 52%), radial-gradient(circle at 72% 75%, rgba(116, 198, 157, 0.14), transparent 54%), #050D09 !important;
+      }
+      html[data-palette="forest"]:not([data-winter="true"]) #boot-placeholder-ring {
+        background: linear-gradient(135deg, #2D6A4F 0%, #40916C 54%, #74C69D 100%) !important;
+        box-shadow: 0 0 32px rgba(64, 145, 108, 0.42) !important;
+      }
+      html[data-palette="forest"]:not([data-winter="true"]) #boot-placeholder-core { background: #09140E !important; }
+      html[data-palette="ocean"]:not([data-winter="true"]) #boot-placeholder {
+        background: radial-gradient(circle at 30% 25%, rgba(30, 78, 140, 0.24), transparent 52%), radial-gradient(circle at 72% 75%, rgba(122, 178, 232, 0.14), transparent 54%), #050A14 !important;
+      }
+      html[data-palette="ocean"]:not([data-winter="true"]) #boot-placeholder-ring {
+        background: linear-gradient(135deg, #1E4E8C 0%, #3B73B8 54%, #7AB2E8 100%) !important;
+        box-shadow: 0 0 32px rgba(59, 115, 184, 0.42) !important;
+      }
+      html[data-palette="ocean"]:not([data-winter="true"]) #boot-placeholder-core { background: #09111F !important; }
+      html[data-palette="amethyst"]:not([data-winter="true"]) #boot-placeholder {
+        background: radial-gradient(circle at 30% 25%, rgba(91, 61, 153, 0.24), transparent 52%), radial-gradient(circle at 72% 75%, rgba(180, 151, 232, 0.14), transparent 54%), #090611 !important;
+      }
+      html[data-palette="amethyst"]:not([data-winter="true"]) #boot-placeholder-ring {
+        background: linear-gradient(135deg, #5B3D99 0%, #7C5CB8 54%, #B497E8 100%) !important;
+        box-shadow: 0 0 32px rgba(124, 92, 184, 0.42) !important;
+      }
+      html[data-palette="amethyst"]:not([data-winter="true"]) #boot-placeholder-core { background: #100B1B !important; }
+      html[data-palette="graphite"]:not([data-winter="true"]) #boot-placeholder {
+        background: radial-gradient(circle at 30% 25%, rgba(75, 85, 99, 0.22), transparent 52%), radial-gradient(circle at 72% 75%, rgba(156, 163, 175, 0.14), transparent 54%), #090A0C !important;
+      }
+      html[data-palette="graphite"]:not([data-winter="true"]) #boot-placeholder-ring {
+        background: linear-gradient(135deg, #475569 0%, #64748B 54%, #94A3B8 100%) !important;
+        box-shadow: 0 0 32px rgba(100, 116, 139, 0.38) !important;
+      }
+      html[data-palette="graphite"]:not([data-winter="true"]) #boot-placeholder-core { background: #0E1013 !important; }
     </style>
     <title>HDREZKA</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

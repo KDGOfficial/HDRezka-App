@@ -23,6 +23,15 @@ export type AppPage =
   | 'settings'
   | 'details';
 
+export type SettingsTabId =
+  | 'appearance'
+  | 'player'
+  | 'network'
+  | 'account'
+  | 'system'
+  | 'about'
+  | 'all';
+
 export interface NavHistoryEntry {
   page: AppPage;
   mediaId?: string | null;
@@ -59,8 +68,11 @@ interface MediaState {
   collectionModalItem: MediaItem | null;
   homeInitialLoaded: boolean;
   splashDone: boolean;
+  settingsTab: SettingsTabId;
 
   setPage: (page: AppPage) => void;
+  setSettingsTab: (tab: SettingsTabId) => void;
+  openSettingsTab: (tab: SettingsTabId) => void;
   setHomeInitialLoaded: () => void;
   setSplashDone: () => void;
   goBack: () => boolean;
@@ -93,6 +105,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   selectedMediaDetails: null,
   searchQuery: '',
   browserQuery: '',
+  settingsTab: 'appearance',
   browserUrl: `${OPEN_MIRROR_SEEDS[0]}/`,
   favorites: [],
   watchHistory: [],
@@ -150,6 +163,13 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       navIndex: nextHistory.length - 1,
       pendingScrollTop: 0,
     });
+  },
+
+  setSettingsTab: (tab) => set({ settingsTab: tab }),
+
+  openSettingsTab: (tab) => {
+    set({ settingsTab: tab });
+    get().setPage('settings');
   },
 
   goBack: () => {

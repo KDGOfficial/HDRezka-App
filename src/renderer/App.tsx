@@ -14,7 +14,19 @@ import { GoogleDriveReminderModal } from './components/GoogleDriveReminderModal'
 import { AudioTransferBanner } from './components/AudioTransferBanner';
 import { StartupSplash } from './components/StartupSplash';
 import { WinterThemeOverlay } from './components/WinterThemeOverlay';
-import { isWinterThemeActive, getCachedWinterThemeMode, cacheWinterThemeMode } from '../shared/winterTheme';
+import {
+  isWinterThemeActive,
+  getCachedWinterThemeMode,
+  cacheWinterThemeMode,
+  isWinterSnowEnabled,
+  getCachedWinterSnow,
+  cacheWinterSnow,
+} from '../shared/winterTheme';
+import {
+  normalizeDarkPalette,
+  getCachedDarkPalette,
+  cacheDarkPalette,
+} from '../shared/darkPalette';
 import { useMediaStore, AppPage } from './stores/useMediaStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { useSettingsStore } from './stores/useSettingsStore';
@@ -85,6 +97,12 @@ export const App: React.FC = () => {
   const isDesktop = layoutMode === 'desktop';
   const winterActive = isWinterThemeActive(
     settingsLoaded ? settings.winterTheme : getCachedWinterThemeMode()
+  );
+  const winterSnowEnabled = isWinterSnowEnabled(
+    settingsLoaded ? settings.winterSnow : getCachedWinterSnow()
+  );
+  const activeDarkPalette = normalizeDarkPalette(
+    settingsLoaded ? settings.darkPalette : getCachedDarkPalette()
   );
   const [isSyncingNow, setIsSyncingNow] = React.useState(false);
   const promptedInterestsRef = React.useRef(false);
@@ -384,10 +402,9 @@ export const App: React.FC = () => {
     setGDriveReminderOpen,
   ]);
 
-  // Apply light / dark / system color-scheme cleanly and listen for OS changes
+  // Apply light / dark / system color-scheme, dark color palette & winter mode cleanly
   useEffect(() => {
     const applyTheme = () => {
-      delete document.documentElement.dataset.palette;
       const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
       const mode = settings.theme === 'light' ? 'light' : settings.theme === 'system' ? 'system' : 'dark';
       if (mode === 'system') {
@@ -403,11 +420,19 @@ export const App: React.FC = () => {
       document.documentElement.classList.toggle('dark', resolved === 'dark');
       if (winterActive) {
         document.documentElement.dataset.winter = 'true';
+        delete document.documentElement.dataset.palette;
       } else {
         delete document.documentElement.dataset.winter;
+        if (resolved === 'dark' && activeDarkPalette !== 'ember') {
+          document.documentElement.dataset.palette = activeDarkPalette;
+        } else {
+          delete document.documentElement.dataset.palette;
+        }
       }
       if (settingsLoaded) {
         cacheWinterThemeMode(settings.winterTheme);
+        cacheWinterSnow(settings.winterSnow);
+        cacheDarkPalette(activeDarkPalette);
       }
     };
 
@@ -418,7 +443,7 @@ export const App: React.FC = () => {
     };
     mql?.addEventListener?.('change', onSystemChange);
     return () => mql?.removeEventListener?.('change', onSystemChange);
-  }, [settings.theme, settings.winterTheme, settingsLoaded, winterActive]);
+  }, [settings.theme, settings.darkPalette, settings.winterTheme, settings.winterSnow, settingsLoaded, winterActive, activeDarkPalette]);
 
   useEffect(() => {
     const isAndroid = isAndroidPlatform();
@@ -684,7 +709,12 @@ export const App: React.FC = () => {
       {isPhone && <MobileBottomNav />}
 
       {/* Seasonal Animated Winter Theme Overlay (Snowfall, Garlands & Fire Goat 2027) */}
-      <WinterThemeOverlay active={winterActive} isDesktop={isDesktop} isPhone={isPhone} />
+      <WinterThemeOverlay
+        active={winterActive}
+        showSnow={winterSnowEnabled}
+        isDesktop={isDesktop}
+        isPhone={isPhone}
+      />
 
       {/* Overlays & Native Modal Dialogs */}
       <StartupSplash />

@@ -1,6 +1,27 @@
 export type WinterThemeMode = 'auto' | 'on' | 'off';
 
 export const WINTER_THEME_STORAGE_KEY = 'hdrezka_winter_theme';
+export const WINTER_SNOW_STORAGE_KEY = 'hdrezka_winter_snow';
+
+export function isWinterSnowEnabled(value?: boolean): boolean {
+  return value !== false;
+}
+
+export function getCachedWinterSnow(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true;
+    const raw = localStorage.getItem(WINTER_SNOW_STORAGE_KEY);
+    if (raw === '0' || raw === 'false') return false;
+  } catch {}
+  return true;
+}
+
+export function cacheWinterSnow(enabled?: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(WINTER_SNOW_STORAGE_KEY, enabled === false ? '0' : '1');
+  } catch {}
+}
 
 /**
  * Temporary winter theme is active automatically during winter months

@@ -1,7 +1,7 @@
 import { UserSettings, HotkeysConfig, SubtitleStyle, UpdateTier } from '../types';
 
 export const APP_NAME = 'HDREZKA';
-export const APP_VERSION = '0.25.0';
+export const APP_VERSION = '0.26.0';
 export const GITHUB_REPO = 'KDGOfficial/HDRezka-App';
 export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-App/releases/latest';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/HDRezkaPC';
@@ -259,7 +259,9 @@ export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   theme: 'dark',
+  darkPalette: 'ember',
   winterTheme: 'auto',
+  winterSnow: true,
   cardSize: 'medium',
   homeSections: {
     hero: true,

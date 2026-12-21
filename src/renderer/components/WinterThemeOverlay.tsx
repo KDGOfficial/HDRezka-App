@@ -7,6 +7,7 @@ import { getSessionNewYearWishIndex, pickNextRandomWishIndex } from '../../share
 
 interface WinterThemeOverlayProps {
   active: boolean;
+  showSnow?: boolean;
   isDesktop: boolean;
   isPhone: boolean;
 }
@@ -1037,6 +1038,7 @@ const FrostCornerOrnaments: React.FC = () => (
 
 export const WinterThemeOverlay: React.FC<WinterThemeOverlayProps> = ({
   active,
+  showSnow = true,
   isDesktop,
   isPhone,
 }) => {
@@ -1047,7 +1049,7 @@ export const WinterThemeOverlay: React.FC<WinterThemeOverlayProps> = ({
   return (
     <>
       {!isPhone && <FrostCornerOrnaments />}
-      <SnowfallCanvas paused={isPlayerOpen} />
+      {showSnow && <SnowfallCanvas paused={isPlayerOpen} />}
       <WinterGarland isDesktop={isDesktop} />
       <FireGoatMascot paused={isPlayerOpen} isPhone={isPhone} />
       <NewYearWishToast paused={isPlayerOpen} isPhone={isPhone} />

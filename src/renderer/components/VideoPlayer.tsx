@@ -1983,7 +1983,7 @@ export const VideoPlayer: React.FC = () => {
 
   const handleOpenSettings = () => {
     handleClose();
-    useMediaStore.getState().setPage('settings');
+    useMediaStore.getState().openSettingsTab('player');
   };
 
   const handleSwitchTranslator = (targetTranslatorId: number) => {

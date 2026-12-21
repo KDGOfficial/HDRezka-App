@@ -321,7 +321,9 @@ export interface SyncConfig {
 
 export interface UserSettings {
   theme: 'dark' | 'light' | 'oled' | 'system';
+  darkPalette?: 'ember' | 'nordic' | 'forest' | 'ocean' | 'amethyst' | 'graphite';
   winterTheme?: 'auto' | 'on' | 'off';
+  winterSnow?: boolean;
   cardSize: 'small' | 'medium' | 'large';
   homeSections: {
     hero: boolean;

@@ -5,6 +5,8 @@ import { APP_VERSION } from '../../shared/constants';
 import {
   isWinterThemeActive,
   getCachedWinterThemeMode,
+  isWinterSnowEnabled,
+  getCachedWinterSnow,
   getSessionNewYearWishIndex,
 } from '../../shared/winterTheme';
 import { useTranslation } from '../i18n';
@@ -218,6 +220,9 @@ export const StartupSplash: React.FC = () => {
   const winterActive = isWinterThemeActive(
     settingsLoaded ? settings.winterTheme : getCachedWinterThemeMode()
   );
+  const winterSnowEnabled = isWinterSnowEnabled(
+    settingsLoaded ? settings.winterSnow : getCachedWinterSnow()
+  );
 
   return (
     <div
@@ -283,25 +288,27 @@ export const StartupSplash: React.FC = () => {
           </svg>
 
           {/* Animated Falling Snowflakes */}
-          <div aria-hidden="true" className="winter-splash__snow pointer-events-none absolute inset-0 overflow-hidden z-[4]">
-            {WINTER_SPLASH_FLAKES.map((f) => (
-              <span
-                key={f.id}
-                className="winter-splash__flake"
-                style={
-                  {
-                    left: `${f.left}%`,
-                    width: `${f.size}px`,
-                    height: `${f.size}px`,
-                    opacity: f.opacity,
-                    animationDuration: `${f.duration}s`,
-                    animationDelay: `${f.delay}s`,
-                    '--flake-drift': `${f.drift}px`,
-                  } as React.CSSProperties
-                }
-              />
-            ))}
-          </div>
+          {winterSnowEnabled && (
+            <div aria-hidden="true" className="winter-splash__snow pointer-events-none absolute inset-0 overflow-hidden z-[4]">
+              {WINTER_SPLASH_FLAKES.map((f) => (
+                <span
+                  key={f.id}
+                  className="winter-splash__flake"
+                  style={
+                    {
+                      left: `${f.left}%`,
+                      width: `${f.size}px`,
+                      height: `${f.size}px`,
+                      opacity: f.opacity,
+                      animationDuration: `${f.duration}s`,
+                      animationDelay: `${f.delay}s`,
+                      '--flake-drift': `${f.drift}px`,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          )}
 
           {/* Snowy Hills & Winter Pine Silhouette Horizon */}
           <svg
@@ -384,7 +391,7 @@ export const StartupSplash: React.FC = () => {
               className={`w-24 h-24 rounded-full object-cover block ${
                 winterActive
                   ? 'shadow-[0_0_48px_rgba(56,189,248,0.65)]'
-                  : 'shadow-[0_0_48px_rgba(255,42,66,0.65)]'
+                  : 'shadow-[0_0_48px_rgb(var(--brand-red-rgb)/0.55)]'
               }`}
             />
           </div>
@@ -396,7 +403,7 @@ export const StartupSplash: React.FC = () => {
             className={`font-display text-3xl sm:text-4xl font-black tracking-[0.14em] text-white ${
               winterActive
                 ? 'drop-shadow-[0_6px_28px_rgba(56,189,248,0.55)]'
-                : 'drop-shadow-[0_6px_28px_rgba(255,18,79,0.45)]'
+                : 'drop-shadow-[0_6px_28px_rgb(var(--brand-crimson-rgb)/0.45)]'
             }`}
           >
             HDREZKA

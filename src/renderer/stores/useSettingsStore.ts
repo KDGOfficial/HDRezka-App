@@ -10,7 +10,8 @@ import {
   WishlistItem,
 } from '../../shared/types';
 import { DEFAULT_USER_SETTINGS, ANIME_MIRROR_SEEDS, OPEN_MIRROR_SEEDS } from '../../shared/constants';
-import { cacheWinterThemeMode } from '../../shared/winterTheme';
+import { cacheWinterThemeMode, cacheWinterSnow } from '../../shared/winterTheme';
+import { cacheDarkPalette, getCachedDarkPalette } from '../../shared/darkPalette';
 import { checkWishlistItemAvailability, sanitizeReleaseDate } from '../../shared/utils';
 import { getTranslation } from '../i18n';
 import {
@@ -117,7 +118,11 @@ function getInitialTheme(): UserSettings['theme'] {
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
-  settings: { ...DEFAULT_USER_SETTINGS, theme: getInitialTheme() },
+  settings: {
+    ...DEFAULT_USER_SETTINGS,
+    theme: getInitialTheme(),
+    darkPalette: getCachedDarkPalette(),
+  },
   settingsLoaded: false,
   mirrorsStatus: [],
   isCheckingMirrors: false,
@@ -438,6 +443,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   updateSettings: async (newSettings) => {
     if (newSettings.winterTheme !== undefined) {
       cacheWinterThemeMode(newSettings.winterTheme);
+    }
+    if (newSettings.winterSnow !== undefined) {
+      cacheWinterSnow(newSettings.winterSnow);
+    }
+    if (newSettings.darkPalette !== undefined) {
+      cacheDarkPalette(newSettings.darkPalette);
     }
     if (typeof window !== 'undefined' && typeof window.api?.saveSettings === 'function') {
       try {

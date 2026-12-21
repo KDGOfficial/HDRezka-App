@@ -17,7 +17,7 @@ import { deduplicateWatchHistory } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
 export const HomePage: React.FC = () => {
-  const { setPage, watchHistory, loadWatchHistory, removeFromWatchHistory } = useMediaStore();
+  const { setPage, openSettingsTab, watchHistory, loadWatchHistory, removeFromWatchHistory } = useMediaStore();
   const { settings, mirrorsStatus, isFindingMirrors, verificationEpoch, verifyMirror, setInterestsModalOpen } = useSettingsStore();
   const { t } = useTranslation();
 
@@ -268,7 +268,7 @@ export const HomePage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setPage('settings')}
+            onClick={() => openSettingsTab('network')}
             className="px-5 py-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-xs font-bold active:scale-95 cursor-pointer"
           >
             {t.home.mirrorSettings}

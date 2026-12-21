@@ -13,7 +13,7 @@ export const TitleBar: React.FC = () => {
   const [zoomFactor, setZoomFactor] = useState(100);
   const { settings, mirrorsStatus, isFindingMirrors, isCheckingMirrors, updateInfo, updateProgress, setUpdateModalOpen } = useSettingsStore();
   const isSearchingMirrors = isFindingMirrors || isCheckingMirrors;
-  const { setPage, sidebarCollapsed, toggleSidebar } = useMediaStore();
+  const { setPage, openSettingsTab, sidebarCollapsed, toggleSidebar } = useMediaStore();
   const { t } = useTranslation();
 
   useEffect(() => {
@@ -183,7 +183,7 @@ export const TitleBar: React.FC = () => {
         {/* Active Mirror Status Pill */}
         <button
           type="button"
-          onClick={() => setPage('settings')}
+          onClick={() => openSettingsTab('network')}
           title={isSearchingMirrors ? t.titleBar.searchingMirrorsTooltip : t.home.mirrorSettings}
           className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[10px] text-zinc-300 hover:text-white cursor-pointer"
         >
