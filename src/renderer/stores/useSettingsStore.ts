@@ -12,7 +12,14 @@ import {
 import { DEFAULT_USER_SETTINGS, ANIME_MIRROR_SEEDS, OPEN_MIRROR_SEEDS } from '../../shared/constants';
 import { cacheWinterThemeMode, cacheWinterSnow } from '../../shared/winterTheme';
 import { cacheDarkPalette, getCachedDarkPalette } from '../../shared/darkPalette';
-import { checkWishlistItemAvailability, sanitizeReleaseDate } from '../../shared/utils';
+import {
+  checkWishlistItemAvailability,
+  formatReleaseDateDisplay,
+  getWishlistReleaseInfo,
+  isBetterReleaseDate,
+  parseReleaseDate,
+  sanitizeReleaseDate,
+} from '../../shared/utils';
 import { getTranslation } from '../i18n';
 import {
   InteractionKind,
@@ -57,6 +64,7 @@ interface SettingsState {
     onAction?: () => void;
   } | null;
   isCheckingWishlist: boolean;
+  checkingWishlistDateIds: string[];
 
   loadSettings: () => Promise<void>;
   updateSettings: (newSettings: Partial<UserSettings>) => Promise<void>;
@@ -79,7 +87,7 @@ interface SettingsState {
     durationMs?: number
   ) => void;
   dismissGlobalNotice: () => void;
-  toggleWishlist: (item: Omit<WishlistItem, 'addedAt'>) => Promise<boolean>;
+  toggleWishlist: (item: Omit<WishlistItem, 'addedAt'>, displayTitle?: string) => Promise<boolean>;
   removeFromWishlist: (mediaId: string) => Promise<void>;
   enrichWishlistDates: () => Promise<void>;
   checkWishlistReleases: (options?: {
@@ -148,6 +156,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   isGDriveReminderOpen: false,
   globalNotice: null,
   isCheckingWishlist: false,
+  checkingWishlistDateIds: [],
 
   loadSettings: async () => {
     if (window.api) {
@@ -289,14 +298,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ globalNotice: null });
   },
 
-  toggleWishlist: async (item) => {
+  toggleWishlist: async (item, displayTitle) => {
     const current = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
     const exists = current.some((w) => w.mediaId === item.mediaId);
+    const cleanDate = sanitizeReleaseDate(item.releaseDate) || undefined;
     let next: WishlistItem[];
     if (exists) {
       next = current.filter((w) => w.mediaId !== item.mediaId);
     } else {
-      const cleanDate = sanitizeReleaseDate(item.releaseDate) || undefined;
       next = [{ ...item, releaseDate: cleanDate, addedAt: Date.now() }, ...current];
       try {
         if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
@@ -305,40 +314,176 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       } catch {}
     }
     await get().updateSettings({ wishlist: next });
+    if (exists) {
+      set((s) => ({
+        checkingWishlistDateIds: s.checkingWishlistDateIds.filter((id) => id !== item.mediaId),
+      }));
+      return false;
+    }
 
-    // Background release-date enrichment when added from a catalog/search card without releaseDate
-    if (!exists && !sanitizeReleaseDate(item.releaseDate) && typeof window !== 'undefined' && window.api?.getDetails) {
-      window.api
-        .getDetails(item.url || item.mediaId, {
-          id: item.mediaId,
-          title: item.title,
-          origTitle: item.origTitle,
-          poster: item.poster,
-          type: item.type,
-          year: item.year,
-          url: item.url,
-        })
-        .then((details) => {
-          const fetchedDate = sanitizeReleaseDate(details?.releaseDate);
-          const fetchedYear = details?.year && details.year >= 1900 ? details.year : undefined;
-          if (!fetchedDate && (!fetchedYear || item.year)) return;
-          const latest = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
-          if (!latest.some((w) => w.mediaId === item.mediaId)) return;
+    const labelTitle = displayTitle || item.title;
+    const formatAddedMessage = (entry: Pick<WishlistItem, 'releaseDate' | 'year' | 'notifiedAt' | 'notifiedQuality'>) => {
+      const t = getTranslation();
+      const lang = (get().settings.language || 'ru') as 'ru' | 'uk' | 'en';
+      const info = getWishlistReleaseInfo(entry);
+      const formattedDate = info.cleanReleaseDate ? formatReleaseDateDisplay(info.cleanReleaseDate, lang) : '';
+
+      if (info.status === 'today') {
+        return t.favorites.wishlistAddedToday
+          .replace('{title}', labelTitle)
+          .replace('{date}', formattedDate || t.favorites.wishlistReleaseToday);
+      }
+      if (info.status === 'upcoming' && info.precision === 'exact' && info.daysUntil !== null && info.daysUntil > 0) {
+        return t.favorites.wishlistAddedExact
+          .replace('{title}', labelTitle)
+          .replace('{date}', formattedDate)
+          .replace('{days}', String(info.daysUntil));
+      }
+      if (info.status === 'released_waiting_hd' && formattedDate) {
+        return t.favorites.wishlistAddedWaitingHd
+          .replace('{title}', labelTitle)
+          .replace('{date}', formattedDate);
+      }
+      if (info.precision === 'approximate') {
+        const approxLabel = formattedDate || (info.year ? String(info.year) : '');
+        if (approxLabel && info.approxDaysUntil !== null && info.approxDaysUntil > 0) {
+          return t.favorites.wishlistAddedApproxDays
+            .replace('{title}', labelTitle)
+            .replace('{date}', approxLabel)
+            .replace('{days}', String(info.approxDaysUntil));
+        }
+        if (approxLabel) {
+          return t.favorites.wishlistAddedApprox
+            .replace('{title}', labelTitle)
+            .replace('{date}', approxLabel);
+        }
+      }
+      return t.details.wishlistAddedMsg.replace('{title}', labelTitle);
+    };
+
+    const t = getTranslation();
+    const hasExactAlready = Boolean(cleanDate && parseReleaseDate(cleanDate));
+    const canCheckInternet =
+      typeof window !== 'undefined' &&
+      (typeof window.api?.lookupReleaseDate === 'function' || typeof window.api?.getDetails === 'function');
+
+    if (hasExactAlready || !canCheckInternet) {
+      get().showGlobalNotice(
+        {
+          type: 'info',
+          title: t.details.wishlistAddedTitle,
+          message: formatAddedMessage({ releaseDate: cleanDate, year: item.year }),
+        },
+        6500
+      );
+      return true;
+    }
+
+    // Immediately inform the user we're checking the exact release date on the internet
+    get().showGlobalNotice(
+      {
+        type: 'info',
+        title: t.details.wishlistAddedTitle,
+        message: t.details.wishlistCheckingDateMsg.replace('{title}', labelTitle),
+      },
+      8000
+    );
+
+    set((s) => ({
+      checkingWishlistDateIds: s.checkingWishlistDateIds.includes(item.mediaId)
+        ? s.checkingWishlistDateIds
+        : [...s.checkingWishlistDateIds, item.mediaId],
+    }));
+
+    // Background release-date enrichment via internet lookup + mirror details
+    (async () => {
+      try {
+        const [lookupRes, detailsRes] = await Promise.allSettled([
+          typeof window.api?.lookupReleaseDate === 'function'
+            ? window.api.lookupReleaseDate({
+                mediaId: item.mediaId,
+                title: item.title,
+                origTitle: item.origTitle,
+                year: item.year,
+                type: item.type,
+                url: item.url,
+                releaseDate: cleanDate,
+              })
+            : Promise.resolve(null),
+          !cleanDate && typeof window.api?.getDetails === 'function'
+            ? window.api.getDetails(item.url || item.mediaId, {
+                id: item.mediaId,
+                title: item.title,
+                origTitle: item.origTitle,
+                poster: item.poster,
+                type: item.type,
+                year: item.year,
+                url: item.url,
+              })
+            : Promise.resolve(null),
+        ]);
+
+        const lookupVal = lookupRes.status === 'fulfilled' ? lookupRes.value : null;
+        const detailsVal = detailsRes.status === 'fulfilled' ? detailsRes.value : null;
+
+        let bestDate = cleanDate;
+        const candidateDates = [lookupVal?.releaseDate, detailsVal?.releaseDate];
+        for (const cand of candidateDates) {
+          if (isBetterReleaseDate(cand, bestDate)) {
+            bestDate = sanitizeReleaseDate(cand) || bestDate;
+          }
+        }
+        const bestYear =
+          item.year ||
+          (lookupVal?.year && lookupVal.year >= 1900 ? lookupVal.year : undefined) ||
+          (detailsVal?.year && detailsVal.year >= 1900 ? detailsVal.year : undefined);
+
+        const latest = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+        const stillExists = latest.some((w) => w.mediaId === item.mediaId);
+        if (!stillExists) return;
+
+        if ((bestDate && bestDate !== cleanDate) || (bestYear && bestYear !== item.year)) {
           const enriched = latest.map((w) =>
             w.mediaId === item.mediaId
               ? {
                   ...w,
-                  releaseDate: fetchedDate || w.releaseDate,
-                  year: w.year || fetchedYear,
+                  releaseDate: bestDate || w.releaseDate,
+                  year: w.year || bestYear,
                 }
               : w
           );
-          get().updateSettings({ wishlist: enriched }).catch(() => {});
-        })
-        .catch(() => {});
-    }
+          await get().updateSettings({ wishlist: enriched }).catch(() => {});
+        }
 
-    return !exists;
+        const latestT = getTranslation();
+        get().showGlobalNotice(
+          {
+            type: 'info',
+            title: latestT.details.wishlistAddedTitle,
+            message: formatAddedMessage({ releaseDate: bestDate, year: bestYear }),
+          },
+          7000
+        );
+      } catch {
+        const latest = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+        if (!latest.some((w) => w.mediaId === item.mediaId)) return;
+        const latestT = getTranslation();
+        get().showGlobalNotice(
+          {
+            type: 'info',
+            title: latestT.details.wishlistAddedTitle,
+            message: formatAddedMessage({ releaseDate: cleanDate, year: item.year }),
+          },
+          6000
+        );
+      } finally {
+        set((s) => ({
+          checkingWishlistDateIds: s.checkingWishlistDateIds.filter((id) => id !== item.mediaId),
+        }));
+      }
+    })();
+
+    return true;
   },
 
   removeFromWishlist: async (mediaId) => {
@@ -347,48 +492,94 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     if (next.length !== current.length) {
       await get().updateSettings({ wishlist: next });
     }
+    set((s) => ({
+      checkingWishlistDateIds: s.checkingWishlistDateIds.filter((id) => id !== mediaId),
+    }));
   },
 
   enrichWishlistDates: async () => {
-    if (typeof window === 'undefined' || !window.api?.getDetails) return;
+    if (
+      typeof window === 'undefined' ||
+      (typeof window.api?.lookupReleaseDate !== 'function' && typeof window.api?.getDetails !== 'function')
+    ) {
+      return;
+    }
     const list = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
     const missing = list
-      .filter((w) => !w.notifiedAt && !sanitizeReleaseDate(w.releaseDate) && !enrichedWishlistIds.has(w.mediaId))
+      .filter((w) => !w.notifiedAt && !parseReleaseDate(w.releaseDate) && !enrichedWishlistIds.has(w.mediaId))
       .slice(0, 6);
     if (missing.length === 0) return;
     missing.forEach((w) => enrichedWishlistIds.add(w.mediaId));
 
+    const idsToMark = missing.map((w) => w.mediaId);
+    set((s) => ({
+      checkingWishlistDateIds: Array.from(new Set([...s.checkingWishlistDateIds, ...idsToMark])),
+    }));
+
     const updates = new Map<string, { releaseDate?: string; year?: number }>();
-    for (const item of missing) {
-      try {
-        const details = await window.api.getDetails(item.url || item.mediaId, {
-          id: item.mediaId,
-          title: item.title,
-          origTitle: item.origTitle,
-          poster: item.poster,
-          type: item.type,
-          year: item.year,
-          url: item.url,
-        });
-        const fetchedDate = sanitizeReleaseDate(details?.releaseDate);
-        const fetchedYear = details?.year && details.year >= 1900 ? details.year : undefined;
-        if (fetchedDate || (fetchedYear && !item.year)) {
-          updates.set(item.mediaId, { releaseDate: fetchedDate || undefined, year: fetchedYear });
-        }
-      } catch {}
+    try {
+      for (const item of missing) {
+        try {
+          const existingClean = sanitizeReleaseDate(item.releaseDate);
+          const [lookupRes, detailsRes] = await Promise.allSettled([
+            typeof window.api?.lookupReleaseDate === 'function'
+              ? window.api.lookupReleaseDate({
+                  mediaId: item.mediaId,
+                  title: item.title,
+                  origTitle: item.origTitle,
+                  year: item.year,
+                  type: item.type,
+                  url: item.url,
+                  releaseDate: existingClean || undefined,
+                })
+              : Promise.resolve(null),
+            !existingClean && typeof window.api?.getDetails === 'function'
+              ? window.api.getDetails(item.url || item.mediaId, {
+                  id: item.mediaId,
+                  title: item.title,
+                  origTitle: item.origTitle,
+                  poster: item.poster,
+                  type: item.type,
+                  year: item.year,
+                  url: item.url,
+                })
+              : Promise.resolve(null),
+          ]);
+          const lookupVal = lookupRes.status === 'fulfilled' ? lookupRes.value : null;
+          const detailsVal = detailsRes.status === 'fulfilled' ? detailsRes.value : null;
+
+          let bestDate = existingClean;
+          for (const cand of [lookupVal?.releaseDate, detailsVal?.releaseDate]) {
+            if (isBetterReleaseDate(cand, bestDate)) {
+              bestDate = sanitizeReleaseDate(cand) || bestDate;
+            }
+          }
+          const fetchedYear =
+            (lookupVal?.year && lookupVal.year >= 1900 ? lookupVal.year : undefined) ||
+            (detailsVal?.year && detailsVal.year >= 1900 ? detailsVal.year : undefined);
+          if ((bestDate && bestDate !== existingClean) || (fetchedYear && !item.year)) {
+            updates.set(item.mediaId, { releaseDate: bestDate || undefined, year: fetchedYear });
+          }
+        } catch {}
+      }
+      if (updates.size === 0) return;
+      const latest = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+      const merged = latest.map((w) => {
+        const patch = updates.get(w.mediaId);
+        if (!patch) return w;
+        return {
+          ...w,
+          releaseDate: isBetterReleaseDate(patch.releaseDate, w.releaseDate) ? patch.releaseDate : w.releaseDate,
+          year: w.year || patch.year,
+        };
+      });
+      await get().updateSettings({ wishlist: merged });
+    } finally {
+      const clearSet = new Set(idsToMark);
+      set((s) => ({
+        checkingWishlistDateIds: s.checkingWishlistDateIds.filter((id) => !clearSet.has(id)),
+      }));
     }
-    if (updates.size === 0) return;
-    const latest = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
-    const merged = latest.map((w) => {
-      const patch = updates.get(w.mediaId);
-      if (!patch) return w;
-      return {
-        ...w,
-        releaseDate: patch.releaseDate || w.releaseDate,
-        year: w.year || patch.year,
-      };
-    });
-    await get().updateSettings({ wishlist: merged });
   },
 
   checkWishlistReleases: async (options) => {
@@ -424,10 +615,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
           getStream: window.api.getStream,
         });
         const checkedAt = Date.now();
+        const nextReleaseDate = isBetterReleaseDate(res.releaseDate, item.releaseDate)
+          ? res.releaseDate
+          : item.releaseDate;
         if (res.available) {
           const updatedItem: WishlistItem = {
             ...item,
-            releaseDate: res.releaseDate || item.releaseDate,
+            releaseDate: nextReleaseDate,
             lastCheckedAt: checkedAt,
             notifiedAt: checkedAt,
             notifiedQuality: res.bestQuality || 'HD',
@@ -437,7 +631,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         } else {
           updatedMap.set(item.mediaId, {
             ...item,
-            releaseDate: res.releaseDate || item.releaseDate,
+            releaseDate: nextReleaseDate,
             lastCheckedAt: checkedAt,
           });
         }

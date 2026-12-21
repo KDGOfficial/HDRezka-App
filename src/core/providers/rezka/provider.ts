@@ -18,6 +18,7 @@ import {
   TrailerResult,
   SearchFilterType,
   TrailerSearchItem,
+  ReleaseDateLookupResult,
 } from '../../../shared/types';
 import {
   normalizeTrailerUrl,
@@ -32,6 +33,9 @@ import {
   hasStrongSearchMatch,
   scoreTrailerCandidate,
   parseReleaseDate,
+  isBetterReleaseDate,
+  extractWikidataReleaseDate,
+  extractWikipediaReleaseDate,
 } from '../../../shared/utils';
 import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, BROWSER_USER_AGENT, encodeCollapsCdnUrl, restoreCollapsLogicalUrl } from '../../../shared/constants';
 import { extractItemGenreIds, normalizeGenreToId } from '../../../shared/recommendations';
@@ -976,10 +980,12 @@ export function isAdTranslatorName(name?: string): boolean {
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.27.1';
+  public version = '0.28.0';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
+  private releaseDateLookupCache = new Map<string, { value: ReleaseDateLookupResult; ts: number }>();
+  private releaseDateLookupInFlight = new Map<string, Promise<ReleaseDateLookupResult>>();
 
   private registerUpcomingItems(items: Array<Pick<MediaItem, 'id' | 'url' | 'title' | 'year'>>): void {
     for (const item of items) {
@@ -6924,6 +6930,7 @@ export class RezkaProvider implements IProvider {
 
     const promise = this.getDetailsUncached(urlOrId, meta)
       .then((details) => this.enrichAnimeDetails(details))
+      .then((details) => this.enrichUnreleasedReleaseDate(details))
       .then((details) => {
         const hasMissingSeriesSeasons =
           details?.type === 'series' && (!details.seasons || details.seasons.length === 0);
@@ -9355,6 +9362,310 @@ export class RezkaProvider implements IProvider {
 
     const [wikiItems, tvItems] = await Promise.all([wikiPromise, tvMazePromise]);
     return this.dedupeMediaItems([...wikiItems, ...tvItems]).slice(0, 6);
+  }
+
+  private async enrichUnreleasedReleaseDate(details: MediaDetails): Promise<MediaDetails> {
+    if (!details || details.antiBot || !details.isUnreleased) return details;
+    if (parseReleaseDate(details.releaseDate)) return details;
+    try {
+      const found = await this.lookupReleaseDate({
+        mediaId: details.id,
+        title: details.title,
+        origTitle: details.origTitle,
+        year: details.year,
+        type: details.type,
+        url: details.url,
+        releaseDate: details.releaseDate,
+      });
+      const nextDate = isBetterReleaseDate(found.releaseDate, details.releaseDate)
+        ? found.releaseDate
+        : details.releaseDate;
+      const nextYear = details.year || found.year || 0;
+      if (nextDate !== details.releaseDate || nextYear !== details.year) {
+        return { ...details, releaseDate: nextDate, year: nextYear };
+      }
+    } catch {}
+    return details;
+  }
+
+  /** Looks up exact or approximate release date from Wikipedia/Wikidata and TVMaze when mirror lacks an exact date. */
+  public async lookupReleaseDate(params: {
+    mediaId?: string;
+    title: string;
+    origTitle?: string;
+    year?: number;
+    type?: ContentType;
+    url?: string;
+    releaseDate?: string;
+  }): Promise<ReleaseDateLookupResult> {
+    const existingClean = sanitizeReleaseDate(params.releaseDate);
+    const existingExact = existingClean ? parseReleaseDate(existingClean) : null;
+    if (existingExact) {
+      return {
+        releaseDate: existingClean,
+        precision: 'exact',
+        year: params.year || existingExact.getFullYear(),
+        source: 'mirror',
+      };
+    }
+
+    const cleanTitle = cleanMirrorDisplayTitle(params.title || '').replace(/\s*\(\d{4}\).*$/, '').trim();
+    const cleanOrig = cleanMirrorDisplayTitle(params.origTitle || '').replace(/\s*\(\d{4}\).*$/, '').trim();
+    const validYear =
+      typeof params.year === 'number' && Number.isFinite(params.year) && params.year >= 1900 ? params.year : undefined;
+
+    if (!cleanTitle && !cleanOrig) {
+      return {
+        releaseDate: existingClean || undefined,
+        precision: existingClean || validYear ? 'approximate' : 'unknown',
+        year: validYear,
+        source: existingClean ? 'mirror' : undefined,
+      };
+    }
+
+    const cacheKey = `${cleanTitle.toLowerCase()}|${cleanOrig.toLowerCase()}|${validYear || ''}|${params.type || ''}`;
+    const cached = this.releaseDateLookupCache.get(cacheKey);
+    if (cached) {
+      const ttl = cached.value.precision === 'exact' ? 6 * 60 * 60 * 1000 : 15 * 60 * 1000;
+      if (Date.now() - cached.ts < ttl) {
+        return cached.value;
+      }
+    }
+
+    const inFlight = this.releaseDateLookupInFlight.get(cacheKey);
+    if (inFlight) return inFlight;
+
+    const run = (async (): Promise<ReleaseDateLookupResult> => {
+      const stripAccents = (s: string): string => s.replace(/\u0301/g, '').toLowerCase();
+      const tokenize = (s: string): string[] =>
+        stripAccents(s)
+          .replace(/[^a-zа-яёіїєґ0-9\s]+/gi, ' ')
+          .split(/\s+/)
+          .filter((t) => t.length >= 2 || /^\d+$/.test(t));
+      const titleTokens = tokenize(cleanTitle);
+      const origTokens = tokenize(cleanOrig);
+      const matchesTitle = (haystack: string): boolean => {
+        const low = stripAccents(haystack);
+        const check = (toks: string[]) => {
+          if (toks.length === 0) return false;
+          const matched = toks.filter((tok) =>
+            /^\d+$/.test(tok) ? new RegExp(`(?<![0-9])${tok}(?![0-9])`).test(low) : low.includes(tok)
+          ).length;
+          return matched >= Math.max(1, Math.ceil(toks.length * 0.6));
+        };
+        return check(titleTokens) || check(origTokens);
+      };
+
+      const wikiHeaders = {
+        'User-Agent': `HDRezkaApp/${this.version} (https://github.com/KDGOfficial/HDRezka-App)`,
+        Accept: 'application/json',
+      };
+
+      const NON_WORK_TITLE_RE =
+        /(?:\((?:soundtrack|score|novel|book|comics?|video game|game|franchise|саундтрек|роман|книга|комикс|игра|франшиза)\)$|^(?:production of|marketing of|list of|производство фильмов|список)\b)/i;
+      const isMediaExtract = (text: string): boolean =>
+        /(?:фильм|сериал|телесериал|мультфильм|мультсериал|аниме|анимацион|film|movie|series|television|animated|anime|miniseries|season)/i.test(
+          text
+        );
+
+      let anyRemoteOk = false;
+
+      const searchWikiPages = async (
+        host: 'ru.wikipedia.org' | 'en.wikipedia.org',
+        query: string
+      ): Promise<Array<{ title: string; extract: string; qid?: string }>> => {
+        try {
+          const res = await appFetch(
+            `https://${host}/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+              query
+            )}&gsrlimit=4&prop=pageprops|extracts&ppprop=wikibase_item&exintro=1&explaintext=1&exlimit=max&format=json`,
+            { headers: wikiHeaders, signal: createTimeoutSignal(4500) }
+          );
+          if (!res.ok) return [];
+          anyRemoteOk = true;
+          const json: any = await res.json().catch(() => null);
+          const pages = Object.values(json?.query?.pages || {}) as any[];
+          pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+
+          return pages
+            .filter((p) => {
+              const pTitle = String(p?.title || '');
+              const pExtract = String(p?.extract || '');
+              if (!pTitle || NON_WORK_TITLE_RE.test(pTitle)) return false;
+              if (!matchesTitle(`${pTitle} ${pExtract.slice(0, 260)}`)) return false;
+              return isMediaExtract(`${pTitle} ${pExtract.slice(0, 400)}`);
+            })
+            .map((p) => ({
+              title: String(p?.title || ''),
+              extract: String(p?.extract || ''),
+              qid: typeof p?.pageprops?.wikibase_item === 'string' ? p.pageprops.wikibase_item : undefined,
+            }));
+        } catch {
+          return [];
+        }
+      };
+
+      const fetchWikidataP577 = async (qid: string): Promise<ReleaseDateLookupResult | null> => {
+        try {
+          const wdRes = await appFetch(
+            `https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=${encodeURIComponent(
+              qid
+            )}&property=P577&format=json`,
+            { headers: wikiHeaders, signal: createTimeoutSignal(4000) }
+          );
+          if (!wdRes.ok) return null;
+          anyRemoteOk = true;
+          const wdJson: any = await wdRes.json().catch(() => null);
+          const wdDate = extractWikidataReleaseDate(wdJson?.claims, validYear);
+          if (!wdDate) return null;
+          return {
+            releaseDate: wdDate.releaseDate || undefined,
+            precision: wdDate.precision,
+            year: wdDate.year || validYear,
+            source: 'wikidata',
+          };
+        } catch {
+          return null;
+        }
+      };
+
+      const typeHintRu =
+        params.type === 'series'
+          ? ' сериал'
+          : params.type === 'cartoons'
+            ? ' мультфильм'
+            : params.type === 'animation'
+              ? ' аниме'
+              : ' фильм';
+      const typeHintEn =
+        params.type === 'series'
+          ? ' TV series'
+          : params.type === 'cartoons'
+            ? ' animated'
+            : params.type === 'animation'
+              ? ' anime'
+              : ' film';
+
+      const ruPagesPromise = cleanTitle
+        ? searchWikiPages(
+            'ru.wikipedia.org',
+            `${cleanTitle}${validYear ? ` ${validYear}` : ''}${typeHintRu}`
+          )
+        : Promise.resolve([]);
+
+      const enQueryBase = cleanOrig || (/[a-z]{2,}/i.test(cleanTitle) ? cleanTitle : '');
+      const enPagesPromise = enQueryBase
+        ? searchWikiPages(
+            'en.wikipedia.org',
+            `${enQueryBase}${validYear ? ` ${validYear}` : ''}${typeHintEn}`
+          )
+        : Promise.resolve([]);
+
+      const tvMazePromise =
+        params.type === 'series' || params.type === 'cartoons' || params.type === 'animation'
+          ? (async (): Promise<ReleaseDateLookupResult | null> => {
+              try {
+                const q = cleanOrig || cleanTitle;
+                const res = await appFetch(
+                  `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`,
+                  {
+                    headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'application/json' },
+                    signal: createTimeoutSignal(3500),
+                  }
+                );
+                if (!res.ok) return null;
+                anyRemoteOk = true;
+                const list: any[] = await res.json().catch(() => []);
+                if (!Array.isArray(list)) return null;
+                for (const entry of list.slice(0, 6)) {
+                  const show = entry?.show;
+                  if (!show?.name || !show?.premiered) continue;
+                  if (!matchesTitle(String(show.name))) continue;
+                  const parsed = parseReleaseDate(String(show.premiered));
+                  if (!parsed) continue;
+                  if (validYear && Math.abs(parsed.getFullYear() - validYear) > 2) continue;
+                  return {
+                    releaseDate: String(show.premiered),
+                    precision: 'exact',
+                    year: parsed.getFullYear(),
+                    source: 'tvmaze',
+                  };
+                }
+              } catch {}
+              return null;
+            })()
+          : Promise.resolve(null);
+
+      const [ruPages, enPages, tvRes] = await Promise.all([ruPagesPromise, enPagesPromise, tvMazePromise]);
+      const allMatchedPages = [...ruPages, ...enPages];
+
+      // Deduplicate QIDs across RU & EN Wikipedia (top 3 unique entities) and fetch only P577 (~5 KB each)
+      const uniqueQids: string[] = [];
+      for (const p of allMatchedPages) {
+        if (p.qid && !uniqueQids.includes(p.qid)) {
+          uniqueQids.push(p.qid);
+          if (uniqueQids.length >= 3) break;
+        }
+      }
+
+      const wdResults = uniqueQids.length > 0 ? await Promise.all(uniqueQids.map((qid) => fetchWikidataP577(qid))) : [];
+
+      const textResults: ReleaseDateLookupResult[] = [];
+      for (const p of allMatchedPages) {
+        const fromText = extractWikipediaReleaseDate(p.extract, validYear);
+        if (!fromText) continue;
+        textResults.push({
+          releaseDate: fromText.releaseDate || undefined,
+          precision: fromText.precision,
+          year: fromText.year || validYear,
+          source: 'wikipedia',
+        });
+      }
+
+      const candidates = [
+        ...wdResults,
+        ...textResults,
+        tvRes,
+      ].filter(Boolean) as ReleaseDateLookupResult[];
+
+      let best: ReleaseDateLookupResult = {
+        releaseDate: existingClean || undefined,
+        precision: existingClean || validYear ? 'approximate' : 'unknown',
+        year: validYear,
+        source: existingClean ? 'mirror' : undefined,
+      };
+
+      for (const cand of candidates) {
+        if (cand.precision === 'exact' && cand.releaseDate) {
+          best = cand;
+          break;
+        }
+        if (isBetterReleaseDate(cand.releaseDate, best.releaseDate)) {
+          best = {
+            ...cand,
+            year: cand.year || best.year,
+          };
+        } else if (!best.year && cand.year) {
+          best = {
+            ...best,
+            year: cand.year,
+            precision: best.precision === 'unknown' ? 'approximate' : best.precision,
+          };
+        }
+      }
+
+      if (best.precision === 'exact' || anyRemoteOk) {
+        this.releaseDateLookupCache.set(cacheKey, { value: best, ts: Date.now() });
+      }
+      return best;
+    })();
+
+    this.releaseDateLookupInFlight.set(cacheKey, run);
+    try {
+      return await run;
+    } finally {
+      this.releaseDateLookupInFlight.delete(cacheKey);
+    }
   }
 
   public async searchAdvanced(

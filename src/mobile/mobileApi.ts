@@ -539,6 +539,12 @@ export function createMobileApi() {
     getHomeSections: () => providerManager.getProvider().getHomeSections(),
     getCatalog: (filter: CatalogFilter) => providerManager.getProvider().getCatalog(filter),
     getDetails: (urlOrId: string, meta?: any) => providerManager.getProvider().getDetails(urlOrId, meta),
+    lookupReleaseDate: (params: any) => {
+      const provider = providerManager.getProvider();
+      return typeof provider.lookupReleaseDate === 'function'
+        ? provider.lookupReleaseDate(params)
+        : Promise.resolve({ precision: 'unknown' as const });
+    },
     prefetchDetails: async () => {},
     getSeriesEpisodes: (mediaId: string, translatorId: number) =>
       providerManager.getProvider().getSeriesEpisodes(mediaId, translatorId),

@@ -639,3 +639,467 @@ test('My Library wires dedicated Wishlist page with release dates in Sidebar, Mo
   assert.match(storeSrc, /Background release-date enrichment/);
   assert.match(storeSrc, /enrichWishlistDates:\s*async/);
 });
+
+test('parseApproximateReleaseDate, formatReleaseDateDisplay, and isBetterReleaseDate handle exact vs approximate dates', () => {
+  const {
+    parseApproximateReleaseDate,
+    formatReleaseDateDisplay,
+    isBetterReleaseDate,
+    getWishlistReleaseInfo,
+  } = loadTs('src/shared/utils/index.ts');
+  const now = new Date(2026, 11, 21, 12, 0, 0); // 2026-12-21
+
+  const ym = parseApproximateReleaseDate('2027-05', undefined, now);
+  assert.equal(ym.kind, 'month');
+  assert.equal(ym.year, 2027);
+  assert.equal(ym.monthIndex, 4);
+  assert.equal(ym.estimatedDate.getMonth(), 4);
+
+  const ruPrep = parseApproximateReleaseDate('декабре 2027', undefined, now);
+  assert.equal(ruPrep.kind, 'month');
+  assert.equal(ruPrep.monthIndex, 11);
+
+  const season = parseApproximateReleaseDate('весна 2027', undefined, now);
+  assert.equal(season.kind, 'season');
+  assert.equal(season.monthIndex, 3);
+  assert.equal(season.year, 2027);
+
+  const quarter = parseApproximateReleaseDate('Q3 2027', undefined, now);
+  assert.equal(quarter.kind, 'quarter');
+  assert.equal(quarter.monthIndex, 7);
+
+  const part = parseApproximateReleaseDate('начало 2027', undefined, now);
+  assert.equal(part.kind, 'part');
+  assert.equal(part.monthIndex, 1);
+
+  const futureYearOnly = parseApproximateReleaseDate(undefined, 2027, now);
+  assert.equal(futureYearOnly.kind, 'year');
+  assert.ok(futureYearOnly.estimatedDate instanceof Date);
+
+  // Current-year-only must not fabricate a countdown estimate
+  const currentYearOnly = parseApproximateReleaseDate(undefined, 2026, now);
+  assert.equal(currentYearOnly.kind, 'year');
+  assert.equal(currentYearOnly.estimatedDate, null);
+
+  // Locale formatting
+  const ruExact = formatReleaseDateDisplay('2026-12-25', 'ru');
+  assert.match(ruExact, /25.*2026/);
+  assert.doesNotMatch(ruExact, /г\.$/);
+  const enExact = formatReleaseDateDisplay('2026-12-25', 'en');
+  assert.match(enExact, /December 25, 2026/);
+  const enMonth = formatReleaseDateDisplay('2027-05', 'en');
+  assert.match(enMonth, /May 2027/);
+  assert.equal(formatReleaseDateDisplay('весна 2027', 'ru'), 'весна 2027');
+
+  // isBetterReleaseDate never downgrades exact -> approximate
+  assert.equal(isBetterReleaseDate('2027-05-14', 'весна 2027'), true);
+  assert.equal(isBetterReleaseDate('весна 2027', '2027-05-14'), false);
+  assert.equal(isBetterReleaseDate('2027-05', 'весна 2027'), true);
+  assert.equal(isBetterReleaseDate('TBA', 'весна 2027'), false);
+
+  // getWishlistReleaseInfo exposes precision & approxDaysUntil
+  const approxInfo = getWishlistReleaseInfo({ releaseDate: 'весна 2027', year: 2027 }, now);
+  assert.equal(approxInfo.precision, 'approximate');
+  assert.equal(approxInfo.daysUntil, null);
+  assert.ok(typeof approxInfo.approxDaysUntil === 'number' && approxInfo.approxDaysUntil > 0);
+
+  const curYearInfo = getWishlistReleaseInfo({ releaseDate: '', year: 2026 }, now);
+  assert.equal(curYearInfo.precision, 'approximate');
+  assert.equal(curYearInfo.approxDaysUntil, null);
+
+  const exactInfo = getWishlistReleaseInfo({ releaseDate: '2026-12-25', year: 2026 }, now);
+  assert.equal(exactInfo.precision, 'exact');
+  assert.equal(exactInfo.daysUntil, 4);
+  assert.equal(exactInfo.approxDaysUntil, null);
+});
+
+test('extractWikidataReleaseDate and extractWikipediaReleaseDate parse exact and approximate internet dates', () => {
+  const { extractWikidataReleaseDate, extractWikipediaReleaseDate } = loadTs('src/shared/utils/index.ts');
+  const now = new Date(2026, 4, 10, 12, 0, 0);
+
+  // Wikidata P577: ignores deprecated, picks matching year precision 11
+  const wdExact = extractWikidataReleaseDate(
+    {
+      P577: [
+        { rank: 'deprecated', mainsnak: { datavalue: { value: { time: '+2026-05-01T00:00:00Z', precision: 11 } } } },
+        { rank: 'normal', mainsnak: { datavalue: { value: { time: '+2026-12-18T00:00:00Z', precision: 11 } } } },
+      ],
+    },
+    2026,
+    now
+  );
+  assert.deepEqual(wdExact, { releaseDate: '2026-12-18', precision: 'exact', year: 2026 });
+
+  // Wikidata precision 10 -> approximate YYYY-MM
+  const wdMonth = extractWikidataReleaseDate(
+    {
+      P577: [
+        { rank: 'normal', mainsnak: { datavalue: { value: { time: '+2027-07-00T00:00:00Z', precision: 10 } } } },
+      ],
+    },
+    2027,
+    now
+  );
+  assert.deepEqual(wdMonth, { releaseDate: '2027-07', precision: 'approximate', year: 2027 });
+
+  // Wikipedia RU exact release date (ignores filming date)
+  const wikiRuExact = extractWikipediaReleaseDate(
+    'Съёмки начались 12 января 2026 года. Премьера фильма запланирована на 18 декабря 2026 года.',
+    2026,
+    now
+  );
+  assert.deepEqual(wikiRuExact, { releaseDate: '2026-12-18', precision: 'exact', year: 2026 });
+
+  // Wikipedia EN exact release date
+  const wikiEnExact = extractWikipediaReleaseDate(
+    'Principal photography began on March 10, 2026. The film is scheduled to be released on July 31, 2027.',
+    2027,
+    now
+  );
+  assert.deepEqual(wikiEnExact, { releaseDate: '2027-07-31', precision: 'exact', year: 2027 });
+
+  // Wikipedia RU approximate season fallback
+  const wikiApprox = extractWikipediaReleaseDate(
+    'Ожидается, что сериал выйдет осенью 2027 года на стриминговом сервисе.',
+    2027,
+    now
+  );
+  assert.equal(wikiApprox.precision, 'approximate');
+  assert.equal(wikiApprox.year, 2027);
+  assert.match(wikiApprox.releaseDate, /осенью 2027/i);
+});
+
+test('RezkaProvider.getDetails enriches unreleased title without exact date via lookupReleaseDate', async () => {
+  const { RezkaProvider } = loadTs('src/core/providers/rezka/provider.ts');
+  const provider = new RezkaProvider();
+  provider.setActiveMirror('https://hdrezka.kim');
+
+  const futureYear = new Date().getFullYear() + 1;
+  const htmlWithoutDate = `
+    <html><head><title>Тестовая премьера</title></head><body>
+      <div class="b-post__title"><h1>Тестовая премьера</h1></div>
+      <div class="b-post__origtitle">Test Premiere</div>
+      <div class="b-post__status_wrapper">Скоро</div>
+      <table class="b-post__info">
+        <tr><td>Дата выхода:</td><td>${futureYear}</td></tr>
+        <tr><td>Страна:</td><td>США</td></tr>
+      </table>
+      <div class="b-post__description_text">Описание фильма.</div>
+    </body></html>
+  `;
+
+  let lookupCalled = 0;
+  provider.fetchHtml = async () => htmlWithoutDate;
+  provider.fetchKinogoEnrichment = async () => null;
+  provider.fetchCriticReviews = async () => [];
+  provider.fetchKinopoiskReviews = async () => [];
+  provider.probeTranslators = async () => [];
+  provider.lookupReleaseDate = async () => {
+    lookupCalled += 1;
+    return { releaseDate: `${futureYear}-11-20`, precision: 'exact', year: futureYear, source: 'wikidata' };
+  };
+
+  const details = await provider.getDetails('https://hdrezka.kim/films/fiction/88888-test-premiere.html');
+  assert.equal(lookupCalled, 1);
+  assert.equal(details.isUnreleased, true);
+  assert.equal(details.releaseDate, `${futureYear}-11-20`);
+});
+
+test('Internet release-date lookup and countdown notices are wired across IPC, preload, mobileApi, store, UI, and i18n', () => {
+  const constantsSrc = fs.readFileSync(path.resolve(__dirname, '../src/shared/constants/index.ts'), 'utf8');
+  const ipcSrc = fs.readFileSync(path.resolve(__dirname, '../src/main/ipc/index.ts'), 'utf8');
+  const preloadSrc = fs.readFileSync(path.resolve(__dirname, '../src/preload/preload.ts'), 'utf8');
+  const mobileSrc = fs.readFileSync(path.resolve(__dirname, '../src/mobile/mobileApi.ts'), 'utf8');
+  const storeSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/stores/useSettingsStore.ts'), 'utf8');
+  const cardSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/WishlistCard.tsx'), 'utf8');
+  const detailsSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/pages/DetailsPage.tsx'), 'utf8');
+  const { translations } = loadTs('src/renderer/i18n/translations.ts');
+
+  assert.match(constantsSrc, /LOOKUP_RELEASE_DATE:\s*'provider:lookupReleaseDate'/);
+  assert.match(ipcSrc, /IPC_CHANNELS\.LOOKUP_RELEASE_DATE/);
+  assert.match(preloadSrc, /lookupReleaseDate:/);
+  assert.match(mobileSrc, /lookupReleaseDate:/);
+  assert.match(storeSrc, /checkingWishlistDateIds/);
+  assert.match(storeSrc, /window\.api\?\.lookupReleaseDate/);
+  assert.match(storeSrc, /wishlistAddedExact/);
+  assert.match(cardSrc, /wishlistApproxDate/);
+  assert.match(cardSrc, /wishlistDaysLeft/);
+  assert.match(cardSrc, /wishlistApproxDays/);
+  assert.match(detailsSrc, /unreleasedHeadline/);
+
+  for (const locale of ['ru', 'uk', 'en']) {
+    const f = translations[locale].favorites;
+    assert.ok(translations[locale].details.wishlistCheckingDateMsg.includes('{title}'), `${locale} wishlistCheckingDateMsg`);
+    assert.ok(f.wishlistDaysLeft.includes('{days}'), `${locale} wishlistDaysLeft`);
+    assert.ok(f.wishlistApproxDate.includes('{date}'), `${locale} wishlistApproxDate`);
+    assert.ok(f.wishlistApproxYear.includes('{year}'), `${locale} wishlistApproxYear`);
+    assert.ok(f.wishlistApproxDays.includes('{days}'), `${locale} wishlistApproxDays`);
+    assert.ok(f.wishlistCheckingDate, `${locale} wishlistCheckingDate`);
+    assert.ok(f.wishlistAddedExact.includes('{days}') && f.wishlistAddedExact.includes('{date}'), `${locale} wishlistAddedExact`);
+    assert.ok(f.wishlistAddedToday.includes('{date}'), `${locale} wishlistAddedToday`);
+    assert.ok(f.wishlistAddedApproxDays.includes('{days}'), `${locale} wishlistAddedApproxDays`);
+    assert.ok(f.wishlistAddedApprox.includes('{date}'), `${locale} wishlistAddedApprox`);
+    assert.ok(f.wishlistAddedWaitingHd.includes('{date}'), `${locale} wishlistAddedWaitingHd`);
+  }
+});
+
+test('formatReleaseDateDisplay localizes approximate seasons/parts/quarters, Wikidata honors preferred rank, and sortWishlistItems orders approx dates', () => {
+  const {
+    formatReleaseDateDisplay,
+    extractWikidataReleaseDate,
+    sortWishlistItems,
+  } = loadTs('src/shared/utils/index.ts');
+  const now = new Date(2026, 4, 10, 12, 0, 0);
+
+  // Localized & grammatical approximate formatting
+  assert.equal(formatReleaseDateDisplay('осенью 2027', 'ru'), 'осень 2027');
+  assert.equal(formatReleaseDateDisplay('осенью 2027', 'uk'), 'осінь 2027');
+  assert.equal(formatReleaseDateDisplay('осенью 2027', 'en'), 'Autumn 2027');
+  assert.equal(formatReleaseDateDisplay('конце 2027', 'ru'), 'конец 2027');
+  assert.equal(formatReleaseDateDisplay('late 2027', 'ru'), 'конец 2027');
+  assert.equal(formatReleaseDateDisplay('Q2 2027', 'ru'), 'II квартал 2027');
+  assert.equal(formatReleaseDateDisplay('Q2 2027', 'en'), 'Q2 2027');
+
+  // Wikidata preferred rank beats normal rank in same year
+  const wdPref = extractWikidataReleaseDate(
+    {
+      P577: [
+        { rank: 'normal', mainsnak: { datavalue: { value: { time: '+2026-05-01T00:00:00Z', precision: 11 } } } },
+        { rank: 'preferred', mainsnak: { datavalue: { value: { time: '+2026-12-18T00:00:00Z', precision: 11 } } } },
+      ],
+    },
+    2026,
+    now
+  );
+  assert.deepEqual(wdPref, { releaseDate: '2026-12-18', precision: 'exact', year: 2026 });
+
+  // sortWishlistItems orders approximate dates soonest-first
+  const sorted = sortWishlistItems(
+    [
+      { mediaId: 'late', title: 'Late', poster: '', type: 'films', url: '', addedAt: 200, releaseDate: 'осень 2027', year: 2027 },
+      { mediaId: 'early', title: 'Early', poster: '', type: 'films', url: '', addedAt: 100, releaseDate: 'весна 2027', year: 2027 },
+    ],
+    now
+  );
+  assert.deepEqual(sorted.map((x) => x.mediaId), ['early', 'late']);
+});
+
+test('RezkaProvider.lookupReleaseDate isolates sequel numbers, strips accents, rejects sub-articles, deduplicates in-flight/QIDs, and skips caching network failures', async () => {
+  const { RezkaProvider } = loadTs('src/core/providers/rezka/provider.ts');
+  const provider = new RezkaProvider();
+
+  const origFetch = global.fetch;
+  const calls = [];
+  let failNetwork = false;
+
+  global.fetch = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    if (failNetwork) {
+      throw new Error('network timeout');
+    }
+    if (u.includes('ru.wikipedia.org/w/api.php')) {
+      if (u.includes(encodeURIComponent('Шрек 5'))) {
+        return {
+          ok: true,
+          json: async () => ({
+            query: {
+              pages: {
+                1: {
+                  index: 1,
+                  title: 'Шрек (мультфильм)',
+                  extract: '«Шрек» — американский мультфильм 2001 года.',
+                  pageprops: { wikibase_item: 'Q483815' },
+                },
+                2: {
+                  index: 2,
+                  title: 'Шрек 5 (саундтрек)',
+                  extract: 'Саундтрек к мультфильму Шрек 5.',
+                  pageprops: { wikibase_item: 'Q999999' },
+                },
+                3: {
+                  index: 3,
+                  title: 'Шрек 5',
+                  extract: '«Шре́к 5» — предстоящий американский мультфильм.',
+                  pageprops: { wikibase_item: 'Q30750216' },
+                },
+              },
+            },
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ query: { pages: {} } }) };
+    }
+    if (u.includes('en.wikipedia.org/w/api.php')) {
+      return {
+        ok: true,
+        json: async () => ({
+          query: {
+            pages: {
+              10: {
+                index: 1,
+                title: 'Shrek 5',
+                extract: 'Shrek 5 is an upcoming American animated film.',
+                pageprops: { wikibase_item: 'Q30750216' },
+              },
+            },
+          },
+        }),
+      };
+    }
+    if (u.includes('www.wikidata.org/w/api.php')) {
+      assert.match(u, /action=wbgetclaims/);
+      assert.match(u, /property=P577/);
+      if (u.includes('entity=Q30750216')) {
+        return {
+          ok: true,
+          json: async () => ({
+            claims: {
+              P577: [
+                { rank: 'normal', mainsnak: { datavalue: { value: { time: '+2027-06-30T00:00:00Z', precision: 11 } } } },
+              ],
+            },
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ claims: {} }) };
+    }
+    if (u.includes('api.tvmaze.com')) {
+      return { ok: true, json: async () => [] };
+    }
+    return { ok: false, json: async () => ({}) };
+  };
+
+  try {
+    // 1. Network failure must NOT cache approximate fallback
+    failNetwork = true;
+    const failedRes = await provider.lookupReleaseDate({
+      title: 'Шрек 5',
+      origTitle: 'Shrek 5',
+      year: 2027,
+      type: 'cartoons',
+    });
+    assert.equal(failedRes.precision, 'approximate');
+    assert.equal(failedRes.releaseDate, undefined);
+
+    // 2. Subsequent call succeeds (proving failed network call was not cached) & concurrent calls deduplicate
+    failNetwork = false;
+    calls.length = 0;
+    const [resA, resB] = await Promise.all([
+      provider.lookupReleaseDate({ title: 'Шрек 5', origTitle: 'Shrek 5', year: 2027, type: 'cartoons' }),
+      provider.lookupReleaseDate({ title: 'Шрек 5', origTitle: 'Shrek 5', year: 2027, type: 'cartoons' }),
+    ]);
+    assert.deepEqual(resA, { releaseDate: '2027-06-30', precision: 'exact', year: 2027, source: 'wikidata' });
+    assert.deepEqual(resB, resA);
+
+    // Q30750216 should be queried only once (deduplicated across RU+EN & in-flight), and Q483815 / Q999999 must NOT be queried
+    const wdCalls = calls.filter((u) => u.includes('wikidata.org'));
+    assert.equal(wdCalls.length, 1);
+    assert.match(wdCalls[0], /entity=Q30750216/);
+  } finally {
+    global.fetch = origFetch;
+  }
+});
+
+test('useSettingsStore.toggleWishlist checks internet date, updates countdown toast, and guards add-then-remove race condition', async () => {
+  const prevWindow = global.window;
+  const prevLocalStorage = global.localStorage;
+  let lookupCalls = 0;
+  let resolveLookup;
+
+  global.localStorage = {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {},
+  };
+  let persistedSettings = null;
+  global.window = {
+    api: {
+      saveSettings: async (patch) => {
+        persistedSettings = { ...(persistedSettings || {}), ...patch };
+        return persistedSettings;
+      },
+      getSettings: async () => persistedSettings || {},
+      lookupReleaseDate: () => {
+        lookupCalls += 1;
+        return new Promise((resolve) => {
+          resolveLookup = resolve;
+        });
+      },
+      getDetails: async () => null,
+    },
+  };
+
+  try {
+    const { useSettingsStore } = loadTs('src/renderer/stores/useSettingsStore.ts');
+    persistedSettings = { ...useSettingsStore.getState().settings };
+    const futureYear = new Date().getFullYear() + 1;
+    const exactIso = `${futureYear}-12-20`;
+
+    // Case 1: Add without exact date -> shows checking notice -> resolves with exact date -> updates wishlist & shows days left
+    const added = await useSettingsStore.getState().toggleWishlist({
+      mediaId: 'm-1',
+      title: 'Тестовый фильм',
+      poster: '',
+      type: 'films',
+      year: futureYear,
+      url: 'https://example.com/m-1',
+    });
+    assert.equal(added, true);
+    assert.equal(lookupCalls, 1);
+    assert.ok(useSettingsStore.getState().checkingWishlistDateIds.includes('m-1'));
+    assert.match(useSettingsStore.getState().globalNotice?.message || '', /проверяем точную дату/i);
+
+    resolveLookup({ releaseDate: exactIso, precision: 'exact', year: futureYear, source: 'wikidata' });
+    await new Promise((r) => setTimeout(r, 25));
+
+    const entry = useSettingsStore.getState().settings.wishlist.find((w) => w.mediaId === 'm-1');
+    assert.equal(entry?.releaseDate, exactIso);
+    assert.equal(useSettingsStore.getState().checkingWishlistDateIds.includes('m-1'), false);
+    assert.match(useSettingsStore.getState().globalNotice?.message || '', /Осталось \d+ дн\./);
+
+    // Case 2: Race condition — add then immediately remove before lookup resolves -> must NOT re-add or show stale toast
+    useSettingsStore.getState().dismissGlobalNotice();
+    await useSettingsStore.getState().toggleWishlist({
+      mediaId: 'm-race',
+      title: 'Гонка',
+      poster: '',
+      type: 'films',
+      year: futureYear,
+      url: 'https://example.com/m-race',
+    });
+    await useSettingsStore.getState().toggleWishlist({
+      mediaId: 'm-race',
+      title: 'Гонка',
+      poster: '',
+      type: 'films',
+      year: futureYear,
+      url: 'https://example.com/m-race',
+    });
+    useSettingsStore.getState().dismissGlobalNotice();
+    resolveLookup({ releaseDate: exactIso, precision: 'exact', year: futureYear, source: 'wikidata' });
+    await new Promise((r) => setTimeout(r, 25));
+
+    assert.equal(useSettingsStore.getState().settings.wishlist.some((w) => w.mediaId === 'm-race'), false);
+    assert.equal(useSettingsStore.getState().globalNotice, null);
+
+    // Case 3: Item already has exact date -> shows days left immediately without calling lookupReleaseDate
+    const callsBefore = lookupCalls;
+    await useSettingsStore.getState().toggleWishlist({
+      mediaId: 'm-exact',
+      title: 'Точная дата',
+      poster: '',
+      type: 'films',
+      year: futureYear,
+      url: 'https://example.com/m-exact',
+      releaseDate: exactIso,
+    });
+    assert.equal(lookupCalls, callsBefore);
+    assert.match(useSettingsStore.getState().globalNotice?.message || '', /Осталось \d+ дн\./);
+  } finally {
+    if (prevWindow === undefined) delete global.window;
+    else global.window = prevWindow;
+    if (prevLocalStorage === undefined) delete global.localStorage;
+    else global.localStorage = prevLocalStorage;
+  }
+});

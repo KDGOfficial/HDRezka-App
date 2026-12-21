@@ -195,6 +195,15 @@ export interface FavoriteItem {
   addedAt: number;
 }
 
+export type ReleaseDatePrecision = 'exact' | 'approximate' | 'unknown';
+
+export interface ReleaseDateLookupResult {
+  releaseDate?: string;
+  precision: ReleaseDatePrecision;
+  year?: number;
+  source?: 'mirror' | 'wikidata' | 'wikipedia' | 'tvmaze';
+}
+
 export interface WishlistItem {
   mediaId: string;
   title: string;

@@ -1,4 +1,13 @@
-import type { MediaDetails, MediaItem, SearchFilterType, Season, StreamData, Translator, WishlistItem } from '../types';
+import type {
+  MediaDetails,
+  MediaItem,
+  ReleaseDatePrecision,
+  SearchFilterType,
+  Season,
+  StreamData,
+  Translator,
+  WishlistItem,
+} from '../types';
 import { isCamRipText } from '../constants';
 
 export function formatDuration(seconds: number): string {
@@ -1612,31 +1621,31 @@ export function mergeSeasons(...seasonLists: Array<Season[] | undefined>): Seaso
 
 const MONTH_NAME_TO_INDEX: Record<string, number> = {
   // Russian
-  янв: 0, январь: 0, января: 0,
-  фев: 1, февраль: 1, февраля: 1,
-  мар: 2, март: 2, марта: 2,
-  апр: 3, апрель: 3, апреля: 3,
-  май: 4, мая: 4,
-  июн: 5, июнь: 5, июня: 5,
-  июл: 6, июль: 6, июля: 6,
-  авг: 7, август: 7, августа: 7,
-  сен: 8, сентябрь: 8, сентября: 8,
-  окт: 9, октябрь: 9, октября: 9,
-  ноя: 10, ноябрь: 10, ноября: 10,
-  дек: 11, декабрь: 11, декабря: 11,
+  янв: 0, январь: 0, января: 0, январе: 0,
+  фев: 1, февраль: 1, февраля: 1, феврале: 1,
+  мар: 2, март: 2, марта: 2, марте: 2,
+  апр: 3, апрель: 3, апреля: 3, апреле: 3,
+  май: 4, мая: 4, мае: 4,
+  июн: 5, июнь: 5, июня: 5, июне: 5,
+  июл: 6, июль: 6, июля: 6, июле: 6,
+  авг: 7, август: 7, августа: 7, августе: 7,
+  сен: 8, сентябрь: 8, сентября: 8, сентябре: 8,
+  окт: 9, октябрь: 9, октября: 9, октябре: 9,
+  ноя: 10, ноябрь: 10, ноября: 10, ноябре: 10,
+  дек: 11, декабрь: 11, декабря: 11, декабре: 11,
   // Ukrainian
-  січ: 0, січень: 0, січня: 0,
-  лют: 1, лютий: 1, лютого: 1,
-  бер: 2, березень: 2, березня: 2,
-  кві: 3, квітень: 3, квітня: 3,
-  тра: 4, травень: 4, травня: 4,
-  чер: 5, червень: 5, червня: 5,
-  лип: 6, липень: 6, липня: 6,
-  сер: 7, серпень: 7, серпня: 7,
-  вер: 8, вересень: 8, вересня: 8,
-  жов: 9, жовтень: 9, жовтня: 9,
-  лис: 10, листопад: 10, листопада: 10,
-  гру: 11, грудень: 11, грудня: 11,
+  січ: 0, січень: 0, січня: 0, січні: 0,
+  лют: 1, лютий: 1, лютого: 1, лютому: 1,
+  бер: 2, березень: 2, березня: 2, березні: 2,
+  кві: 3, квітень: 3, квітня: 3, квітні: 3,
+  тра: 4, травень: 4, травня: 4, травні: 4,
+  чер: 5, червень: 5, червня: 5, червні: 5,
+  лип: 6, липень: 6, липня: 6, липні: 6,
+  сер: 7, серпень: 7, серпня: 7, серпні: 7,
+  вер: 8, вересень: 8, вересня: 8, вересні: 8,
+  жов: 9, жовтень: 9, жовтня: 9, жовтні: 9,
+  лис: 10, листопад: 10, листопада: 10, листопаді: 10,
+  гру: 11, грудень: 11, грудня: 11, грудні: 11,
   // English
   jan: 0, january: 0,
   feb: 1, february: 1,
@@ -1885,6 +1894,401 @@ export async function checkWishlistItemAvailability(
   }
 }
 
+export interface ApproximateReleaseDate {
+  estimatedDate: Date | null;
+  year: number;
+  monthIndex?: number;
+  kind: 'month' | 'season' | 'quarter' | 'part' | 'year';
+}
+
+const SEASON_MID_MONTH: Record<string, number> = {
+  зима: 0, зимой: 0, winter: 0,
+  весна: 3, весной: 3, навесні: 3, spring: 3,
+  лето: 6, летом: 6, літо: 6, влітку: 6, summer: 6,
+  осень: 9, осенью: 9, осінь: 9, восени: 9, autumn: 9, fall: 9,
+};
+
+const QUARTER_MID_MONTH: Record<string, number> = {
+  '1': 1, i: 1,
+  '2': 4, ii: 4,
+  '3': 7, iii: 7,
+  '4': 10, iv: 10,
+};
+
+const PART_OF_YEAR_MID: Record<string, [number, number]> = {
+  начало: [1, 15], начале: [1, 15], початок: [1, 15], початку: [1, 15], early: [1, 15],
+  середина: [6, 1], середине: [6, 1], середині: [6, 1], mid: [6, 1],
+  конец: [10, 15], конце: [10, 15], кінець: [10, 15], кінці: [10, 15], late: [10, 15],
+};
+
+/** Parses approximate release strings (YYYY-MM, "май 2027", "весна 2027", "Q2 2027", "начало 2027") or a fallback future year. */
+export function parseApproximateReleaseDate(
+  raw?: string,
+  fallbackYear?: number,
+  now: Date = new Date()
+): ApproximateReleaseDate | null {
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const text = (raw || '').replace(/\s+/g, ' ').trim();
+
+  if (text && !parseReleaseDate(text)) {
+    // ISO YYYY-MM
+    const ym = text.match(/\b(19\d{2}|20\d{2})-(\d{1,2})\b/);
+    if (ym) {
+      const y = parseInt(ym[1], 10);
+      const m = parseInt(ym[2], 10) - 1;
+      let est = buildValidatedDate(y, m, 15);
+      if (est && Date.UTC(y, m, 15) < todayUtc && y === now.getFullYear() && m === now.getMonth()) {
+        est = new Date(y, m + 1, 0, 12, 0, 0, 0);
+      }
+      if (m >= 0 && m <= 11) return { estimatedDate: est, year: y, monthIndex: m, kind: 'month' };
+    }
+
+    // Season + year: "весна 2027", "Summer 2027", "осінь 2026"
+    const seasonMatch = text.match(
+      /(?<![a-zа-яёіїєґ])(зима|зимой|winter|весна|весной|навесні|spring|лето|летом|літо|влітку|summer|осень|осенью|осінь|восени|autumn|fall)\s+(19\d{2}|20\d{2})\b/i
+    );
+    if (seasonMatch) {
+      const mIdx = SEASON_MID_MONTH[seasonMatch[1].toLowerCase()];
+      const y = parseInt(seasonMatch[2], 10);
+      if (mIdx !== undefined) {
+        return { estimatedDate: buildValidatedDate(y, mIdx, 15), year: y, monthIndex: mIdx, kind: 'season' };
+      }
+    }
+
+    // Quarter + year: "Q2 2027", "2 квартал 2027", "III квартал 2027"
+    const qMatch =
+      text.match(/\bQ([1-4])\s*(19\d{2}|20\d{2})\b/i) ||
+      text.match(/\b([1-4]|I{1,3}|IV)\s*(?:-?[йя]?\s*)?квартал\p{L}*\s+(19\d{2}|20\d{2})\b/iu);
+    if (qMatch) {
+      const mIdx = QUARTER_MID_MONTH[qMatch[1].toLowerCase()];
+      const y = parseInt(qMatch[2], 10);
+      if (mIdx !== undefined) {
+        return { estimatedDate: buildValidatedDate(y, mIdx, 15), year: y, monthIndex: mIdx, kind: 'quarter' };
+      }
+    }
+
+    // Part of year + year: "начало 2027", "early 2027", "конец 2026"
+    const partMatch = text.match(
+      /(?<![a-zа-яёіїєґ])(начало|начале|початок|початку|early|середина|середине|середині|mid|конец|конце|кінець|кінці|late)[\s-]+(19\d{2}|20\d{2})\b/i
+    );
+    if (partMatch) {
+      const pair = PART_OF_YEAR_MID[partMatch[1].toLowerCase()];
+      const y = parseInt(partMatch[2], 10);
+      if (pair) {
+        return { estimatedDate: buildValidatedDate(y, pair[0], pair[1]), year: y, monthIndex: pair[0], kind: 'part' };
+      }
+    }
+
+    // Month + year: "май 2027", "May 2027", "травень 2027"
+    const monthYear = text.match(/(?<![a-zа-яёіїєґ])([a-zа-яёіїєґ]+)\.?\s*,?\s*(19\d{2}|20\d{2})\b/i);
+    if (monthYear) {
+      const mIdx = MONTH_NAME_TO_INDEX[monthYear[1].toLowerCase()];
+      const y = parseInt(monthYear[2], 10);
+      if (mIdx !== undefined) {
+        let est = buildValidatedDate(y, mIdx, 15);
+        if (est && Date.UTC(y, mIdx, 15) < todayUtc && y === now.getFullYear() && mIdx === now.getMonth()) {
+          est = new Date(y, mIdx + 1, 0, 12, 0, 0, 0);
+        }
+        return { estimatedDate: est, year: y, monthIndex: mIdx, kind: 'month' };
+      }
+    }
+  }
+
+  if (typeof fallbackYear === 'number' && Number.isFinite(fallbackYear) && fallbackYear >= 1900 && fallbackYear <= 2100) {
+    const estimatedDate = fallbackYear > now.getFullYear() ? buildValidatedDate(fallbackYear, 6, 1) : null;
+    return { estimatedDate, year: fallbackYear, kind: 'year' };
+  }
+
+  return null;
+}
+
+const RELEASE_LOCALE_MAP: Record<'ru' | 'uk' | 'en', string> = {
+  ru: 'ru-RU',
+  uk: 'uk-UA',
+  en: 'en-US',
+};
+
+const SEASON_LABELS: Record<'ru' | 'uk' | 'en', Record<number, string>> = {
+  ru: { 0: 'зима', 3: 'весна', 6: 'лето', 9: 'осень' },
+  uk: { 0: 'зима', 3: 'весна', 6: 'літо', 9: 'осінь' },
+  en: { 0: 'Winter', 3: 'Spring', 6: 'Summer', 9: 'Autumn' },
+};
+
+const QUARTER_LABELS: Record<'ru' | 'uk' | 'en', Record<number, string>> = {
+  ru: { 1: 'I квартал', 4: 'II квартал', 7: 'III квартал', 10: 'IV квартал' },
+  uk: { 1: 'I квартал', 4: 'II квартал', 7: 'III квартал', 10: 'IV квартал' },
+  en: { 1: 'Q1', 4: 'Q2', 7: 'Q3', 10: 'Q4' },
+};
+
+const PART_LABELS: Record<'ru' | 'uk' | 'en', Record<number, string>> = {
+  ru: { 1: 'начало', 6: 'середина', 10: 'конец' },
+  uk: { 1: 'початок', 6: 'середина', 10: 'кінець' },
+  en: { 1: 'Early', 6: 'Mid', 10: 'Late' },
+};
+
+/** Formats exact (YYYY-MM-DD / parsed) or approximate (YYYY-MM, season, quarter, part) release dates cleanly in the UI locale. */
+export function formatReleaseDateDisplay(raw?: string, language: 'ru' | 'uk' | 'en' = 'ru'): string {
+  const clean = sanitizeReleaseDate(raw);
+  if (!clean) return '';
+  const lang: 'ru' | 'uk' | 'en' = RELEASE_LOCALE_MAP[language] ? language : 'ru';
+  const locale = RELEASE_LOCALE_MAP[lang];
+
+  const exact = parseReleaseDate(clean);
+  if (exact) {
+    try {
+      const formatted = new Intl.DateTimeFormat(locale, {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(exact);
+      return formatted.replace(/\s*(?:г\.|р\.)$/i, '').trim();
+    } catch {
+      return clean;
+    }
+  }
+
+  const approx = parseApproximateReleaseDate(clean);
+  if (approx && approx.monthIndex !== undefined) {
+    if (approx.kind === 'month') {
+      const d = buildValidatedDate(approx.year, approx.monthIndex, 15);
+      if (d) {
+        try {
+          const formatted = new Intl.DateTimeFormat(locale, {
+            month: 'long',
+            year: 'numeric',
+          }).format(d);
+          return formatted.replace(/\s*(?:г\.|р\.)$/i, '').trim();
+        } catch {
+          return clean;
+        }
+      }
+    } else if (approx.kind === 'season') {
+      const label = SEASON_LABELS[lang][approx.monthIndex];
+      if (label) return `${label} ${approx.year}`;
+    } else if (approx.kind === 'quarter') {
+      const label = QUARTER_LABELS[lang][approx.monthIndex];
+      if (label) return `${label} ${approx.year}`;
+    } else if (approx.kind === 'part') {
+      const label = PART_LABELS[lang][approx.monthIndex];
+      if (label) return `${label} ${approx.year}`;
+    }
+  }
+
+  return clean;
+}
+
+/** Returns true when candidate release date is strictly more informative than current (never downgrades exact -> approximate). */
+export function isBetterReleaseDate(candidate?: string, current?: string): boolean {
+  const cleanCand = sanitizeReleaseDate(candidate);
+  if (!cleanCand) return false;
+  const cleanCurr = sanitizeReleaseDate(current);
+  const candExact = Boolean(parseReleaseDate(cleanCand));
+  const currExact = Boolean(cleanCurr && parseReleaseDate(cleanCurr));
+  if (candExact && !currExact) return true;
+  if (!candExact && currExact) return false;
+  if (!cleanCurr) return true;
+  // Upgrade month/season over less specific text only if current wasn't already parsed as month/season
+  if (!candExact && !currExact) {
+    const candApprox = parseApproximateReleaseDate(cleanCand);
+    const currApprox = parseApproximateReleaseDate(cleanCurr);
+    if (candApprox?.kind === 'month' && currApprox?.kind !== 'month') return true;
+  }
+  return false;
+}
+
+/** Extracts the best publication/release date from Wikidata claims (P577). */
+export function extractWikidataReleaseDate(
+  claims: any,
+  preferredYear?: number,
+  now: Date = new Date()
+): { releaseDate: string; precision: 'exact' | 'approximate'; year?: number } | null {
+  const statements = Array.isArray(claims?.P577) ? claims.P577 : [];
+  if (statements.length === 0) return null;
+
+  const exactCandidates: Array<{ iso: string; year: number; ts: number; preferred: boolean }> = [];
+  const monthCandidates: Array<{ ym: string; year: number; month: number; preferred: boolean }> = [];
+  const yearCandidates: number[] = [];
+
+  for (const st of statements) {
+    if (!st || st.rank === 'deprecated') continue;
+    const preferred = st.rank === 'preferred';
+    const val = st?.mainsnak?.datavalue?.value;
+    const timeStr = typeof val?.time === 'string' ? val.time : '';
+    const prec = Number(val?.precision || 0);
+    const m = timeStr.match(/^\+?(\d{4})-(\d{2})-(\d{2})T/);
+    if (!m) continue;
+    const y = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    const da = parseInt(m[3], 10);
+    if (y < 1900 || y > 2100) continue;
+
+    if (prec >= 11 && mo >= 1 && mo <= 12 && da >= 1 && da <= 31) {
+      const d = buildValidatedDate(y, mo - 1, da);
+      if (d) {
+        exactCandidates.push({
+          iso: `${y}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`,
+          year: y,
+          ts: d.getTime(),
+          preferred,
+        });
+      }
+    } else if (prec === 10 && mo >= 1 && mo <= 12) {
+      monthCandidates.push({ ym: `${y}-${String(mo).padStart(2, '0')}`, year: y, month: mo, preferred });
+    } else if (prec === 9) {
+      yearCandidates.push(y);
+    }
+  }
+
+  const todayTs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const scoreYear = (y: number): number => {
+    if (preferredYear && preferredYear >= 1900) {
+      const diff = Math.abs(y - preferredYear);
+      if (diff === 0) return 0;
+      if (diff === 1) return 1;
+      if (diff === 2) return 2;
+      return 10 + diff;
+    }
+    return y >= now.getFullYear() ? 0 : 5;
+  };
+
+  if (exactCandidates.length > 0) {
+    exactCandidates.sort((a, b) => {
+      const sy = scoreYear(a.year) - scoreYear(b.year);
+      if (sy !== 0) return sy;
+      if (a.preferred !== b.preferred) return a.preferred ? -1 : 1;
+      // Prefer future dates if no preferredYear was supplied
+      if (!preferredYear) {
+        const aFut = a.ts >= todayTs ? 0 : 1;
+        const bFut = b.ts >= todayTs ? 0 : 1;
+        if (aFut !== bFut) return aFut - bFut;
+      }
+      return a.ts - b.ts;
+    });
+    const best = exactCandidates[0];
+    if (!preferredYear || Math.abs(best.year - preferredYear) <= 2) {
+      return { releaseDate: best.iso, precision: 'exact', year: best.year };
+    }
+  }
+
+  if (monthCandidates.length > 0) {
+    monthCandidates.sort((a, b) => {
+      const sy = scoreYear(a.year) - scoreYear(b.year);
+      if (sy !== 0) return sy;
+      if (a.preferred !== b.preferred) return a.preferred ? -1 : 1;
+      return a.year !== b.year ? a.year - b.year : a.month - b.month;
+    });
+    const best = monthCandidates[0];
+    if (!preferredYear || Math.abs(best.year - preferredYear) <= 2) {
+      return { releaseDate: best.ym, precision: 'approximate', year: best.year };
+    }
+  }
+
+  if (yearCandidates.length > 0) {
+    yearCandidates.sort((a, b) => scoreYear(a) - scoreYear(b) || a - b);
+    const bestYear = yearCandidates[0];
+    if (!preferredYear || Math.abs(bestYear - preferredYear) <= 2) {
+      return { releaseDate: '', precision: 'approximate', year: bestYear };
+    }
+  }
+
+  return null;
+}
+
+const RELEASE_CONTEXT_RE =
+  /(?:премьер|выйдет|выход|запланирован|намечен|релиз|прокат|выпуск|release|premiere|scheduled|set\s+to|debut|air|coming|expected)/i;
+const NON_RELEASE_CONTEXT_RE =
+  /(?:съ[её]мк|filming|principal\s+photography|родился|born|умер|died|основан|founded)/i;
+
+/** Extracts an exact or approximate release date from a Russian or English Wikipedia intro extract. */
+export function extractWikipediaReleaseDate(
+  extract: string,
+  preferredYear?: number,
+  now: Date = new Date()
+): { releaseDate: string; precision: 'exact' | 'approximate'; year?: number } | null {
+  if (!extract || typeof extract !== 'string') return null;
+  const sentences = extract
+    .replace(/\s+/g, ' ')
+    .split(/(?<=[.!?])\s+/)
+    .filter(Boolean);
+
+  const exactPatterns = [
+    /\b(\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря|січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня|january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:19|20)\d{2})\b/gi,
+    /\b((?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\s*,\s*(?:19|20)\d{2})\b/gi,
+    /\b((?:19|20)\d{2}-\d{2}-\d{2})\b/g,
+  ];
+
+  const todayTs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const fitsYear = (y: number): boolean =>
+    preferredYear && preferredYear >= 1900 ? Math.abs(y - preferredYear) <= 2 : y >= now.getFullYear();
+
+  // Pass 1: exact date inside a sentence mentioning release/premiere
+  for (const s of sentences) {
+    if (!RELEASE_CONTEXT_RE.test(s)) continue;
+    for (const re of exactPatterns) {
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(s)) !== null) {
+        const parsed = parseReleaseDate(m[1]);
+        if (!parsed) continue;
+        if (fitsYear(parsed.getFullYear())) {
+          const iso = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+          return { releaseDate: iso, precision: 'exact', year: parsed.getFullYear() };
+        }
+      }
+    }
+  }
+
+  // Pass 2: any future exact date not in a filming/birth sentence
+  for (const s of sentences) {
+    if (NON_RELEASE_CONTEXT_RE.test(s) && !RELEASE_CONTEXT_RE.test(s)) continue;
+    for (const re of exactPatterns) {
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(s)) !== null) {
+        const parsed = parseReleaseDate(m[1]);
+        if (!parsed) continue;
+        if (parsed.getTime() >= todayTs && fitsYear(parsed.getFullYear())) {
+          const iso = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+          return { releaseDate: iso, precision: 'exact', year: parsed.getFullYear() };
+        }
+      }
+    }
+  }
+
+  // Pass 3: approximate date (season / quarter / part of year / month + year)
+  const approxPatterns = [
+    /(?<![a-zа-яёіїєґ])((?:зима|зимой|весна|весной|лето|летом|осень|осенью|навесні|влітку|восени|winter|spring|summer|autumn|fall)\s+(?:20)\d{2})\b/i,
+    /(?<![a-zа-яёіїєґ])((?:начало|начале|середина|середине|конец|конце|початок|початку|кінець|кінці|early|mid|late)[\s-]+(?:20)\d{2})\b/i,
+    /\b(Q[1-4]\s*(?:20)\d{2}|(?:[1-4]|I{1,3}|IV)\s*(?:-?[йя]?\s*)?квартал\p{L}*\s+(?:20)\d{2})\b/iu,
+    /(?<![a-zа-яёіїєґ])((?:январ[ьяе]|феврал[ьяе]|март[ае]?|апрел[ьяе]|ма[йяе]|июн[ьяе]|июл[ьяе]|август[ае]?|сентябр[ьяе]|октябр[ьяе]|ноябр[ьяе]|декабр[ьяе]|січн[яі]|лют(?:ий|ого|ому)|березн[яі]|квітн[яі]|травн[яі]|червн[яі]|липн[яі]|серпн[яі]|вересн[яі]|жовтн[яі]|листопад[аі]?|грудн[яі]|january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:20)\d{2})\b/i,
+  ];
+
+  const orderedSentences = [
+    ...sentences.filter((s) => RELEASE_CONTEXT_RE.test(s)),
+    ...sentences.filter((s) => !RELEASE_CONTEXT_RE.test(s) && !NON_RELEASE_CONTEXT_RE.test(s)),
+  ];
+
+  for (const s of orderedSentences) {
+    for (const re of approxPatterns) {
+      const m = s.match(re);
+      if (!m) continue;
+      const approx = parseApproximateReleaseDate(m[1], undefined, now);
+      if (approx && fitsYear(approx.year)) {
+        if (approx.kind === 'month' && approx.monthIndex !== undefined) {
+          return {
+            releaseDate: `${approx.year}-${String(approx.monthIndex + 1).padStart(2, '0')}`,
+            precision: 'approximate',
+            year: approx.year,
+          };
+        }
+        return { releaseDate: m[1].trim(), precision: 'approximate', year: approx.year };
+      }
+    }
+  }
+
+  return null;
+}
+
 export type WishlistReleaseStatus =
   | 'ready'
   | 'today'
@@ -1895,13 +2299,15 @@ export type WishlistReleaseStatus =
 
 export interface WishlistReleaseInfo {
   status: WishlistReleaseStatus;
+  precision: ReleaseDatePrecision;
   cleanReleaseDate: string;
   parsedDate: Date | null;
   daysUntil: number | null;
+  approxDaysUntil: number | null;
   year?: number;
 }
 
-/** Classifies a wishlist entry's release status and calendar days remaining until premiere. */
+/** Classifies a wishlist entry's release status, precision, and calendar days remaining until premiere. */
 export function getWishlistReleaseInfo(
   item: Pick<WishlistItem, 'releaseDate' | 'year' | 'notifiedAt' | 'notifiedQuality'>,
   now: Date = new Date()
@@ -1909,33 +2315,80 @@ export function getWishlistReleaseInfo(
   const cleanReleaseDate = sanitizeReleaseDate(item.releaseDate);
   const parsedDate = cleanReleaseDate ? parseReleaseDate(cleanReleaseDate) : null;
   const year = typeof item.year === 'number' && Number.isFinite(item.year) && item.year >= 1900 ? item.year : undefined;
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
 
   if (item.notifiedAt) {
-    return { status: 'ready', cleanReleaseDate, parsedDate, daysUntil: 0, year };
+    const precision: ReleaseDatePrecision = parsedDate ? 'exact' : cleanReleaseDate || year ? 'approximate' : 'unknown';
+    return { status: 'ready', precision, cleanReleaseDate, parsedDate, daysUntil: 0, approxDaysUntil: null, year };
   }
 
   if (parsedDate) {
-    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
     const targetUtc = Date.UTC(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate());
     const daysUntil = Math.round((targetUtc - todayUtc) / 86_400_000);
     if (daysUntil > 0) {
-      return { status: 'upcoming', cleanReleaseDate, parsedDate, daysUntil, year };
+      return { status: 'upcoming', precision: 'exact', cleanReleaseDate, parsedDate, daysUntil, approxDaysUntil: null, year };
     }
     if (daysUntil === 0) {
-      return { status: 'today', cleanReleaseDate, parsedDate, daysUntil: 0, year };
+      return { status: 'today', precision: 'exact', cleanReleaseDate, parsedDate, daysUntil: 0, approxDaysUntil: null, year };
     }
-    return { status: 'released_waiting_hd', cleanReleaseDate, parsedDate, daysUntil, year };
+    return { status: 'released_waiting_hd', precision: 'exact', cleanReleaseDate, parsedDate, daysUntil, approxDaysUntil: null, year };
   }
 
   if (cleanReleaseDate) {
-    return { status: 'upcoming', cleanReleaseDate, parsedDate: null, daysUntil: null, year };
+    const approx = parseApproximateReleaseDate(cleanReleaseDate, year, now);
+    let approxDaysUntil: number | null = null;
+    if (approx?.estimatedDate) {
+      const targetUtc = Date.UTC(
+        approx.estimatedDate.getFullYear(),
+        approx.estimatedDate.getMonth(),
+        approx.estimatedDate.getDate()
+      );
+      const diff = Math.round((targetUtc - todayUtc) / 86_400_000);
+      if (diff > 0) approxDaysUntil = diff;
+    }
+    return {
+      status: 'upcoming',
+      precision: 'approximate',
+      cleanReleaseDate,
+      parsedDate: null,
+      daysUntil: null,
+      approxDaysUntil,
+      year: year || approx?.year,
+    };
   }
 
   if (year) {
-    return { status: 'year_only', cleanReleaseDate: '', parsedDate: null, daysUntil: null, year };
+    const approx = parseApproximateReleaseDate(undefined, year, now);
+    let approxDaysUntil: number | null = null;
+    if (approx?.estimatedDate) {
+      const targetUtc = Date.UTC(
+        approx.estimatedDate.getFullYear(),
+        approx.estimatedDate.getMonth(),
+        approx.estimatedDate.getDate()
+      );
+      const diff = Math.round((targetUtc - todayUtc) / 86_400_000);
+      if (diff > 0) approxDaysUntil = diff;
+    }
+    return {
+      status: 'year_only',
+      precision: 'approximate',
+      cleanReleaseDate: '',
+      parsedDate: null,
+      daysUntil: null,
+      approxDaysUntil,
+      year,
+    };
   }
 
-  return { status: 'tba', cleanReleaseDate: '', parsedDate: null, daysUntil: null, year: undefined };
+  return {
+    status: 'tba',
+    precision: 'unknown',
+    cleanReleaseDate: '',
+    parsedDate: null,
+    daysUntil: null,
+    approxDaysUntil: null,
+    year: undefined,
+  };
 }
 
 /** Sorts wishlist items: ready in HD first, then soonest known release date, then earliest year, then newest added. */
@@ -1969,6 +2422,9 @@ export function sortWishlistItems(items: WishlistItem[], now: Date = new Date())
       // Most recently premiered titles first while waiting for clean HD
       const diff = ib.parsedDate.getTime() - ia.parsedDate.getTime();
       if (diff !== 0) return diff;
+    }
+    if (ra === 4 && ia.approxDaysUntil !== null && ib.approxDaysUntil !== null && ia.approxDaysUntil !== ib.approxDaysUntil) {
+      return ia.approxDaysUntil - ib.approxDaysUntil;
     }
     if (ra === 5 && ia.year && ib.year && ia.year !== ib.year) {
       return ia.year - ib.year;

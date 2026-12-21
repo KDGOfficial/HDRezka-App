@@ -41,6 +41,9 @@ import {
   saveVoiceoverPreference,
   resolveRememberedVoiceover,
   mergeSeasons,
+  getWishlistReleaseInfo,
+  formatReleaseDateDisplay,
+  isBetterReleaseDate,
 } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
@@ -59,7 +62,7 @@ export const DetailsPage: React.FC = () => {
   } = useMediaStore();
   const { openPlayer } = usePlayerStore();
   const isPlayerOpen = usePlayerStore((s) => s.isOpen);
-  const { isFindingMirrors, isCheckingMirrors, toggleWishlist, showGlobalNotice } = useSettingsStore();
+  const { isFindingMirrors, isCheckingMirrors, toggleWishlist } = useSettingsStore();
   const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
   const activeMirror = useSettingsStore((s) => s.settings.app.activeMirror);
   const uiLanguage = useSettingsStore((s) => s.settings.language || 'ru');
@@ -532,32 +535,66 @@ export const DetailsPage: React.FC = () => {
   if (!details) return null;
 
   const isFav = favorites.some((f) => f.mediaId === details.id);
-  const isWishlisted = wishlist.some((w) => w.mediaId === details.id);
+  const wishlistedEntry = wishlist.find((w) => w.mediaId === details.id);
+  const isWishlisted = Boolean(wishlistedEntry);
   const isUnreleased = Boolean(details.isUnreleased && !details.antiBot);
   const isSeriesLike =
     details.type === 'series' || details.type === 'animation' || details.type === 'cartoons' || seasons.length > 0;
 
-  const handleToggleWishlist = async () => {
-    const added = await toggleWishlist({
-      mediaId: details.id,
-      title: details.title,
-      origTitle: details.origTitle,
-      poster: details.poster,
-      type: details.type,
-      year: details.year,
-      url: details.url,
-      releaseDate: details.releaseDate,
-    });
-    if (added) {
-      showGlobalNotice(
-        {
-          type: 'info',
-          title: t.details.wishlistAddedTitle,
-          message: t.details.wishlistAddedMsg.replace('{title}', displayTitle || details.title),
-        },
-        5000
-      );
+  const effectiveReleaseDate = isBetterReleaseDate(wishlistedEntry?.releaseDate, details.releaseDate)
+    ? wishlistedEntry?.releaseDate
+    : details.releaseDate || wishlistedEntry?.releaseDate;
+  const releaseInfo = getWishlistReleaseInfo({
+    releaseDate: effectiveReleaseDate,
+    year: details.year || wishlistedEntry?.year,
+  });
+  const formattedReleaseDate = releaseInfo.cleanReleaseDate
+    ? formatReleaseDateDisplay(releaseInfo.cleanReleaseDate, uiLanguage)
+    : '';
+  const unreleasedHeadline = (() => {
+    if (releaseInfo.status === 'today') {
+      return formattedReleaseDate
+        ? `${t.details.premiereDate.replace('{date}', formattedReleaseDate)} · ${t.favorites.wishlistReleaseToday}`
+        : t.favorites.wishlistReleaseToday;
     }
+    if (releaseInfo.status === 'upcoming' && releaseInfo.precision === 'exact') {
+      const base = t.details.premiereDate.replace('{date}', formattedReleaseDate);
+      return releaseInfo.daysUntil !== null && releaseInfo.daysUntil > 0
+        ? `${base} · ${t.favorites.wishlistDaysLeft.replace('{days}', String(releaseInfo.daysUntil))}`
+        : base;
+    }
+    if (releaseInfo.status === 'released_waiting_hd' && formattedReleaseDate) {
+      return `${t.details.premiereDate.replace('{date}', formattedReleaseDate)} · ${t.favorites.wishlistWaiting}`;
+    }
+    if (releaseInfo.status === 'upcoming' && releaseInfo.precision === 'approximate') {
+      const base = t.favorites.wishlistApproxDate.replace('{date}', formattedReleaseDate || releaseInfo.cleanReleaseDate);
+      return releaseInfo.approxDaysUntil !== null && releaseInfo.approxDaysUntil > 0
+        ? `${base} · ${t.favorites.wishlistApproxDays.replace('{days}', String(releaseInfo.approxDaysUntil))}`
+        : base;
+    }
+    if (releaseInfo.status === 'year_only' && releaseInfo.year) {
+      const base = t.favorites.wishlistApproxYear.replace('{year}', String(releaseInfo.year));
+      return releaseInfo.approxDaysUntil !== null && releaseInfo.approxDaysUntil > 0
+        ? `${base} · ${t.favorites.wishlistApproxDays.replace('{days}', String(releaseInfo.approxDaysUntil))}`
+        : base;
+    }
+    return `${t.details.unreleasedBadge} · ${t.favorites.wishlistDateTba}`;
+  })();
+
+  const handleToggleWishlist = async () => {
+    await toggleWishlist(
+      {
+        mediaId: details.id,
+        title: details.title,
+        origTitle: details.origTitle,
+        poster: details.poster,
+        type: details.type,
+        year: details.year,
+        url: details.url,
+        releaseDate: effectiveReleaseDate,
+      },
+      displayTitle || details.title
+    );
   };
 
   return (
@@ -744,11 +781,7 @@ export const DetailsPage: React.FC = () => {
                 <CalendarClock className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="text-xs text-amber-100/95 leading-relaxed">
                   <div className="font-display font-extrabold text-amber-300 mb-0.5">
-                    {details.releaseDate
-                      ? t.details.premiereDate.replace('{date}', details.releaseDate)
-                      : details.year
-                        ? `${t.details.unreleasedBadge} · ${details.year}`
-                        : t.details.unreleasedBadge}
+                    {unreleasedHeadline}
                   </div>
                   <p className="text-[11px] text-zinc-200/90">{t.details.unreleasedNotice}</p>
                 </div>

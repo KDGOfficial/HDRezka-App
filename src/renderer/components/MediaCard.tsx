@@ -21,7 +21,6 @@ interface MediaCardProps {
 export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', showProgress = false, onRemove, removeLabel }) => {
   const { openDetails, favorites, toggleFavorite, openCollectionModal } = useMediaStore();
   const toggleWishlist = useSettingsStore((s) => s.toggleWishlist);
-  const showGlobalNotice = useSettingsStore((s) => s.showGlobalNotice);
   const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
   const { t, translateGenre } = useTranslation();
   const displayTitle = useLocalizedTitle(item.title, item.origTitle);
@@ -78,26 +77,19 @@ export const MediaCard: React.FC<MediaCardProps> = ({ item, size = 'medium', sho
 
   const handleWishlistClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const added = await toggleWishlist({
-      mediaId: item.id,
-      title: item.title,
-      origTitle: item.origTitle,
-      poster: item.poster,
-      type: item.type,
-      year: item.year,
-      url: item.url,
-      releaseDate: item.releaseDate,
-    });
-    if (added) {
-      showGlobalNotice(
-        {
-          type: 'info',
-          title: t.details.wishlistAddedTitle,
-          message: t.details.wishlistAddedMsg.replace('{title}', displayTitle || item.title),
-        },
-        4500
-      );
-    }
+    await toggleWishlist(
+      {
+        mediaId: item.id,
+        title: item.title,
+        origTitle: item.origTitle,
+        poster: item.poster,
+        type: item.type,
+        year: item.year,
+        url: item.url,
+        releaseDate: item.releaseDate,
+      },
+      displayTitle || item.title
+    );
   };
 
   const handleCollectionClick = (e: React.MouseEvent) => {

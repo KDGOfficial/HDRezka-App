@@ -42,6 +42,16 @@ export const api = {
   getHomeSections: () => ipcRenderer.invoke(IPC_CHANNELS.GET_HOME_SECTIONS),
   getCatalog: (filter: CatalogFilter) => ipcRenderer.invoke(IPC_CHANNELS.GET_CATALOG, filter),
   getDetails: (urlOrId: string, meta?: any) => ipcRenderer.invoke(IPC_CHANNELS.GET_DETAILS, urlOrId, meta),
+  lookupReleaseDate: (params: {
+    mediaId?: string;
+    title: string;
+    origTitle?: string;
+    year?: number;
+    type?: import('../shared/types').ContentType;
+    url?: string;
+    releaseDate?: string;
+  }): Promise<import('../shared/types').ReleaseDateLookupResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.LOOKUP_RELEASE_DATE, params),
   prefetchDetails: (items: Array<Partial<import('../shared/types').MediaItem>>): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFETCH_DETAILS, items),
   getSeriesEpisodes: (mediaId: string, translatorId: number) =>

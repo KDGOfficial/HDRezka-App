@@ -1,8 +1,9 @@
 import React from 'react';
-import { CheckCircle2, CalendarClock, Clock } from 'lucide-react';
+import { CheckCircle2, CalendarClock, Clock, Loader2 } from 'lucide-react';
 import { MediaItem, WishlistItem } from '../../shared/types';
-import { getWishlistReleaseInfo } from '../../shared/utils';
+import { formatReleaseDateDisplay, getWishlistReleaseInfo } from '../../shared/utils';
 import { MediaCard } from './MediaCard';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import { useTranslation } from '../i18n';
 
 interface WishlistCardProps {
@@ -18,8 +19,12 @@ const LOCALE_MAP: Record<string, string> = {
 
 export const WishlistCard: React.FC<WishlistCardProps> = ({ item, onRemove }) => {
   const { t, language } = useTranslation();
+  const isCheckingDate = useSettingsStore((s) => s.checkingWishlistDateIds.includes(item.mediaId));
   const info = getWishlistReleaseInfo(item);
   const isReady = info.status === 'ready';
+  const formattedDate = info.cleanReleaseDate
+    ? formatReleaseDateDisplay(info.cleanReleaseDate, language)
+    : '';
 
   const asMediaItem: MediaItem = {
     id: item.mediaId,
@@ -51,21 +56,31 @@ export const WishlistCard: React.FC<WishlistCardProps> = ({ item, onRemove }) =>
   if (info.status === 'ready') {
     primaryDateText = `${t.favorites.wishlistReady}${item.notifiedQuality ? ` (${item.notifiedQuality})` : ''}`;
   } else if (info.status === 'today') {
-    primaryDateText = info.cleanReleaseDate
-      ? t.favorites.wishlistReleaseLabel.replace('{date}', info.cleanReleaseDate)
+    primaryDateText = formattedDate
+      ? t.favorites.wishlistReleaseLabel.replace('{date}', formattedDate)
       : t.favorites.wishlistReleaseToday;
     secondaryChip = t.favorites.wishlistReleaseToday;
-  } else if (info.status === 'upcoming') {
-    primaryDateText = t.favorites.wishlistReleaseLabel.replace('{date}', info.cleanReleaseDate);
+  } else if (info.status === 'upcoming' && info.precision === 'exact') {
+    primaryDateText = t.favorites.wishlistReleaseLabel.replace('{date}', formattedDate);
     if (info.daysUntil !== null && info.daysUntil > 0) {
-      secondaryChip = t.favorites.wishlistInDays.replace('{days}', String(info.daysUntil));
+      secondaryChip = t.favorites.wishlistDaysLeft.replace('{days}', String(info.daysUntil));
+    }
+  } else if (info.status === 'upcoming' && info.precision === 'approximate') {
+    primaryDateText = t.favorites.wishlistApproxDate.replace('{date}', formattedDate || info.cleanReleaseDate);
+    if (info.approxDaysUntil !== null && info.approxDaysUntil > 0) {
+      secondaryChip = t.favorites.wishlistApproxDays.replace('{days}', String(info.approxDaysUntil));
     }
   } else if (info.status === 'released_waiting_hd') {
-    primaryDateText = t.favorites.wishlistReleaseLabel.replace('{date}', info.cleanReleaseDate);
+    primaryDateText = t.favorites.wishlistReleaseLabel.replace('{date}', formattedDate);
     secondaryChip = t.favorites.wishlistWaiting;
   } else if (info.status === 'year_only' && info.year) {
-    primaryDateText = t.favorites.wishlistExpectedYear.replace('{year}', String(info.year));
+    primaryDateText = t.favorites.wishlistApproxYear.replace('{year}', String(info.year));
+    if (info.approxDaysUntil !== null && info.approxDaysUntil > 0) {
+      secondaryChip = t.favorites.wishlistApproxDays.replace('{days}', String(info.approxDaysUntil));
+    }
   }
+
+  const showCheckingSpinner = isCheckingDate && !isReady && info.precision !== 'exact';
 
   return (
     <div className="flex flex-col items-center gap-2 relative w-full max-w-[220px]">
@@ -89,10 +104,14 @@ export const WishlistCard: React.FC<WishlistCardProps> = ({ item, onRemove }) =>
         <div className="flex items-start gap-1.5 text-[11px] font-bold leading-snug">
           {isReady ? (
             <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-emerald-400" aria-hidden="true" />
+          ) : showCheckingSpinner ? (
+            <Loader2 className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-brand-orange animate-spin" aria-hidden="true" />
           ) : (
             <CalendarClock className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-brand-orange" aria-hidden="true" />
           )}
-          <span className="line-clamp-2">{primaryDateText}</span>
+          <span className="line-clamp-2">
+            {showCheckingSpinner && info.precision === 'unknown' ? t.favorites.wishlistCheckingDate : primaryDateText}
+          </span>
         </div>
 
         {(secondaryChip || addedLabel) && (

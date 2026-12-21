@@ -644,6 +644,14 @@ export function registerIpcHandlers(): void {
     return await provider.getDetails(urlOrId, meta);
   });
 
+  ipcMain.handle(IPC_CHANNELS.LOOKUP_RELEASE_DATE, async (_, params: any) => {
+    const provider = providerManager.getProvider();
+    if (typeof provider.lookupReleaseDate === 'function') {
+      return await provider.lookupReleaseDate(params);
+    }
+    return { precision: 'unknown' };
+  });
+
   ipcMain.handle(IPC_CHANNELS.PREFETCH_DETAILS, (_, items: any[]) => {
     const provider = providerManager.getProvider();
     if (Array.isArray(items) && items.length > 0 && typeof (provider as any).prefetchDetails === 'function') {
