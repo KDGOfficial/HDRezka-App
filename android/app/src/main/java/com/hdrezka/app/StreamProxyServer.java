@@ -534,14 +534,33 @@ public class StreamProxyServer {
             return;
         }
 
-        // HDVB CDN streams (/stream2/...) use their own origin as Referer so domain rotations never break playback
-        if (lower.contains("/stream2/") || lower.contains("sevstar933krop.com")) {
+        // HDVB / Balancer-API / Content-Router CDN streams use their own origin as Referer so domain rotations never break playback
+        if (
+            lower.contains("/stream2/") ||
+            lower.contains("sevstar933krop.com") ||
+            lower.contains("/content-router/") ||
+            lower.contains("/balancer-api/") ||
+            lower.contains("temptcdn.com") ||
+            lower.contains("kurolesya.link") ||
+            lower.contains("shortener2.link")
+        ) {
             try {
                 URI u = URI.create(targetUrl);
                 String origin = u.getScheme() + "://" + u.getAuthority();
                 conn.setRequestProperty("Referer", origin + "/");
                 conn.setRequestProperty("Origin", origin);
             } catch (Exception ignored) {}
+            return;
+        }
+
+        if (lower.contains("shizahd.pro") || lower.contains("lordfilm.org")) {
+            String origin = lower.contains("shizahd.pro") ? "https://bd.shizahd.pro" : "https://lordfilm.org";
+            conn.setRequestProperty("Referer", origin + "/");
+            conn.setRequestProperty("Origin", origin);
+            return;
+        }
+
+        if (lower.contains("okcdn.ru")) {
             return;
         }
 

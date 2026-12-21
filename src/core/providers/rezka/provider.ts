@@ -977,10 +977,109 @@ export function isAdTranslatorName(name?: string): boolean {
   return AD_TRANSLATOR_RE.test(name);
 }
 
+const SHIZA_DEFAULT_MARKS = [
+  '/shiza/dWFKSVJs',
+  '/shiza/YWY1UEZR',
+  '/shiza/S2N4UlN0',
+  '/shiza/SVdkbjdx',
+  '/shiza/SUlOOEZB',
+];
+
+export function decodeShizaFile(raw: string, marks?: string[]): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('#2')) return trimmed;
+  let cleaned = trimmed.slice(2);
+  const activeMarks = Array.isArray(marks) && marks.length > 0 ? marks : SHIZA_DEFAULT_MARKS;
+  for (let pass = 0; pass < 8; pass++) {
+    const before = cleaned;
+    for (const mark of activeMarks) {
+      if (mark && cleaned.includes(mark)) {
+        cleaned = cleaned.split(mark).join('');
+      }
+    }
+    if (cleaned === before) break;
+  }
+  cleaned = cleaned.replace(/[^A-Za-z0-9+/=_-]/g, '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = cleaned + '='.repeat((4 - (cleaned.length % 4)) % 4);
+  try {
+    if (typeof Buffer !== 'undefined') {
+      return Buffer.from(padded, 'base64').toString('utf8');
+    }
+    if (typeof globalThis.atob === 'function') {
+      const bin = globalThis.atob(padded);
+      try {
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      } catch {
+        return bin;
+      }
+    }
+  } catch {}
+  return '';
+}
+
+export function parseBalancerEpisodesSeasons(episodesJson: any[]): Season[] {
+  if (!Array.isArray(episodesJson) || episodesJson.length === 0) return [];
+  const bySeason = new Map<number, Map<number, string>>();
+  for (const item of episodesJson) {
+    const sNum = Number(item?.seasonNumber ?? item?.season?.order ?? item?.season ?? 0);
+    const eNum = Number(item?.episodeNumber ?? item?.episode ?? item?.order ?? 0);
+    if (!Number.isFinite(sNum) || sNum <= 0 || !Number.isFinite(eNum) || eNum <= 0) continue;
+    let eps = bySeason.get(sNum);
+    if (!eps) {
+      eps = new Map<number, string>();
+      bySeason.set(sNum, eps);
+    }
+    if (!eps.has(eNum)) {
+      const title = String(item?.title || `Серия ${eNum}`).trim() || `Серия ${eNum}`;
+      eps.set(eNum, title);
+    }
+  }
+  return Array.from(bySeason.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([sId, epsMap]) => ({
+      id: sId,
+      title: `Сезон ${sId}`,
+      episodes: Array.from(epsMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([eId, eTitle]) => ({
+          id: eId,
+          episodeId: eId,
+          seasonId: sId,
+          title: eTitle,
+        })),
+    }));
+}
+
+export function parseShizaQualityStreams(decoded: string): VideoQualityStream[] {
+  if (!decoded) return [];
+  const streams: VideoQualityStream[] = [];
+  const seen = new Set<string>();
+  const taggedRe = /\[([^\]]+)\]\s*(https?:\/\/[^\s,]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = taggedRe.exec(decoded)) !== null) {
+    const rawLabel = m[1].trim();
+    const url = m[2].trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const quality = /^auto$/i.test(rawLabel) ? '1080p' : rawLabel;
+    streams.push({ quality, hls: url, mp4: url });
+  }
+  if (streams.length === 0) {
+    const directMatch = decoded.match(/https?:\/\/[^\s,"']+/);
+    if (directMatch?.[0]) {
+      streams.push({ quality: '1080p', hls: directMatch[0], mp4: directMatch[0] });
+    }
+  }
+  return streams.sort((a, b) => getQualityScore(b.quality) - getQualityScore(a.quality));
+}
+
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.29.0';
+  public version = '0.29.1';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -1138,6 +1237,29 @@ export class RezkaProvider implements IProvider {
       translators: Translator[];
       seasons?: Season[];
       itemDataMap: Map<string, string>;
+    }
+  > = new Map();
+  private lordfilmUrlCache: Map<string, { ts: number; url: string | null }> = new Map();
+  private lordfilmPlayerCache: Map<
+    string,
+    {
+      ts: number;
+      pageUrl: string;
+      balancerSrc?: string;
+      shizaEmbedUrl?: string;
+      translators: Translator[];
+      seasons?: Season[];
+    }
+  > = new Map();
+  private shizaTreeCache: Map<
+    string,
+    {
+      ts: number;
+      embedUrl: string;
+      marks: string[];
+      translators: Translator[];
+      seasons?: Season[];
+      itemFileMap: Map<string, string>;
     }
   > = new Map();
 
@@ -4163,46 +4285,68 @@ export class RezkaProvider implements IProvider {
     episode?: number,
     season?: number,
     translatorName?: string,
-    strictTranslatorMatch?: boolean
+    strictTranslatorMatch?: boolean,
+    parentReferer = 'https://kinobase.org/'
   ): Promise<StreamData | null> {
     try {
-      const movieId = new URL(balancerSrc).searchParams.get('movie_id');
+      const parsedBalancerUrl = new URL(balancerSrc);
+      const movieId = parsedBalancerUrl.searchParams.get('movie_id');
       if (!movieId) return null;
-      const br = await appFetch(balancerSrc, {
-        headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': 'https://kinobase.org/' },
-        signal: createTimeoutSignal(4500),
-      });
-      if (!br.ok) return null;
-      const bh = await br.text();
-      const hdrMatch = bh.match(/window\.REQUEST_HEADERS\s*=\s*(\{[^}]+\})/);
-      const baseMatch = bh.match(/window\.ENV_BASE_URL\s*=\s*'([^']+)'/);
-      if (!hdrMatch || !baseMatch) return null;
 
-      const reqHeaders = JSON.parse(hdrMatch[1].replace(/'/g, '"'));
-      const baseUrl = baseMatch[1];
-      const apiHeaders = {
-        ...reqHeaders,
-        'X-Has-Token': 'true',
-        'X-Parent-Referrer': 'https://kinobase.org/',
-        'User-Agent': BROWSER_USER_AGENT,
-        'Referer': balancerSrc,
-      };
-      const er = await appFetch(`${baseUrl}/catalog-api/episodes?content-id=${movieId}`, {
-        headers: apiHeaders,
-        signal: createTimeoutSignal(4500),
-      });
-      if (!er.ok) return null;
-      const eJson: any[] = await er.json();
+      let eJson: any[] | null = null;
+      try {
+        const br = await appFetch(balancerSrc, {
+          headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': parentReferer },
+          signal: createTimeoutSignal(4500),
+        });
+        if (br.ok) {
+          const bh = await br.text();
+          const hdrMatch = bh.match(/window\.REQUEST_HEADERS\s*=\s*(\{[^}]+\})/);
+          const baseMatch = bh.match(/window\.ENV_BASE_URL\s*=\s*'([^']+)'/);
+          if (hdrMatch && baseMatch) {
+            const reqHeaders = JSON.parse(hdrMatch[1].replace(/'/g, '"'));
+            const baseUrl = baseMatch[1];
+            const apiHeaders = {
+              ...reqHeaders,
+              'X-Has-Token': 'true',
+              'X-Parent-Referrer': parentReferer,
+              'User-Agent': BROWSER_USER_AGENT,
+              'Referer': balancerSrc,
+            };
+            const er = await appFetch(`${baseUrl}/catalog-api/episodes?content-id=${movieId}`, {
+              headers: apiHeaders,
+              signal: createTimeoutSignal(4500),
+            });
+            if (er.ok) {
+              const parsed = await er.json();
+              if (Array.isArray(parsed) && parsed.length > 0) eJson = parsed;
+            }
+          }
+        }
+      } catch {}
+
+      if (!eJson) {
+        const directApiUrl = `${parsedBalancerUrl.origin}/balancer-api/proxy/playlists/catalog-api/episodes?content-id=${movieId}`;
+        const er = await appFetch(directApiUrl, {
+          headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
+          signal: createTimeoutSignal(5000),
+        });
+        if (er.ok) {
+          const parsed = await er.json();
+          if (Array.isArray(parsed) && parsed.length > 0) eJson = parsed;
+        }
+      }
       if (!Array.isArray(eJson) || eJson.length === 0) return null;
 
-      const hasSeasonNumbers = eJson.some((item) => Number(item?.seasonNumber ?? item?.season) > 0);
+      const getSeasonNum = (item: any) =>
+        Number(item?.seasonNumber ?? item?.season?.order ?? item?.season ?? 0);
+      const getEpisodeNum = (item: any) =>
+        Number(item?.episodeNumber ?? item?.episode ?? item?.order ?? 0);
+
+      const hasSeasonNumbers = eJson.some((item) => getSeasonNum(item) > 0);
       let targetEp =
         season && episode
-          ? eJson.find(
-              (item) =>
-                Number(item?.seasonNumber ?? item?.season) === season &&
-                Number(item?.episodeNumber ?? item?.episode ?? item?.order) === episode
-            )
+          ? eJson.find((item) => getSeasonNum(item) === season && getEpisodeNum(item) === episode)
           : undefined;
       if (!targetEp) {
         // Never silently fall back to S1E1 when a specific season/episode is absent from this balancer
@@ -4215,9 +4359,19 @@ export class RezkaProvider implements IProvider {
         (v) =>
           v?.filepath &&
           !isCamRipText(String(v.streamQuality || '')) &&
-          !isCamRipText(String(v.title || ''))
+          !isCamRipText(String(v.title || '')) &&
+          !isAdTranslatorName(String(v.title || ''))
       );
-      let pool = nonCamVariants.length > 0 ? nonCamVariants : variants.filter((v) => v?.filepath);
+      const nonAdFallback = variants.filter(
+        (v) => v?.filepath && !isAdTranslatorName(String(v.title || ''))
+      );
+      let pool =
+        nonCamVariants.length > 0
+          ? nonCamVariants
+          : nonAdFallback.length > 0
+            ? nonAdFallback
+            : [];
+      if (pool.length === 0) return null;
       if (strictTranslatorMatch && translatorName) {
         const indexedVariants = pool.map((v, idx) => ({ id: idx + 1, name: String(v?.title || '') }));
         const matched = matchTranslatorByName(indexedVariants, translatorName);
@@ -4273,15 +4427,460 @@ export class RezkaProvider implements IProvider {
         );
       }
 
+      if (streams.length === 0) return null;
+
       return {
         streams,
         subtitles: [],
         isAlternative: true,
-        sourceName: 'Kinobase Balancer',
+        sourceName: parentReferer.includes('lordfilm.') ? 'Lordfilm CDN' : 'Kinobase Balancer',
       };
     } catch {
       return null;
     }
+  }
+
+  private async resolveLordfilmUrl(meta?: Partial<MediaItem>, timeoutMs = 4500): Promise<string | null> {
+    const rawQuery = cleanTitleForSearch(meta?.title || meta?.origTitle || '');
+    if (!rawQuery || rawQuery.length < 2) return null;
+    const isSeriesLike =
+      meta?.type === 'series' ||
+      meta?.type === 'animation' ||
+      meta?.type === 'shows' ||
+      /\bсезон\b/i.test(meta?.title || '');
+    const cacheKey = `${rawQuery.toLowerCase()}|${meta?.year || ''}|${isSeriesLike ? 's' : 'm'}`;
+    const cached = this.lordfilmUrlCache.get(cacheKey);
+    const cacheTtl = cached?.url ? 30 * 60 * 1000 : 60 * 1000;
+    if (cached && Date.now() - cached.ts < cacheTtl) {
+      return cached.url;
+    }
+
+    const norm = (s: string) =>
+      cleanTitleForSearch(s)
+        .toLowerCase()
+        .replace(/ё/g, 'е')
+        .replace(/[^a-zа-я0-9]+/gi, ' ')
+        .trim();
+    const targetNorm = norm(rawQuery);
+    const origNorm = meta?.origTitle ? norm(meta.origTitle) : '';
+
+    try {
+      const res = await appFetch('https://lordfilm.org/index.php?do=search', {
+        method: 'POST',
+        headers: {
+          'User-Agent': BROWSER_USER_AGENT,
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          'Referer': 'https://lordfilm.org/',
+        },
+        body: new URLSearchParams({
+          do: 'search',
+          subaction: 'search',
+          story: rawQuery,
+        }).toString(),
+        signal: createTimeoutSignal(timeoutMs),
+      });
+      if (!res.ok) {
+        this.lordfilmUrlCache.set(cacheKey, { ts: Date.now(), url: null });
+        return null;
+      }
+      const html = await res.text();
+      if (!html || this.isAntiBot(html)) {
+        this.lordfilmUrlCache.set(cacheKey, { ts: Date.now(), url: null });
+        return null;
+      }
+      const $ = cheerio.load(html);
+      const candidates: Array<{ url: string; title: string; year?: number; isSeries: boolean; score: number }> = [];
+      const seen = new Set<string>();
+
+      $('a.item__title[href*="lordfilm.org/"], a[href*="lordfilm.org/"]').each((_, el) => {
+        const href = ($(el).attr('href') || '').trim();
+        if (!/^https?:\/\/lordfilm\.org\/\d+-[^"'#]+\.html$/i.test(href)) return;
+        if (seen.has(href)) return;
+        const text = $(el).text().trim();
+        if (!text) return;
+        seen.add(href);
+
+        const card = $(el).closest('.item__desc, .th-item, .item, article');
+        const yearText = card.find('.item__year').text().trim();
+        const urlYearMatch = href.match(/-(19\d{2}|20\d{2})(?:v\d+)?\.html$/i);
+        const textYearMatch = yearText.match(/\b(19\d{2}|20\d{2})\b/);
+        const itemYear = textYearMatch
+          ? parseInt(textYearMatch[1], 10)
+          : urlYearMatch
+            ? parseInt(urlYearMatch[1], 10)
+            : undefined;
+        const itemIsSeries =
+          /\/\d+-serial-/i.test(href) || /сезон/i.test(yearText) || /сезон/i.test(text);
+
+        const itemNorm = norm(text);
+        let score = 0;
+        if (itemNorm === targetNorm || (origNorm && itemNorm === origNorm)) {
+          score += 100;
+        } else if (
+          itemNorm.startsWith(targetNorm + ' ') ||
+          (origNorm && itemNorm.startsWith(origNorm + ' '))
+        ) {
+          score += 45;
+        } else if (
+          (targetNorm.length >= 4 && itemNorm.includes(targetNorm)) ||
+          (origNorm.length >= 4 && itemNorm.includes(origNorm))
+        ) {
+          score += 25;
+        } else {
+          return;
+        }
+
+        if (meta?.year && itemYear) {
+          if (itemYear === meta.year) score += 40;
+          else if (Math.abs(itemYear - meta.year) === 1) score += 15;
+          else score -= 35;
+        }
+        if (isSeriesLike === itemIsSeries) score += 20;
+        else score -= 15;
+
+        // Avoid spin-offs/mini-episodes unless explicitly requested
+        if (/(?:мини|медведи|el camino|путь:|фильм)/i.test(text) && !/(?:мини|медведи|el camino|путь|фильм)/i.test(rawQuery)) {
+          score -= 30;
+        }
+
+        candidates.push({ url: href, title: text, year: itemYear, isSeries: itemIsSeries, score });
+      });
+
+      candidates.sort((a, b) => b.score - a.score);
+      const best = candidates[0] && candidates[0].score >= 30 ? candidates[0].url : null;
+      this.lordfilmUrlCache.set(cacheKey, { ts: Date.now(), url: best });
+      return best;
+    } catch {
+      this.lordfilmUrlCache.set(cacheKey, { ts: Date.now(), url: null });
+      return null;
+    }
+  }
+
+  private async extractShizaPlayerTree(embedUrl: string, pageUrl: string, timeoutMs = 5000) {
+    const cached = this.shizaTreeCache.get(embedUrl);
+    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+      return cached;
+    }
+    try {
+      const br = await appFetch(embedUrl, {
+        headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': pageUrl },
+        signal: createTimeoutSignal(timeoutMs),
+      });
+      if (!br.ok) return null;
+      const html = await br.text();
+      if (!html || this.isAntiBot(html)) return null;
+
+      const fileMatch = html.match(/file\s*:\s*["']([^"']+)["']/);
+      if (!fileMatch?.[1]) return null;
+
+      let marks = SHIZA_DEFAULT_MARKS;
+      const lcMatch = html.match(/lc\s*:\s*(\{[^}\n]*marks\s*:\s*\[[^\]]+\][^}\n]*\})/);
+      if (lcMatch?.[1]) {
+        try {
+          const parsedLc = JSON.parse(lcMatch[1]);
+          if (Array.isArray(parsedLc?.marks) && parsedLc.marks.length > 0) {
+            marks = parsedLc.marks.map(String);
+          }
+        } catch {}
+      }
+
+      const listUrl = new URL(fileMatch[1], embedUrl).toString();
+      const lr = await appFetch(listUrl, {
+        headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': embedUrl },
+        signal: createTimeoutSignal(timeoutMs),
+      });
+      if (!lr.ok) return null;
+      const listText = await lr.text();
+      let tree: any;
+      try {
+        tree = JSON.parse(listText);
+      } catch {
+        return null;
+      }
+      if (!Array.isArray(tree) || tree.length === 0) return null;
+
+      const translatorIdsByName = new Map<string, number>();
+      const translators: Translator[] = [];
+      const itemFileMap = new Map<string, string>();
+      const seasons: Season[] = [];
+
+      const registerTranslator = (rawName?: string): number | null => {
+        const cleanName = String(rawName || 'Дубляж').replace(/<[^>]+>/g, '').trim() || 'Дубляж';
+        if (isAdTranslatorName(cleanName)) return null;
+        let trId = translatorIdsByName.get(cleanName);
+        if (!trId) {
+          trId = translatorIdsByName.size + 1;
+          translatorIdsByName.set(cleanName, trId);
+          translators.push({
+            id: trId,
+            name: cleanName,
+            premium: false,
+            camrip: isCamRipText(cleanName),
+          });
+        }
+        return trId;
+      };
+
+      const hasFolders = tree.some((n: any) => Array.isArray(n?.folder));
+      if (!hasFolders) {
+        tree.forEach((node: any) => {
+          if (!node?.file) return;
+          const trId = registerTranslator(node.title);
+          if (!trId) return;
+          itemFileMap.set(`tr:${trId}`, String(node.file));
+          if (!itemFileMap.has('default')) itemFileMap.set('default', String(node.file));
+        });
+      } else {
+        tree.forEach((seasonNode: any, sIdx: number) => {
+          const sTitle = String(seasonNode?.title || `Сезон ${sIdx + 1}`).replace(/<[^>]+>/g, '').trim();
+          const sNumMatch = sTitle.match(/\d+/);
+          const sId = sNumMatch ? parseInt(sNumMatch[0], 10) : sIdx + 1;
+          const episodes: Season['episodes'] = [];
+          const epNodes = Array.isArray(seasonNode?.folder) ? seasonNode.folder : [];
+          epNodes.forEach((epNode: any, epIdx: number) => {
+            const epTitle = String(epNode?.title || `Серия ${epIdx + 1}`).replace(/<[^>]+>/g, '').trim();
+            const epNumMatch = epTitle.match(/\d+/);
+            const epId = epNumMatch ? parseInt(epNumMatch[0], 10) : epIdx + 1;
+            if (Array.isArray(epNode?.folder)) {
+              epNode.folder.forEach((trNode: any) => {
+                if (!trNode?.file) return;
+                const trId = registerTranslator(trNode.title);
+                if (!trId) return;
+                itemFileMap.set(`${trId}:${sId}:${epId}`, String(trNode.file));
+                if (!itemFileMap.has(`tr:${trId}`)) itemFileMap.set(`tr:${trId}`, String(trNode.file));
+                if (!itemFileMap.has(`${sId}:${epId}`)) itemFileMap.set(`${sId}:${epId}`, String(trNode.file));
+                if (!itemFileMap.has('default')) itemFileMap.set('default', String(trNode.file));
+              });
+            } else if (epNode?.file) {
+              const trId = registerTranslator('Дубляж');
+              if (trId) {
+                itemFileMap.set(`${trId}:${sId}:${epId}`, String(epNode.file));
+                itemFileMap.set(`${sId}:${epId}`, String(epNode.file));
+                if (!itemFileMap.has('default')) itemFileMap.set('default', String(epNode.file));
+              }
+            }
+            episodes.push({ id: epId, episodeId: epId, seasonId: sId, title: epTitle });
+          });
+          if (episodes.length > 0) seasons.push({ id: sId, title: sTitle, episodes });
+        });
+      }
+
+      const filteredTranslators = this.filterCamRipTranslators(
+        translators.length > 0 ? translators : [{ id: 1, name: 'Дубляж', premium: false }]
+      );
+      const entry = {
+        ts: Date.now(),
+        embedUrl,
+        marks,
+        translators: filteredTranslators,
+        seasons: seasons.length > 0 ? seasons : undefined,
+        itemFileMap,
+      };
+      this.shizaTreeCache.set(embedUrl, entry);
+      return entry;
+    } catch {
+      return null;
+    }
+  }
+
+  private async getShizaStream(
+    embedUrl: string,
+    pageUrl: string,
+    params: {
+      season?: number;
+      episode?: number;
+      translatorId?: number;
+      translatorName?: string;
+      strictTranslatorMatch?: boolean;
+    }
+  ): Promise<StreamData | null> {
+    const tree = await this.extractShizaPlayerTree(embedUrl, pageUrl);
+    if (!tree) return null;
+
+    let trId: number | undefined;
+    if (params.translatorName) {
+      const matched = matchTranslatorByName(tree.translators, params.translatorName);
+      if (matched) trId = matched.id;
+      else if (params.strictTranslatorMatch) return null;
+    }
+    if (!trId && params.translatorId) {
+      const normTr = params.translatorId >= 5000 && params.translatorId < 6000 ? params.translatorId - 5000 : params.translatorId;
+      if (tree.translators.some((t) => t.id === normTr)) trId = normTr;
+    }
+    if (!trId) trId = tree.translators[0]?.id || 1;
+
+    const s = params.season;
+    const e = params.episode;
+    let rawFile: string | undefined;
+    if (s && e) {
+      rawFile = tree.itemFileMap.get(`${trId}:${s}:${e}`) || (!params.strictTranslatorMatch ? tree.itemFileMap.get(`${s}:${e}`) : undefined);
+      if (!rawFile && tree.seasons && tree.seasons.length > 0) return null;
+    }
+    if (!rawFile) {
+      rawFile = tree.itemFileMap.get(`tr:${trId}`) || (!params.strictTranslatorMatch ? tree.itemFileMap.get('default') : undefined);
+    }
+    if (!rawFile) return null;
+
+    const decoded = decodeShizaFile(rawFile, tree.marks);
+    const parsed = parseShizaQualityStreams(decoded);
+    if (parsed.length === 0) return null;
+
+    const firstUrl = parsed[0].hls || parsed[0].mp4 || '';
+    if (/\.m3u8(?:$|\?)/i.test(firstUrl) && parsed.length <= 2) {
+      const expanded = await this.fetchHlsMasterStreams(firstUrl, {
+        'User-Agent': BROWSER_USER_AGENT,
+        'Referer': embedUrl,
+      });
+      if (expanded.length > 0) {
+        return {
+          streams: expanded,
+          subtitles: [],
+          isAlternative: true,
+          sourceName: 'Lordfilm CDN',
+        };
+      }
+    }
+
+    return {
+      streams: parsed,
+      subtitles: [],
+      isAlternative: true,
+      sourceName: 'Lordfilm CDN',
+    };
+  }
+
+  private async fetchLordfilmEnrichment(
+    meta: Partial<MediaItem>,
+    timeoutMs = 5000
+  ): Promise<{
+    pageUrl: string;
+    balancerSrc?: string;
+    shizaEmbedUrl?: string;
+    translators: Translator[];
+    seasons?: Season[];
+  } | null> {
+    const pageUrl = await this.resolveLordfilmUrl(meta, Math.min(timeoutMs, 4000));
+    if (!pageUrl) return null;
+
+    const cached = this.lordfilmPlayerCache.get(pageUrl);
+    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+      return cached;
+    }
+
+    try {
+      const res = await appFetch(pageUrl, {
+        headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': 'https://lordfilm.org/' },
+        signal: createTimeoutSignal(timeoutMs),
+      });
+      if (!res.ok) return null;
+      const html = await res.text();
+      if (!html || this.isAntiBot(html)) return null;
+
+      const $ = cheerio.load(html);
+      let balancerSrc: string | undefined;
+      let shizaEmbedUrl: string | undefined;
+      $('iframe').each((_, el) => {
+        const src = ($(el).attr('data-src') || $(el).attr('src') || '').trim();
+        if (!src) return;
+        const full = src.startsWith('//') ? `https:${src}` : src;
+        if (!balancerSrc && full.includes('balancer-api/iframe')) balancerSrc = full;
+        if (!shizaEmbedUrl && /shizahd\.pro\/iframe\//i.test(full)) shizaEmbedUrl = full;
+      });
+
+      if (!balancerSrc && !shizaEmbedUrl) return null;
+
+      const shizaTree = shizaEmbedUrl
+        ? await this.extractShizaPlayerTree(shizaEmbedUrl, pageUrl, Math.min(timeoutMs, 4500)).catch(() => null)
+        : null;
+
+      let seasons = shizaTree?.seasons;
+      if ((!seasons || seasons.length === 0) && balancerSrc) {
+        try {
+          const uObj = new URL(balancerSrc);
+          const movieId = uObj.searchParams.get('movie_id');
+          if (movieId) {
+            const er = await appFetch(
+              `${uObj.origin}/balancer-api/proxy/playlists/catalog-api/episodes?content-id=${movieId}`,
+              {
+                headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
+                signal: createTimeoutSignal(4000),
+              }
+            );
+            if (er.ok) {
+              const eps = await er.json();
+              const parsedSeasons = parseBalancerEpisodesSeasons(eps);
+              if (parsedSeasons.length > 0) seasons = parsedSeasons;
+            }
+          }
+        } catch {}
+      }
+
+      const entry = {
+        ts: Date.now(),
+        pageUrl,
+        balancerSrc,
+        shizaEmbedUrl,
+        translators: shizaTree?.translators || [],
+        seasons,
+      };
+      this.lordfilmPlayerCache.set(pageUrl, entry);
+      return entry;
+    } catch {
+      return null;
+    }
+  }
+
+  private async getLordfilmStream(
+    meta: Partial<MediaItem>,
+    params: {
+      season?: number;
+      episode?: number;
+      translatorId?: number;
+      translatorName?: string;
+      strictTranslatorMatch?: boolean;
+    }
+  ): Promise<StreamData | null> {
+    const info = await this.fetchLordfilmEnrichment(meta, 5500);
+    if (!info) return null;
+
+    // Prefer balancer-api (multi-audio 1080p HLS with LostFilm/Кубик/Дубляж/ENG tracks + subtitles) when no strict single-dub match is required
+    if (info.balancerSrc && !params.strictTranslatorMatch) {
+      const bStream = await this.extractBalancerStream(
+        info.balancerSrc,
+        params.episode,
+        params.season,
+        params.translatorName,
+        false,
+        info.pageUrl
+      );
+      if (bStream && bStream.streams.length > 0) {
+        return bStream;
+      }
+    }
+
+    // Fallback or strict translator match via bd.shizahd.pro (supports separate dubs + up to 2160p 4K)
+    if (info.shizaEmbedUrl) {
+      const sStream = await this.getShizaStream(info.shizaEmbedUrl, info.pageUrl, params);
+      if (sStream && sStream.streams.length > 0) {
+        return sStream;
+      }
+    }
+
+    if (info.balancerSrc && params.strictTranslatorMatch) {
+      const bStream = await this.extractBalancerStream(
+        info.balancerSrc,
+        params.episode,
+        params.season,
+        params.translatorName,
+        true,
+        info.pageUrl
+      );
+      if (bStream && bStream.streams.length > 0) {
+        return bStream;
+      }
+    }
+
+    return null;
   }
 
   private async resolveKinobaseUrl(urlOrId: string, meta?: Partial<MediaItem>): Promise<string | null> {
@@ -4881,11 +5480,28 @@ export class RezkaProvider implements IProvider {
         collaps?.translators && collaps.translators.length > 0
           ? collaps.translators.map((t) => ({ ...t, id: 3000 + t.id }))
           : [{ id: 3001, name: 'Дубляж / Оригинал', premium: false }];
-      const translators = kinogoEnrich?.translators?.length
+      let translators = kinogoEnrich?.translators?.length
         ? this.mergeCrossMirrorTranslators(baseTranslators, kinogoEnrich.translators, 1000)
         : baseTranslators;
 
-      const seasons = mergeSeasons(collaps?.seasons, kinogoEnrich?.seasons);
+      let seasons = mergeSeasons(collaps?.seasons, kinogoEnrich?.seasons);
+      const needsLordfilmEnrich =
+        !collaps?.translators?.length &&
+        !kinogoEnrich?.translators?.length &&
+        (seasons.length === 0 || !collaps?.getEpisodeData?.()?.hls);
+      const lordfilmEnrich = needsLordfilmEnrich
+        ? await this.fetchLordfilmEnrichment({ title, origTitle, year, type: inferredType }, 4500).catch(() => null)
+        : null;
+      if (lordfilmEnrich?.translators?.length) {
+        translators = this.mergeCrossMirrorTranslators(
+          collaps?.translators?.length || kinogoEnrich?.translators?.length ? translators : [],
+          lordfilmEnrich.translators,
+          5000
+        );
+      }
+      if (lordfilmEnrich?.seasons?.length) {
+        seasons = mergeSeasons(seasons, lordfilmEnrich.seasons);
+      }
       const type: ContentType =
         seasons.length > 0 || filmUrl.includes('/serial/') ? 'series' : meta?.type || 'films';
 
@@ -4894,7 +5510,9 @@ export class RezkaProvider implements IProvider {
         collaps?.translators?.length ||
         collaps?.seasons?.length ||
         kinogoEnrich?.translators?.length ||
-        kinogoEnrich?.seasons?.length
+        kinogoEnrich?.seasons?.length ||
+        lordfilmEnrich?.balancerSrc ||
+        lordfilmEnrich?.shizaEmbedUrl
       );
       const isUnreleased = detectUnreleasedMedia({
         year,
@@ -5971,7 +6589,32 @@ export class RezkaProvider implements IProvider {
       }
       translators = this.filterCamRipTranslators(translators);
 
-      const mergedSeasons = mergeSeasons(initialMergedSeasons, siblingKinogo?.seasons);
+      let mergedSeasons = mergeSeasons(initialMergedSeasons, siblingKinogo?.seasons);
+
+      // When Collaps (e.g. HTTP 422) and Cinemar both failed to provide seasons/voiceovers, enrich from Lordfilm CDN
+      const needsLordfilmEnrich = isSeriesLikeKinogo
+        ? mergedSeasons.length === 0
+        : !kinogoCollaps && !tree?.translators?.length && !siblingKinogo?.translators?.length;
+      const lordfilmEnrich = needsLordfilmEnrich
+        ? await this.fetchLordfilmEnrichment(
+            { title, origTitle: meta?.origTitle, year, type: inferredKinogoType },
+            4500
+          ).catch(() => null)
+        : null;
+      if (lordfilmEnrich?.translators?.length) {
+        const hasRealTranslators = Boolean(
+          kinogoCollaps?.translators?.length ||
+          tree?.translators?.length ||
+          siblingKinogo?.translators?.length ||
+          kbTranslators.length
+        );
+        translators = this.filterCamRipTranslators(
+          this.mergeCrossMirrorTranslators(hasRealTranslators ? translators : [], lordfilmEnrich.translators, 5000)
+        );
+      }
+      if (lordfilmEnrich?.seasons?.length) {
+        mergedSeasons = mergeSeasons(mergedSeasons, lordfilmEnrich.seasons);
+      }
       const finalType: ContentType = mergedSeasons.length > 0 ? 'series' : type;
 
       const finalPoster = poster || kbEnrich?.poster || '';
@@ -7454,6 +8097,24 @@ export class RezkaProvider implements IProvider {
       }
     }
 
+    // Fallback enrichment from Lordfilm CDN when Collaps/Kinogo/HDRezka returned no seasons or streams
+    const needsLordfilmRezka =
+      (!seasons || seasons.length === 0) && isSeriesLike
+        ? true
+        : !rezkaEmbedCollaps && !collapsData && !kinogoEnrich?.translators?.length && this.isRezkaOpenMirror(pageOrigin);
+    const lordfilmRezka =
+      needsLordfilmRezka && title
+        ? await this.fetchLordfilmEnrichment({ title, origTitle, year, type }, 4500).catch(() => null)
+        : null;
+    if (lordfilmRezka?.translators?.length) {
+      const merged = this.mergeCrossMirrorTranslators(translators, lordfilmRezka.translators, 5000);
+      translators.length = 0;
+      translators.push(...merged);
+    }
+    if (lordfilmRezka?.seasons?.length) {
+      seasons = mergeSeasons(seasons, lordfilmRezka.seasons);
+    }
+
     const criticReviews = criticReviewsRes.status === 'fulfilled' ? criticReviewsRes.value : [];
     const kpReviews = kpReviewsRes.status === 'fulfilled' ? kpReviewsRes.value : [];
     const rezkaComments = this.parseRezkaComments(html);
@@ -8451,6 +9112,20 @@ export class RezkaProvider implements IProvider {
         }
       }
 
+      // Universal Lordfilm CDN fallback (balancer-api 1080p multi-audio HLS + bd.shizahd.pro 4K/1080p) when Collaps/Kinogo/Kinobase fail
+      if ((!state.best || getMaxQualityScore(state.best.streams) < 1080) && (metaForResolve.title || metaForResolve.origTitle)) {
+        const lfStream = await this.getLordfilmStream(metaForResolve, {
+          season: params.season,
+          episode: params.episode,
+          translatorId: params.translatorId,
+          translatorName: params.translatorName,
+          strictTranslatorMatch: strictMatch,
+        });
+        if (lfStream && considerStream({ ...lfStream, trailerUrl: pd?.trailerUrl })) {
+          return state.best;
+        }
+      }
+
       return null;
     };
 
@@ -8535,7 +9210,8 @@ export class RezkaProvider implements IProvider {
     const isKinobaseOffset = trIdNum >= 2000 && trIdNum < 3000;
     const isCollapsOffset = trIdNum >= 3000 && trIdNum < 4000;
     const isYummyOffset = trIdNum >= 4000 && trIdNum < 5000;
-    const isCrossMirrorOffset = isKinogoOffset || isKinobaseOffset || isCollapsOffset || isYummyOffset;
+    const isLordfilmOffset = trIdNum >= 5000 && trIdNum < 6000;
+    const isCrossMirrorOffset = isKinogoOffset || isKinobaseOffset || isCollapsOffset || isYummyOffset || isLordfilmOffset;
     const genericTrRe = /^(?:дубляж|оригинал\s*\/\s*дубляж|дубляж\s*\/\s*оригинал|оригинал\s*\/\s*по\s+умолчанию|по\s+умолчанию|озвучка\s*\/\s*субтитры|дубляж\s*\/\s*озвучка)$/i;
     const hasSpecificTranslator = Boolean(params.translatorName && !genericTrRe.test(params.translatorName.trim()));
     const requestedNonRuDub = Boolean(
