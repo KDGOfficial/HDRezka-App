@@ -17,6 +17,7 @@ export type AppPage =
   | 'upcoming'
   | 'collections'
   | 'favorites'
+  | 'wishlist'
   | 'history'
   | 'search'
   | 'browser'

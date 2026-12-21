@@ -1885,6 +1885,92 @@ export async function checkWishlistItemAvailability(
   }
 }
 
+export type WishlistReleaseStatus =
+  | 'ready'
+  | 'today'
+  | 'upcoming'
+  | 'released_waiting_hd'
+  | 'year_only'
+  | 'tba';
+
+export interface WishlistReleaseInfo {
+  status: WishlistReleaseStatus;
+  cleanReleaseDate: string;
+  parsedDate: Date | null;
+  daysUntil: number | null;
+  year?: number;
+}
+
+/** Classifies a wishlist entry's release status and calendar days remaining until premiere. */
+export function getWishlistReleaseInfo(
+  item: Pick<WishlistItem, 'releaseDate' | 'year' | 'notifiedAt' | 'notifiedQuality'>,
+  now: Date = new Date()
+): WishlistReleaseInfo {
+  const cleanReleaseDate = sanitizeReleaseDate(item.releaseDate);
+  const parsedDate = cleanReleaseDate ? parseReleaseDate(cleanReleaseDate) : null;
+  const year = typeof item.year === 'number' && Number.isFinite(item.year) && item.year >= 1900 ? item.year : undefined;
+
+  if (item.notifiedAt) {
+    return { status: 'ready', cleanReleaseDate, parsedDate, daysUntil: 0, year };
+  }
+
+  if (parsedDate) {
+    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetUtc = Date.UTC(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate());
+    const daysUntil = Math.round((targetUtc - todayUtc) / 86_400_000);
+    if (daysUntil > 0) {
+      return { status: 'upcoming', cleanReleaseDate, parsedDate, daysUntil, year };
+    }
+    if (daysUntil === 0) {
+      return { status: 'today', cleanReleaseDate, parsedDate, daysUntil: 0, year };
+    }
+    return { status: 'released_waiting_hd', cleanReleaseDate, parsedDate, daysUntil, year };
+  }
+
+  if (cleanReleaseDate) {
+    return { status: 'upcoming', cleanReleaseDate, parsedDate: null, daysUntil: null, year };
+  }
+
+  if (year) {
+    return { status: 'year_only', cleanReleaseDate: '', parsedDate: null, daysUntil: null, year };
+  }
+
+  return { status: 'tba', cleanReleaseDate: '', parsedDate: null, daysUntil: null, year: undefined };
+}
+
+/** Sorts wishlist items: ready in HD first, then soonest known release date, then earliest year, then newest added. */
+export function sortWishlistItems(items: WishlistItem[], now: Date = new Date()): WishlistItem[] {
+  if (!Array.isArray(items) || items.length <= 1) return Array.isArray(items) ? [...items] : [];
+  const meta = new Map<string, WishlistReleaseInfo>();
+  for (const item of items) {
+    meta.set(item.mediaId, getWishlistReleaseInfo(item, now));
+  }
+  const rank = (info: WishlistReleaseInfo): number => {
+    if (info.status === 'ready') return 0;
+    if (info.status === 'today') return 1;
+    if (info.parsedDate) return 2;
+    if (info.cleanReleaseDate) return 3;
+    if (info.year) return 4;
+    return 5;
+  };
+  return [...items].sort((a, b) => {
+    const ia = meta.get(a.mediaId)!;
+    const ib = meta.get(b.mediaId)!;
+    const ra = rank(ia);
+    const rb = rank(ib);
+    if (ra !== rb) return ra - rb;
+    if (ra === 0) return (b.notifiedAt || 0) - (a.notifiedAt || 0);
+    if (ia.parsedDate && ib.parsedDate) {
+      const diff = ia.parsedDate.getTime() - ib.parsedDate.getTime();
+      if (diff !== 0) return diff;
+    }
+    if (ra === 4 && ia.year && ib.year && ia.year !== ib.year) {
+      return ia.year - ib.year;
+    }
+    return (b.addedAt || 0) - (a.addedAt || 0);
+  });
+}
+
 const UPCOMING_URL_RE = /\/(?:announce|skoro|soon|anonsy)\//i;
 const UPCOMING_INFO_RE = /(?:^|[\s•|,/(\[])(?:скоро|анонс|ожидается|трейлер|премьера|coming\s*soon|unreleased|trailer)(?=$|[\s•|,/)!\].])/i;
 

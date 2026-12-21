@@ -18,13 +18,17 @@ import {
   ChevronRight,
   Users,
   CalendarClock,
+  Bell,
 } from 'lucide-react';
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
+import { WishlistItem } from '../../shared/types';
 import { useTranslation, Locale } from '../i18n';
 import appLogo from '../assets/logo.png';
 import { APP_VERSION } from '../../shared/constants';
 import { isAndroidPlatform } from '../../shared/platform';
+
+const EMPTY_WISHLIST: WishlistItem[] = [];
 
 interface NavItem {
   id: AppPage;
@@ -47,6 +51,7 @@ const NAV_ITEMS: NavItem[] = [
 
   { id: 'collections', key: 'collections', icon: Layers, section: 'library' },
   { id: 'favorites', key: 'favorites', icon: Heart, section: 'library' },
+  { id: 'wishlist', key: 'wishlist', icon: Bell, section: 'library' },
   { id: 'history', key: 'history', icon: History, section: 'library' },
   { id: 'search', key: 'search', icon: Search, section: 'library' },
   { id: 'browser', key: 'browser', icon: Globe, section: 'library' },
@@ -57,6 +62,7 @@ const NAV_ITEMS: NavItem[] = [
 export const Sidebar: React.FC = () => {
   const { currentPage, setPage, openBrowser, sidebarCollapsed: collapsed, setSidebarCollapsed } = useMediaStore();
   const { activeProfile, setProfileModalOpen } = useSettingsStore();
+  const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
   const { t, language, setLanguage } = useTranslation();
   const isAndroid = isAndroidPlatform();
 
@@ -120,7 +126,20 @@ export const Sidebar: React.FC = () => {
                   isActive ? 'text-white scale-105' : 'text-zinc-400 group-hover:text-brand-orange group-hover:scale-105'
                 }`}
               />
-              {!collapsed && <span className="truncate">{label}</span>}
+              {!collapsed && <span className="truncate flex-1 text-left">{label}</span>}
+              {item.id === 'wishlist' && wishlist.length > 0 && (
+                collapsed ? (
+                  <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-brand-orange" />
+                ) : (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                      isActive ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {wishlist.length}
+                  </span>
+                )
+              )}
             </button>
           );
         })}

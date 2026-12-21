@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Heart, Bell, RefreshCw, X, CheckCircle2, CalendarClock } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Heart, Bell, RefreshCw } from 'lucide-react';
 import { MediaCard } from '../components/MediaCard';
+import { WishlistCard } from '../components/WishlistCard';
 import { MobileLibrarySwitcher } from '../components/MobileNav';
 import { useMediaStore } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { MediaItem, WishlistItem } from '../../shared/types';
+import { sortWishlistItems } from '../../shared/utils';
 import { useTranslation } from '../i18n';
 
 const EMPTY_WISHLIST: WishlistItem[] = [];
@@ -23,6 +25,7 @@ export const FavoritesPage: React.FC = () => {
   }, []);
 
   const isWishlistTab = filterType === 'wishlist';
+  const sortedWishlist = useMemo(() => sortWishlistItems(wishlist), [wishlist]);
   const filtered = favorites.filter((f) => {
     if (filterType === 'all') return true;
     return f.type === filterType;
@@ -123,61 +126,11 @@ export const FavoritesPage: React.FC = () => {
             </div>
           ) : (
             <div className="cinema-grid">
-              {wishlist.map((item) => {
-                const asMediaItem: MediaItem = {
-                  id: item.mediaId,
-                  title: item.title,
-                  origTitle: item.origTitle,
-                  poster: item.poster,
-                  type: item.type,
-                  year: item.year,
-                  url: item.url || item.mediaId,
-                };
-                const isReady = Boolean(item.notifiedAt);
-                return (
-                  <div key={item.mediaId} className="flex flex-col items-center gap-2 relative group">
-                    <div className="relative">
-                      <MediaCard item={asMediaItem} />
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removeFromWishlist(item.mediaId);
-                        }}
-                        aria-label={t.favorites.wishlistRemove}
-                        title={t.favorites.wishlistRemove}
-                        className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-black/75 hover:bg-rose-600/90 border border-white/15 text-zinc-200 hover:text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                        isReady
-                          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                          : 'bg-amber-500/10 border-amber-400/30 text-amber-300'
-                      }`}
-                    >
-                      {isReady ? (
-                        <>
-                          <CheckCircle2 className="w-3 h-3 flex-shrink-0" />
-                          <span>
-                            {t.favorites.wishlistReady}
-                            {item.notifiedQuality ? ` (${item.notifiedQuality})` : ''}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <CalendarClock className="w-3 h-3 flex-shrink-0" />
-                          <span className="truncate max-w-[160px]">
-                            {item.releaseDate || t.favorites.wishlistWaiting}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+              {sortedWishlist.map((item) => (
+                <div key={item.mediaId} className="flex justify-center">
+                  <WishlistCard item={item} onRemove={removeFromWishlist} />
+                </div>
+              ))}
             </div>
           )}
         </div>

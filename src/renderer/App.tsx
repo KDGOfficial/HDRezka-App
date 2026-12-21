@@ -50,6 +50,7 @@ import { CatalogPage } from './pages/CatalogPage';
 import { DetailsPage } from './pages/DetailsPage';
 import { SearchPage } from './pages/SearchPage';
 import { FavoritesPage } from './pages/FavoritesPage';
+import { WishlistPage } from './pages/WishlistPage';
 import { CollectionsPage } from './pages/CollectionsPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -523,6 +524,8 @@ export const App: React.FC = () => {
         return <CollectionsPage />;
       case 'favorites':
         return <FavoritesPage />;
+      case 'wishlist':
+        return <WishlistPage />;
       case 'history':
         return <HistoryPage />;
       case 'search':

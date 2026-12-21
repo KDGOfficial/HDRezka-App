@@ -303,6 +303,39 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       } catch {}
     }
     await get().updateSettings({ wishlist: next });
+
+    // Background release-date enrichment when added from a catalog/search card without releaseDate
+    if (!exists && !sanitizeReleaseDate(item.releaseDate) && typeof window !== 'undefined' && window.api?.getDetails) {
+      window.api
+        .getDetails(item.url || item.mediaId, {
+          id: item.mediaId,
+          title: item.title,
+          origTitle: item.origTitle,
+          poster: item.poster,
+          type: item.type,
+          year: item.year,
+          url: item.url,
+        })
+        .then((details) => {
+          const fetchedDate = sanitizeReleaseDate(details?.releaseDate);
+          const fetchedYear = details?.year && details.year >= 1900 ? details.year : undefined;
+          if (!fetchedDate && (!fetchedYear || item.year)) return;
+          const latest = Array.isArray(get().settings.wishlist) ? get().settings.wishlist! : [];
+          if (!latest.some((w) => w.mediaId === item.mediaId)) return;
+          const enriched = latest.map((w) =>
+            w.mediaId === item.mediaId
+              ? {
+                  ...w,
+                  releaseDate: fetchedDate || w.releaseDate,
+                  year: w.year || fetchedYear,
+                }
+              : w
+          );
+          get().updateSettings({ wishlist: enriched }).catch(() => {});
+        })
+        .catch(() => {});
+    }
+
     return !exists;
   },
 

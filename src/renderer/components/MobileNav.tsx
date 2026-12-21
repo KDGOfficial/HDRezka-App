@@ -11,12 +11,16 @@ import {
   Layers,
   History,
   Users,
+  Bell,
 } from 'lucide-react';
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useWatchTogetherStore } from '../stores/useWatchTogetherStore';
+import { WishlistItem } from '../../shared/types';
 import { useTranslation } from '../i18n';
 import appLogo from '../assets/logo.png';
+
+const EMPTY_WISHLIST: WishlistItem[] = [];
 
 interface MobileTopBarProps {
   onSyncNow?: () => void;
@@ -40,6 +44,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({
       currentPage === 'search' ||
       currentPage === 'history' ||
       currentPage === 'collections' ||
+      currentPage === 'wishlist' ||
       currentPage === 'watchTogether' ||
       currentPage === 'browser');
 
@@ -177,7 +182,7 @@ export const MobileBottomNav: React.FC = () => {
       label: t.nav.favorites,
       icon: Heart,
       onClick: () => setPage('favorites'),
-      activePages: ['favorites', 'history', 'collections'],
+      activePages: ['favorites', 'wishlist', 'history', 'collections'],
     },
     {
       id: 'settings',
@@ -228,16 +233,18 @@ export const MobileBottomNav: React.FC = () => {
 
 export const MobileLibrarySwitcher: React.FC = () => {
   const { currentPage, setPage } = useMediaStore();
+  const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
   const { t } = useTranslation();
 
-  const items: Array<{ id: AppPage; label: string; icon: React.FC<{ className?: string }> }> = [
+  const items: Array<{ id: AppPage; label: string; icon: React.FC<{ className?: string }>; badge?: number }> = [
     { id: 'favorites', label: t.nav.favorites, icon: Heart },
+    { id: 'wishlist', label: t.nav.wishlist, icon: Bell, badge: wishlist.length },
     { id: 'collections', label: t.nav.collections, icon: Layers },
     { id: 'history', label: t.nav.history, icon: History },
   ];
 
   return (
-    <div className="mobile-library-switcher hidden mb-4 p-1 rounded-2xl cinema-panel grid-cols-3 gap-1">
+    <div className="mobile-library-switcher hidden mb-4 p-1 rounded-2xl cinema-panel grid-cols-4 gap-1">
       {items.map((item) => {
         const Icon = item.icon;
         const active = currentPage === item.id;
@@ -247,12 +254,21 @@ export const MobileLibrarySwitcher: React.FC = () => {
             type="button"
             onClick={() => setPage(item.id)}
             aria-current={active ? 'page' : undefined}
-            className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold transition-all active:scale-95 ${
+            className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-xl text-[11px] font-bold transition-all active:scale-95 ${
               active ? 'btn-ember text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
             <Icon className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{item.label}</span>
+            {item.badge ? (
+              <span
+                className={`px-1 py-0.2 rounded-full text-[9px] font-extrabold tabular-nums ${
+                  active ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                {item.badge}
+              </span>
+            ) : null}
           </button>
         );
       })}

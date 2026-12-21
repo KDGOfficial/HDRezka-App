@@ -522,3 +522,97 @@ test('DetailsPage and FavoritesPage avoid unstable inline array fallbacks in Zus
   assert.match(detailsSrc, /EMPTY_WISHLIST/);
   assert.match(favoritesSrc, /EMPTY_WISHLIST/);
 });
+
+test('getWishlistReleaseInfo classifies ready, today, upcoming, past-waiting-HD, year-only, and TBA items', () => {
+  const { getWishlistReleaseInfo } = loadTs('src/shared/utils/index.ts');
+  const now = new Date(2026, 11, 21, 18, 30, 0); // 2026-12-21 18:30 local
+
+  const ready = getWishlistReleaseInfo(
+    { releaseDate: '25 декабря 2026', year: 2026, notifiedAt: 1700000000000, notifiedQuality: '1080p' },
+    now
+  );
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.cleanReleaseDate, '25 декабря 2026');
+
+  const today = getWishlistReleaseInfo({ releaseDate: '21 декабря 2026', year: 2026 }, now);
+  assert.equal(today.status, 'today');
+  assert.equal(today.daysUntil, 0);
+
+  const upcoming = getWishlistReleaseInfo({ releaseDate: '25 декабря 2026', year: 2026 }, now);
+  assert.equal(upcoming.status, 'upcoming');
+  assert.equal(upcoming.daysUntil, 4);
+
+  const textDate = getWishlistReleaseInfo({ releaseDate: 'весна 2027', year: 2027 }, now);
+  assert.equal(textDate.status, 'upcoming');
+  assert.equal(textDate.cleanReleaseDate, 'весна 2027');
+  assert.equal(textDate.daysUntil, null);
+
+  const pastWaiting = getWishlistReleaseInfo({ releaseDate: '18 декабря 2026', year: 2026 }, now);
+  assert.equal(pastWaiting.status, 'released_waiting_hd');
+  assert.equal(pastWaiting.daysUntil, -3);
+
+  const yearOnly = getWishlistReleaseInfo({ releaseDate: 'Неизвестно', year: 2027 }, now);
+  assert.equal(yearOnly.status, 'year_only');
+  assert.equal(yearOnly.cleanReleaseDate, '');
+  assert.equal(yearOnly.year, 2027);
+
+  const tba = getWishlistReleaseInfo({ releaseDate: 'TBA', year: 0 }, now);
+  assert.equal(tba.status, 'tba');
+  assert.equal(tba.year, undefined);
+});
+
+test('sortWishlistItems orders ready HD first, then soonest release date, then year, then newest added without mutating input', () => {
+  const { sortWishlistItems } = loadTs('src/shared/utils/index.ts');
+  const now = new Date(2026, 11, 21, 12, 0, 0);
+
+  assert.deepEqual(sortWishlistItems([], now), []);
+
+  const input = [
+    { mediaId: 'tba-old', title: 'TBA Old', poster: '', type: 'films', addedAt: 100 },
+    { mediaId: 'year-2028', title: 'Year 2028', poster: '', type: 'films', year: 2028, addedAt: 200 },
+    { mediaId: 'far-date', title: 'Far Date', poster: '', type: 'films', releaseDate: '2027-05-10', addedAt: 300 },
+    { mediaId: 'ready-old', title: 'Ready Old', poster: '', type: 'films', notifiedAt: 1000, addedAt: 50 },
+    { mediaId: 'near-date', title: 'Near Date', poster: '', type: 'films', releaseDate: '25 декабря 2026', addedAt: 150 },
+    { mediaId: 'today', title: 'Today', poster: '', type: 'films', releaseDate: '21 декабря 2026', addedAt: 120 },
+    { mediaId: 'ready-new', title: 'Ready New', poster: '', type: 'films', notifiedAt: 2000, addedAt: 40 },
+    { mediaId: 'year-2027', title: 'Year 2027', poster: '', type: 'films', year: 2027, addedAt: 180 },
+    { mediaId: 'tba-new', title: 'TBA New', poster: '', type: 'films', addedAt: 500 },
+  ];
+  const snapshot = input.map((i) => i.mediaId);
+  const sorted = sortWishlistItems(input, now);
+
+  assert.deepEqual(input.map((i) => i.mediaId), snapshot);
+  assert.deepEqual(
+    sorted.map((i) => i.mediaId),
+    ['ready-new', 'ready-old', 'today', 'near-date', 'far-date', 'year-2027', 'year-2028', 'tba-new', 'tba-old']
+  );
+});
+
+test('My Library wires dedicated Wishlist page with release dates in Sidebar, MobileNav, App, and WishlistPage', () => {
+  const sidebarSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/Sidebar.tsx'), 'utf8');
+  const mobileNavSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/MobileNav.tsx'), 'utf8');
+  const appSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/App.tsx'), 'utf8');
+  const wishlistPageSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/pages/WishlistPage.tsx'), 'utf8');
+  const wishlistCardSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/components/WishlistCard.tsx'), 'utf8');
+  const storeSrc = fs.readFileSync(path.resolve(__dirname, '../src/renderer/stores/useSettingsStore.ts'), 'utf8');
+
+  assert.match(sidebarSrc, /id:\s*'wishlist',\s*key:\s*'wishlist',\s*icon:\s*Bell,\s*section:\s*'library'/);
+  assert.match(sidebarSrc, /EMPTY_WISHLIST/);
+  assert.doesNotMatch(sidebarSrc, /useSettingsStore\([^)]*(?:\?\?|\|\|)\s*\[\s*\]/);
+
+  assert.match(mobileNavSrc, /id:\s*'wishlist',\s*label:\s*t\.nav\.wishlist/);
+  assert.match(mobileNavSrc, /activePages:\s*\['favorites',\s*'wishlist',\s*'history',\s*'collections'\]/);
+  assert.match(mobileNavSrc, /EMPTY_WISHLIST/);
+  assert.doesNotMatch(mobileNavSrc, /useSettingsStore\([^)]*(?:\?\?|\|\|)\s*\[\s*\]/);
+
+  assert.match(appSrc, /case\s*'wishlist':\s*\r?\n\s*return\s*<WishlistPage\s*\/>;/);
+  assert.match(wishlistPageSrc, /<MobileLibrarySwitcher\s*\/>/);
+  assert.match(wishlistPageSrc, /sortWishlistItems/);
+  assert.match(wishlistPageSrc, /<WishlistCard/);
+  assert.match(wishlistPageSrc, /EMPTY_WISHLIST/);
+  assert.doesNotMatch(wishlistPageSrc, /useSettingsStore\([^)]*(?:\?\?|\|\|)\s*\[\s*\]/);
+  assert.match(wishlistCardSrc, /getWishlistReleaseInfo/);
+  assert.match(wishlistCardSrc, /wishlistAddedOn/);
+  assert.match(wishlistCardSrc, /wishlistReleaseLabel/);
+  assert.match(storeSrc, /Background release-date enrichment/);
+});
