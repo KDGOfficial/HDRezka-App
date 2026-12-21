@@ -125,11 +125,9 @@ export const FavoritesPage: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="cinema-grid">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               {sortedWishlist.map((item) => (
-                <div key={item.mediaId} className="flex justify-center">
-                  <WishlistCard item={item} onRemove={removeFromWishlist} />
-                </div>
+                <WishlistCard key={item.mediaId} item={item} onRemove={removeFromWishlist} />
               ))}
             </div>
           )}

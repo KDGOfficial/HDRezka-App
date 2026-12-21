@@ -631,11 +631,13 @@ test('My Library wires dedicated Wishlist page with release dates in Sidebar, Mo
   assert.match(wishlistPageSrc, /<WishlistCard/);
   assert.match(wishlistPageSrc, /EMPTY_WISHLIST/);
   assert.doesNotMatch(wishlistPageSrc, /useSettingsStore\([^)]*(?:\?\?|\|\|)\s*\[\s*\]/);
+  assert.match(wishlistCardSrc, /<article/);
   assert.match(wishlistCardSrc, /getWishlistReleaseInfo/);
   assert.match(wishlistCardSrc, /wishlistAddedOn/);
   assert.match(wishlistCardSrc, /wishlistReleaseLabel/);
-  assert.match(wishlistCardSrc, /removeLabel=\{t\.favorites\.wishlistRemove\}/);
+  assert.match(wishlistCardSrc, /aria-label=\{t\.favorites\.wishlistRemove\}/);
   assert.doesNotMatch(wishlistCardSrc, /text-amber-200\/95/);
+  assert.match(wishlistPageSrc, /grid-cols-1 xl:grid-cols-2/);
   assert.match(storeSrc, /Background release-date enrichment/);
   assert.match(storeSrc, /enrichWishlistDates:\s*async/);
 });
