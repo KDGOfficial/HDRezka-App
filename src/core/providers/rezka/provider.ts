@@ -1197,7 +1197,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.30.4';
+  public version = '0.30.5';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -5280,6 +5280,10 @@ export class RezkaProvider implements IProvider {
     const info = await this.fetchLordfilmEnrichment(meta, 5500);
     if (!info) return null;
 
+    // If shizahd is available and a voiceover is requested, match balancer-api strictly in parallel
+    // so an unmatched balancer-api track (e.g. Default/LostFilm) cannot overwrite a real shizahd dub (e.g. Дубляж).
+    const useStrictBalFirst = Boolean(params.strictTranslatorMatch || (params.translatorName && info.shizaEmbedUrl));
+
     // Fetch balancer-api (multi-audio 1080p HLS + subtitles) and bd.shizahd.pro (up to 1440p 2K / 2160p 4K + separate dubs) in parallel
     const [balRes, shizaRes] = await Promise.allSettled([
       info.balancerSrc
@@ -5288,7 +5292,7 @@ export class RezkaProvider implements IProvider {
             params.episode,
             params.season,
             params.translatorName,
-            Boolean(params.strictTranslatorMatch),
+            useStrictBalFirst,
             info.pageUrl
           )
         : Promise.resolve(null),
@@ -5310,6 +5314,18 @@ export class RezkaProvider implements IProvider {
     }
     if (bStream && bStream.streams.length > 0) return bStream;
     if (sStream && sStream.streams.length > 0) return sStream;
+
+    if (!params.strictTranslatorMatch && useStrictBalFirst && info.balancerSrc) {
+      const looseBal = await this.extractBalancerStream(
+        info.balancerSrc,
+        params.episode,
+        params.season,
+        params.translatorName,
+        false,
+        info.pageUrl
+      );
+      if (looseBal && looseBal.streams.length > 0) return looseBal;
+    }
 
     return null;
   }
@@ -9968,7 +9984,7 @@ export class RezkaProvider implements IProvider {
               : params.translatorId;
 
     // A specific dubbing name must never be silently overridden by another mirror's generic default track during quality upgrade
-    const genericTrRe = /^(?:дубляж|оригинал\s*\/\s*дубляж|дубляж\s*\/\s*оригинал|оригинал\s*\/\s*по\s+умолчанию|по\s+умолчанию)$/i;
+    const genericTrRe = /^(?:оригинал\s*\/\s*дубляж|дубляж\s*\/\s*оригинал|оригинал\s*\/\s*по\s+умолчанию|по\s+умолчанию)$/i;
     const hasSpecificTranslator = Boolean(params.translatorName && !genericTrRe.test(params.translatorName.trim()));
 
     const state: { best: StreamData | null } = { best: null };
@@ -10387,7 +10403,7 @@ export class RezkaProvider implements IProvider {
     const isYummyOffset = trIdNum >= 4000 && trIdNum < 5000;
     const isLordfilmOffset = trIdNum >= 5000 && trIdNum < 6000;
     const isCrossMirrorOffset = isKinogoOffset || isKinobaseOffset || isCollapsOffset || isYummyOffset || isLordfilmOffset;
-    const genericTrRe = /^(?:дубляж|оригинал\s*\/\s*дубляж|дубляж\s*\/\s*оригинал|оригинал\s*\/\s*по\s+умолчанию|по\s+умолчанию|озвучка\s*\/\s*субтитры|дубляж\s*\/\s*озвучка)$/i;
+    const genericTrRe = /^(?:оригинал\s*\/\s*дубляж|дубляж\s*\/\s*оригинал|оригинал\s*\/\s*по\s+умолчанию|по\s+умолчанию|озвучка\s*\/\s*субтитры|дубляж\s*\/\s*озвучка)$/i;
     const hasSpecificTranslator = Boolean(params.translatorName && !genericTrRe.test(params.translatorName.trim()));
     const requestedNonRuDub = Boolean(
       params.translatorName &&
