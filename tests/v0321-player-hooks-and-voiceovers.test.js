@@ -24,7 +24,7 @@ function loadTs(relPath, customElectron, customProcess, external = ['electron', 
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.33.2',
+          getVersion: () => '0.33.3',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -48,8 +48,8 @@ function loadTs(relPath, customElectron, customProcess, external = ['electron', 
 
 const { APP_VERSION } = loadTs('src/shared/constants/index.ts');
 
-test('v0.33.2 VideoPlayer and DetailsPage have NO React hooks after early return (prevents React error #310)', () => {
-  assert.equal(APP_VERSION, '0.33.2');
+test('v0.33.3 VideoPlayer and DetailsPage have NO React hooks after early return (prevents React error #310)', () => {
+  assert.equal(APP_VERSION, '0.33.3');
 
   const hookCallRe = /\buse(?:State|Effect|Memo|Callback|Ref|LayoutEffect|Context|Reducer)\s*\(/;
 
@@ -72,7 +72,7 @@ test('v0.33.2 VideoPlayer and DetailsPage have NO React hooks after early return
   );
 });
 
-test('v0.33.2 appFetch falls back to globalThis.fetch when electron.net.fetch fails with 403/503 or throws', async () => {
+test('v0.33.3 appFetch falls back to globalThis.fetch when electron.net.fetch fails with 403/503 or throws', async () => {
   const prevFetch = global.fetch;
   const prevGlobalRequire = globalThis.require;
   let netCalls = 0;
@@ -83,7 +83,7 @@ test('v0.33.2 appFetch falls back to globalThis.fetch when electron.net.fetch fa
       return new Response('ok-from-node', { status: 200 });
     };
     const mockElectron = {
-      app: { getPath: () => require('node:os').tmpdir(), getVersion: () => '0.33.2' },
+      app: { getPath: () => require('node:os').tmpdir(), getVersion: () => '0.33.3' },
       net: {
         fetch: async () => {
           netCalls++;

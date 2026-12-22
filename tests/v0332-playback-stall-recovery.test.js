@@ -30,3 +30,9 @@ test('RezkaProvider.getStream clears shizaTreeCache when forceRefresh is true', 
   const prov = fs.readFileSync(path.join(rootDir, 'src/core/providers/rezka/provider.ts'), 'utf8');
   assert.match(prov, /if\s*\(params\.forceRefresh\)\s*\{\s*this\.shizaTreeCache\.clear\(\);/);
 });
+
+test('fetchLordfilmEnrichment retries a failed ShizaHD tree and getDetails skips caching degraded results', () => {
+  const prov = fs.readFileSync(path.join(rootDir, 'src/core/providers/rezka/provider.ts'), 'utf8');
+  assert.match(prov, /extractShizaPlayerTree\(shizaEmbedUrl, pageUrl, 9000\)/);
+  assert.match(prov, /!this\.hasFreshDegradedLordfilm\(\)/);
+});

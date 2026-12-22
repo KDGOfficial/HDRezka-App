@@ -1338,7 +1338,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.33.2';
+  public version = '0.33.3';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -5560,7 +5560,11 @@ export class RezkaProvider implements IProvider {
           : Promise.resolve({ translators: [] as Translator[], seasons: undefined as Season[] | undefined, hasCleanVariant: undefined as boolean | undefined }),
       ]);
 
-      const shizaTree = shizaTreeRes.status === 'fulfilled' ? shizaTreeRes.value : null;
+      let shizaTree = shizaTreeRes.status === 'fulfilled' ? shizaTreeRes.value : null;
+      // A slow/failed ShizaHD tree would leave only the few balancer dubs (e.g. 3 of 16), so retry once with a longer timeout
+      if (shizaEmbedUrl && !shizaTree) {
+        shizaTree = await this.extractShizaPlayerTree(shizaEmbedUrl, pageUrl, 9000).catch(() => null);
+      }
       const balInfo = balInfoRes.status === 'fulfilled' ? balInfoRes.value : { translators: [] as Translator[] };
 
       const shizaTranslators: Translator[] = (shizaTree?.translators || []).map((t) => ({
@@ -9195,6 +9199,13 @@ export class RezkaProvider implements IProvider {
     };
   }
 
+  private hasFreshDegradedLordfilm(): boolean {
+    for (const e of this.lordfilmPlayerCache.values()) {
+      if (e.degraded && Date.now() - e.ts < 15 * 1000) return true;
+    }
+    return false;
+  }
+
   public async getDetails(urlOrId: string, meta?: Partial<MediaItem>): Promise<MediaDetails> {
     const cached = this.getCachedDetails(urlOrId);
     if (cached) return cached;
@@ -9217,7 +9228,8 @@ export class RezkaProvider implements IProvider {
           details &&
           !details.antiBot &&
           !hasMissingSeriesSeasons &&
-          !hasOnlyGenericTranslators
+          !hasOnlyGenericTranslators &&
+          !this.hasFreshDegradedLordfilm()
         ) {
           this.storeDetailsCache(urlOrId, details);
         }
