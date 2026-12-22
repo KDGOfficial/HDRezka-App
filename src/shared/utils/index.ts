@@ -2681,11 +2681,21 @@ export function resolveTargetHlsAudioTrackIndex(
 ): number {
   if (!Array.isArray(audioTracks) || audioTracks.length === 0) return -1;
 
+  const normalizeHlsLang = (raw?: string): VoiceoverLanguage | undefined => {
+    const code = String(raw || '').trim().toLowerCase().split(/[-_]/)[0];
+    if (!code || code === 'und' || code === 'unk' || code === 'unknown') return undefined;
+    if (code === 'ru' || code === 'rus') return 'ru';
+    if (code === 'uk' || code === 'ukr' || code === 'ua') return 'uk';
+    if (code === 'en' || code === 'eng') return 'en';
+    return 'other';
+  };
+
   const normalizeDub = (s: string) =>
     s
       .toLowerCase()
+      .replace(/^\d{1,2}\.\s*/, '')
       .replace(
-        /\s*\((?:kinogo|kinobase|hdrezka|collaps|lordfilm|hdstudio|yummyanime|anilibria|animevost|anime365|kodik|shiza|озвучка)[^)]*\)/gi,
+        /\s*\((?:kinogo|kinobase|hdrezka|collaps|lordfilm|hdstudio|yummyanime|anilibria|animevost|anime365|kodik|shiza|озвучка|rus|ru|ukr|uk|ua|eng|en|jpn|ja|ориг)[^)]*\)/gi,
         ''
       )
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
@@ -2693,12 +2703,28 @@ export function resolveTargetHlsAudioTrackIndex(
 
   const genericTrackRe = /^(?:audio|track|default|main|stereo|aac|rus|ru|eng|en|und|unknown|delete)(?:\s*\d+)?$/i;
   const want = translatorName ? normalizeDub(translatorName) : '';
+  const isBareOriginalWant = Boolean(
+    translatorName &&
+    /^(?:оригинал|original)$/i.test(translatorName.trim())
+  );
+  const wantLang =
+    translatorName && !isBareOriginalWant
+      ? detectTranslatorLanguage({ id: 0, name: translatorName })
+      : undefined;
   if (want && !genericTrackRe.test(want)) {
     let partialIdx = -1;
     for (let i = 0; i < audioTracks.length; i++) {
       const rawName = String(audioTracks[i]?.name || '').trim();
       const norm = normalizeDub(rawName);
       if (!norm || genericTrackRe.test(norm)) continue;
+      if (wantLang) {
+        const trackLang = detectTranslatorLanguage({
+          id: 0,
+          name: rawName,
+          lang: normalizeHlsLang(audioTracks[i]?.lang),
+        });
+        if (trackLang !== wantLang) continue;
+      }
       if (norm === want) return i;
       if (partialIdx === -1 && (norm.includes(want) || want.includes(norm))) {
         partialIdx = i;

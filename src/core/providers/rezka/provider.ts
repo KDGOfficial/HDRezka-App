@@ -24,6 +24,7 @@ import {
   normalizeTrailerUrl,
   cleanMirrorDisplayTitle,
   detectTranslatorLanguage,
+  resolveTargetHlsAudioTrackIndex,
   detectUnreleasedMedia,
   hasRealCleanTranslator,
   sanitizeReleaseDate,
@@ -345,9 +346,20 @@ export async function appFetch(
       }
 
       const credentialsMode = (init?.skipCookies || forceSkipCookies) ? 'omit' : 'include';
+      // Chromium's electron.net.fetch strips forbidden Fetch headers like Referer/Origin,
+      // causing embed hosts (e.g. bd.shizahd.pro) to return 404. When cookies are skipped,
+      // prefer Node's undici fetch directly so Referer/Origin headers are sent intact.
+      if ((init?.skipCookies || forceSkipCookies) && typeof globalThis.fetch === 'function') {
+        try {
+          const nodeRes = await globalThis.fetch(input, { ...init, headers });
+          if (nodeRes.ok || (nodeRes.status !== 403 && nodeRes.status < 500)) {
+            return nodeRes;
+          }
+        } catch {}
+      }
       try {
         const netRes = await electron.net.fetch(input as any, { ...init, headers, credentials: credentialsMode, cache: 'no-store' });
-        if ((netRes.status === 403 || netRes.status >= 500) && typeof globalThis.fetch === 'function') {
+        if ((netRes.status === 401 || netRes.status === 403 || netRes.status === 404 || netRes.status >= 500) && typeof globalThis.fetch === 'function') {
           try {
             const nodeRes = await globalThis.fetch(input, { ...init, headers });
             if (nodeRes.ok || nodeRes.status < netRes.status) return nodeRes;
@@ -502,6 +514,77 @@ export function parseHlsMasterVariants(playlistText: string, masterUrl: string):
     .map((v) => ({ quality: v.label, hls: v.url, mp4: v.url }));
 }
 
+function parseRawHlsAudioTracks(playlistText: string): Array<{ index: number; name: string }> {
+  if (!playlistText || !playlistText.includes('#EXT-X-MEDIA:')) return [];
+  const lines = playlistText.split(/\r?\n/);
+  let primaryGroupId: string | null = null;
+  const tracks: Array<{ index: number; name: string }> = [];
+  let idx = 0;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line.startsWith('#EXT-X-MEDIA:') || !/TYPE=AUDIO/i.test(line)) continue;
+    const groupId = line.match(/GROUP-ID="([^"]+)"/i)?.[1] || '__default__';
+    if (primaryGroupId === null) {
+      primaryGroupId = groupId;
+    } else if (groupId !== primaryGroupId) {
+      continue;
+    }
+    const rawName = (line.match(/NAME="([^"]+)"/i)?.[1] || line.match(/LANGUAGE="([^"]+)"/i)?.[1] || '').trim();
+    tracks.push({ index: idx++, name: rawName });
+  }
+  return tracks;
+}
+
+export function parseHlsMasterAudioTracks(
+  playlistText: string
+): Array<{ index: number; rawName: string; name: string }> {
+  const rawTracks = parseRawHlsAudioTracks(playlistText);
+  if (rawTracks.length === 0) return [];
+
+  const seen = new Set<string>();
+  const result: Array<{ index: number; rawName: string; name: string }> = [];
+  for (const tr of rawTracks) {
+    const cleaned = tr.name.replace(/^\d{1,2}\.\s+/, '').trim();
+    if (!cleaned) continue;
+    if (/^(?:audio|track|default|main|stereo|aac|und|unknown|delete)(?:\s*\d+)?$/i.test(cleaned)) continue;
+    if (isAdTranslatorName(cleaned) || isCamRipText(cleaned)) continue;
+    const dedupBase = cleaned
+      .replace(/\s+(?:AC3|E-?AC3|AAC|DTS|FLAC|MP3|5\.1|2\.0)$/i, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+    const lang = detectTranslatorLanguage({ id: 0, name: cleaned });
+    const key = `${lang}|${dedupBase}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ index: tr.index, rawName: tr.name, name: cleaned });
+  }
+  return result;
+}
+
+const GENERIC_VOICEOVER_TOKENS = new Set([
+  'многоголосый',
+  'двухголосый',
+  'одноголосый',
+  'дубляж',
+  'авторский',
+  'проф',
+  'люб',
+  'закадровый',
+  'полный',
+  'озвучка',
+  'перевод',
+  'студия',
+  'rus',
+  'ukr',
+  'eng',
+  'blu',
+  'ray',
+  'ac3',
+  'aac',
+]);
+
 export function matchTranslatorByName<T extends { id: number; name: string }>(
   translators: T[] | undefined,
   targetName?: string
@@ -510,6 +593,7 @@ export function matchTranslatorByName<T extends { id: number; name: string }>(
   const normalize = (s: string) =>
     s
       .toLowerCase()
+      .replace(/^\d{1,2}\.\s*/, '')
       .replace(
         /\s*\((?:kinogo|kinobase|hdrezka|collaps|lordfilm|hdstudio|yummyanime|anilibria|animevost|anime365|kodik|shiza|озвучка)[^)]*\)/gi,
         ''
@@ -518,21 +602,26 @@ export function matchTranslatorByName<T extends { id: number; name: string }>(
       .trim();
   const target = normalize(targetName);
   if (target.length < 2) return undefined;
+  const targetLang = detectTranslatorLanguage({ id: 0, name: targetName });
+  const sameLangPool = translators.filter((t) => detectTranslatorLanguage({ id: 0, name: t.name }) === targetLang);
+  if (sameLangPool.length === 0) return undefined;
 
-  const exact = translators.find((t) => normalize(t.name) === target);
+  const exact = sameLangPool.find((t) => normalize(t.name) === target);
   if (exact) return exact;
 
-  const contains = translators.find((t) => {
+  const contains = sameLangPool.find((t) => {
     const n = normalize(t.name);
     return n.length >= 3 && (n.includes(target) || target.includes(n));
   });
   if (contains) return contains;
 
-  const targetTokens = target.split(' ').filter((w) => w.length >= 3);
+  const rawTargetTokens = target.split(' ').filter((w) => w.length >= 3);
+  const specificTargetTokens = rawTargetTokens.filter((w) => !GENERIC_VOICEOVER_TOKENS.has(w));
+  const targetTokens = specificTargetTokens.length > 0 ? specificTargetTokens : rawTargetTokens;
   if (targetTokens.length === 0) return undefined;
   let best: T | undefined;
   let bestOverlap = 0;
-  for (const t of translators) {
+  for (const t of sameLangPool) {
     const tokens = normalize(t.name).split(' ').filter((w) => w.length >= 3);
     const overlap = targetTokens.filter((w) => tokens.includes(w)).length;
     if (overlap > bestOverlap) {
@@ -1214,7 +1303,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.32.1';
+  public version = '0.33.0';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -4619,6 +4708,7 @@ export class RezkaProvider implements IProvider {
       try {
         const br = await appFetch(balancerSrc, {
           headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': parentReferer },
+          skipCookies: true,
           signal: createTimeoutSignal(4500),
         });
         if (br.ok) {
@@ -4637,6 +4727,7 @@ export class RezkaProvider implements IProvider {
             };
             const er = await appFetch(`${baseUrl}/catalog-api/episodes?content-id=${movieId}`, {
               headers: apiHeaders,
+              skipCookies: true,
               signal: createTimeoutSignal(4500),
             });
             if (er.ok) {
@@ -4651,6 +4742,7 @@ export class RezkaProvider implements IProvider {
         const directApiUrl = `${parsedBalancerUrl.origin}/balancer-api/proxy/playlists/catalog-api/episodes?content-id=${movieId}`;
         const er = await appFetch(directApiUrl, {
           headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
+          skipCookies: true,
           signal: createTimeoutSignal(5000),
         });
         if (er.ok) {
@@ -4694,14 +4786,62 @@ export class RezkaProvider implements IProvider {
             ? nonAdFallback
             : [];
       if (pool.length === 0) return null;
+
+      const sourceName = parentReferer.includes('lordfilm.') ? 'Lordfilm CDN' : 'Kinobase Balancer';
+      const fetchVariantMaster = async (variant: any, reqTimeout = 4500) => {
+        const fp = String(variant?.filepath || '');
+        if (!fp) return null;
+        try {
+          const { res: mr, finalUrl } = await this.fetchWithResolvedUrl(fp, {
+            headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
+            skipCookies: true,
+            signal: createTimeoutSignal(reqTimeout),
+          } as any);
+          if (!mr.ok) return null;
+          const playlistText = await mr.text();
+          const streams = parseHlsMasterVariants(playlistText, finalUrl);
+          const rawAudioTracks = parseRawHlsAudioTracks(playlistText);
+          return { finalM3u8: finalUrl, playlistText, streams, rawAudioTracks };
+        } catch {
+          return null;
+        }
+      };
+
       if (strictTranslatorMatch && translatorName) {
         const indexedVariants = pool.map((v, idx) => ({ id: idx + 1, name: String(v?.title || '') }));
         const matched = matchTranslatorByName(indexedVariants, translatorName);
-        if (!matched) return null;
-        pool = pool.filter((_, idx) => {
-          const m = matchTranslatorByName([{ id: 1, name: String(pool[idx]?.title || '') }], translatorName);
-          return Boolean(m);
-        });
+        if (matched) {
+          pool = pool.filter((_, idx) => {
+            const m = matchTranslatorByName([{ id: 1, name: String(pool[idx]?.title || '') }], translatorName);
+            return Boolean(m);
+          });
+        } else {
+          // Variant title didn't match directly (e.g. variant is "Оригинал" with 10+ RU/UK/EN #EXT-X-MEDIA:TYPE=AUDIO tracks).
+          // Inspect up to 2 candidate multi-audio HLS master playlists in parallel for an exact audio track match.
+          const orderedCandidates = [...pool].sort((a, b) => {
+            const aRouter = String(a?.filepath || '').includes('/content-router/') ? 1 : 0;
+            const bRouter = String(b?.filepath || '').includes('/content-router/') ? 1 : 0;
+            if (aRouter !== bRouter) return bRouter - aRouter;
+            const aOrig = /оригинал/i.test(String(a?.title || '')) ? 1 : 0;
+            const bOrig = /оригинал/i.test(String(b?.title || '')) ? 1 : 0;
+            return bOrig - aOrig;
+          });
+          const probed = await Promise.all(orderedCandidates.slice(0, 2).map((v) => fetchVariantMaster(v, 4000)));
+          for (const item of probed) {
+            if (!item || item.streams.length === 0 || item.rawAudioTracks.length === 0) continue;
+            const matchedAudioIdx = resolveTargetHlsAudioTrackIndex(item.rawAudioTracks, undefined, translatorName);
+            if (matchedAudioIdx >= 0) {
+              return {
+                streams: item.streams,
+                subtitles: [],
+                audioTrackIndex: matchedAudioIdx,
+                isAlternative: true,
+                sourceName,
+              };
+            }
+          }
+          return null;
+        }
         if (pool.length === 0) return null;
       }
       const qRank = (q?: string) => {
@@ -4721,6 +4861,9 @@ export class RezkaProvider implements IProvider {
           const bMatch = matchTranslatorByName([{ id: 1, name: String(b.title || '') }], translatorName) ? 1 : 0;
           if (aMatch !== bMatch) return bMatch - aMatch;
         }
+        const aRouter = String(a?.filepath || '').includes('/content-router/') ? 1 : 0;
+        const bRouter = String(b?.filepath || '').includes('/content-router/') ? 1 : 0;
+        if (aRouter !== bRouter) return bRouter - aRouter;
         if (!requestedOtherLang) {
           const aOther = detectTranslatorLanguage({ id: 0, name: String(a.title || '') }) === 'other' ? 1 : 0;
           const bOther = detectTranslatorLanguage({ id: 0, name: String(b.title || '') }) === 'other' ? 1 : 0;
@@ -4735,17 +4878,16 @@ export class RezkaProvider implements IProvider {
 
       let finalM3u8 = filepath;
       let streams: VideoQualityStream[] = [];
-      try {
-        const { res: mr, finalUrl } = await this.fetchWithResolvedUrl(filepath, {
-          headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
-          signal: createTimeoutSignal(4500),
-        });
-        if (mr.ok) {
-          finalM3u8 = finalUrl;
-          const playlistText = await mr.text();
-          streams = parseHlsMasterVariants(playlistText, finalM3u8);
+      let audioTrackIndex: number | undefined;
+      const masterData = await fetchVariantMaster(pool[0], 4500);
+      if (masterData) {
+        finalM3u8 = masterData.finalM3u8;
+        streams = masterData.streams;
+        if (translatorName && masterData.rawAudioTracks.length > 0) {
+          const idx = resolveTargetHlsAudioTrackIndex(masterData.rawAudioTracks, undefined, translatorName);
+          if (idx >= 0) audioTrackIndex = idx;
         }
-      } catch (_) {}
+      }
 
       if (streams.length === 0) {
         streams = await this.fetchHlsMasterStreams(
@@ -4760,8 +4902,9 @@ export class RezkaProvider implements IProvider {
       return {
         streams,
         subtitles: [],
+        ...(typeof audioTrackIndex === 'number' ? { audioTrackIndex } : {}),
         isAlternative: true,
-        sourceName: parentReferer.includes('lordfilm.') ? 'Lordfilm CDN' : 'Kinobase Balancer',
+        sourceName,
       };
     } catch {
       return null;
@@ -5171,6 +5314,7 @@ export class RezkaProvider implements IProvider {
         `${uObj.origin}/balancer-api/proxy/playlists/catalog-api/episodes?content-id=${movieId}`,
         {
           headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
+          skipCookies: true,
           signal: createTimeoutSignal(timeoutMs),
         }
       );
@@ -5195,17 +5339,96 @@ export class RezkaProvider implements IProvider {
           !isCamRipText(String(v.title || '')) &&
           !isAdTranslatorName(String(v.title || ''))
       );
+
+      // Probe up to 2 representative clean variants' HLS master playlists to extract all
+      // multi-audio #EXT-X-MEDIA:TYPE=AUDIO voiceovers (RU / UK / EN) embedded in the stream.
+      const firstEpWithClean = eps.find((ep: any) =>
+        Array.isArray(ep?.episodeVariants) &&
+        ep.episodeVariants.some(
+          (v: any) =>
+            v?.filepath &&
+            !isCamRipText(String(v.streamQuality || '')) &&
+            !isCamRipText(String(v.title || '')) &&
+            !isAdTranslatorName(String(v.title || ''))
+        )
+      );
+      const probePool: any[] = Array.isArray(firstEpWithClean?.episodeVariants)
+        ? firstEpWithClean.episodeVariants.filter(
+            (v: any) =>
+              v?.filepath &&
+              !isCamRipText(String(v.streamQuality || '')) &&
+              !isCamRipText(String(v.title || '')) &&
+              !isAdTranslatorName(String(v.title || ''))
+          )
+        : cleanBalVariants;
+      const orderedProbe = [...probePool].sort((a, b) => {
+        const aRouter = String(a?.filepath || '').includes('/content-router/') ? 1 : 0;
+        const bRouter = String(b?.filepath || '').includes('/content-router/') ? 1 : 0;
+        if (aRouter !== bRouter) return bRouter - aRouter;
+        const aOrig = /оригинал/i.test(String(a?.title || '')) ? 1 : 0;
+        const bOrig = /оригинал/i.test(String(b?.title || '')) ? 1 : 0;
+        return bOrig - aOrig;
+      });
+      const uniqueProbeUrls: string[] = [];
+      for (const v of orderedProbe) {
+        const fp = String(v?.filepath || '').trim();
+        if (fp && !uniqueProbeUrls.includes(fp)) {
+          uniqueProbeUrls.push(fp);
+          if (uniqueProbeUrls.length >= 2) break;
+        }
+      }
+      const hlsTrackNames: string[] = [];
+      if (uniqueProbeUrls.length > 0) {
+        const hlsTimeout = Math.min(timeoutMs, 3200);
+        const probeResults = await Promise.allSettled(
+          uniqueProbeUrls.map(async (fp) => {
+            const mr = await appFetch(fp, {
+              headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
+              skipCookies: true,
+              signal: createTimeoutSignal(hlsTimeout),
+            });
+            if (!mr.ok) return [] as string[];
+            const m3u8 = await mr.text();
+            return parseHlsMasterAudioTracks(m3u8).map((t) => t.name);
+          })
+        );
+        for (const r of probeResults) {
+          if (r.status === 'fulfilled' && r.value.length > 0) {
+            hlsTrackNames.push(...r.value);
+          }
+        }
+      }
+
+      const normBalKey = (name: string) => {
+        const base = name.toLowerCase().replace(/\s*\([^)]*\)/g, '').trim();
+        const lang = detectTranslatorLanguage({ id: 0, name });
+        return `${lang}|${base}`;
+      };
       const seenBal = new Set<string>();
-      const balTranslators = cleanBalVariants
-        .map((v) => String(v.title || '').trim())
-        .filter((name) => {
-          if (!name) return false;
-          const key = name.toLowerCase();
-          if (seenBal.has(key)) return false;
-          seenBal.add(key);
-          return true;
-        })
-        .map((name, idx) => ({ id: idx + 1, name, premium: false, camrip: false }));
+      const collectedNames: string[] = [];
+      for (const name of hlsTrackNames) {
+        const clean = name.trim();
+        if (!clean) continue;
+        const key = normBalKey(clean);
+        if (seenBal.has(key)) continue;
+        seenBal.add(key);
+        collectedNames.push(clean);
+      }
+      for (const v of cleanBalVariants) {
+        const name = String(v.title || '').trim();
+        if (!name) continue;
+        if (collectedNames.length > 0 && /^default$/i.test(name)) continue;
+        const key = normBalKey(name);
+        if (seenBal.has(key)) continue;
+        seenBal.add(key);
+        collectedNames.push(name);
+      }
+      const balTranslators = collectedNames.map((name, idx) => ({
+        id: idx + 1,
+        name,
+        premium: false,
+        camrip: false,
+      }));
       return {
         translators: balTranslators,
         seasons: parsedSeasons.length > 0 ? parsedSeasons : undefined,
@@ -9942,7 +10165,11 @@ export class RezkaProvider implements IProvider {
     const isGenericSingle =
       primary.length === 1 && /\/ Оригинал|^Дубляж$|^Оригинал \/ По умолчанию$/i.test(primary[0].name.trim());
     const base = isGenericSingle && cleanSecondary.length > 0 ? [] : [...primary];
-    const norm = (s: string) => s.toLowerCase().replace(/\s*\([^)]*\)/g, '').trim();
+    const norm = (s: string) => {
+      const baseName = s.toLowerCase().replace(/\s*\([^)]*\)/g, '').trim();
+      const lang = detectTranslatorLanguage({ id: 0, name: s });
+      return `${lang}|${baseName}`;
+    };
     const existingNames = new Set(base.map((t) => norm(t.name)));
     const existingIds = new Set(base.map((t) => t.id));
 

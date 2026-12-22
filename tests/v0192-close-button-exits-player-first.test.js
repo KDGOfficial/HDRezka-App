@@ -20,7 +20,7 @@ function loadTsModule(relPath) {
   return mod.exports;
 }
 
-test('v0.32.1 VideoPlayer handleWindowClose closes player instead of exiting app', () => {
+test('v0.33.0 VideoPlayer handleWindowClose closes player instead of exiting app', () => {
   const vpSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/VideoPlayer.tsx'), 'utf8');
   const match = vpSrc.match(/const handleWindowClose\s*=\s*\(\)\s*=>\s*\{([\s\S]*?)\};/);
   assert.ok(match, 'handleWindowClose must exist in VideoPlayer.tsx');
@@ -28,7 +28,7 @@ test('v0.32.1 VideoPlayer handleWindowClose closes player instead of exiting app
   assert.doesNotMatch(match[1], /window\.api\?\.close/);
 });
 
-test('v0.32.1 TitleBar handleClose closes player first if open, otherwise closes app', () => {
+test('v0.33.0 TitleBar handleClose closes player first if open, otherwise closes app', () => {
   const tbSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/TitleBar.tsx'), 'utf8');
   const match = tbSrc.match(/const handleClose\s*=\s*\(\)\s*=>\s*\{([\s\S]*?)\};/);
   assert.ok(match, 'handleClose must exist in TitleBar.tsx');
@@ -38,12 +38,12 @@ test('v0.32.1 TitleBar handleClose closes player first if open, otherwise closes
   assert.match(match[1], /window\.api\?\.close\(\)/);
 });
 
-test('v0.32.1 APP_VERSION and whatsNew translations are synced for ru, uk, en', () => {
+test('v0.33.0 APP_VERSION and whatsNew translations are synced for ru, uk, en', () => {
   const { APP_VERSION } = loadTsModule('src/shared/constants/index.ts');
-  assert.equal(APP_VERSION, '0.32.1');
+  assert.equal(APP_VERSION, '0.33.0');
 
   const { translations } = loadTsModule('src/renderer/i18n/translations.ts');
   for (const loc of ['ru', 'uk', 'en']) {
-    assert.match(translations[loc].whatsNew.f5_title, /0\.32\.1/);
+    assert.match(translations[loc].whatsNew.f5_title, /0\.33\.0/);
   }
 });
