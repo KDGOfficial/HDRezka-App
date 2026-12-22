@@ -350,9 +350,10 @@ export function createMainWindow(): BrowserWindow {
     }
 
     if (url.includes('shizahd.pro') || url.includes('lordfilm.org')) {
+      const isShizaIframe = url.includes('shizahd.pro/iframe/');
       const origin = url.includes('shizahd.pro') ? 'https://bd.shizahd.pro' : 'https://lordfilm.org';
-      details.requestHeaders['Referer'] = `${origin}/`;
-      if (!isImage) details.requestHeaders['Origin'] = origin;
+      details.requestHeaders['Referer'] = isShizaIframe ? 'https://lordfilm.org/' : `${origin}/`;
+      if (!isImage && details.method === 'POST') details.requestHeaders['Origin'] = origin;
       else delete details.requestHeaders['Origin'];
       details.requestHeaders['User-Agent'] = BROWSER_USER_AGENT;
       return callback({ requestHeaders: details.requestHeaders });

@@ -345,7 +345,21 @@ export async function appFetch(
       }
 
       const credentialsMode = (init?.skipCookies || forceSkipCookies) ? 'omit' : 'include';
-      return await electron.net.fetch(input as any, { ...init, headers, credentials: credentialsMode, cache: 'no-store' });
+      try {
+        const netRes = await electron.net.fetch(input as any, { ...init, headers, credentials: credentialsMode, cache: 'no-store' });
+        if ((netRes.status === 403 || netRes.status >= 500) && typeof globalThis.fetch === 'function') {
+          try {
+            const nodeRes = await globalThis.fetch(input, { ...init, headers });
+            if (nodeRes.ok || nodeRes.status < netRes.status) return nodeRes;
+          } catch {}
+        }
+        return netRes;
+      } catch (err) {
+        if (typeof globalThis.fetch === 'function') {
+          return await globalThis.fetch(input, { ...init, headers });
+        }
+        throw err;
+      }
     }
     if (capHttp) {
       return await capacitorNativeFetch(urlStr, init, capHttp);
@@ -1200,7 +1214,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.32.0';
+  public version = '0.32.1';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -4801,6 +4815,7 @@ export class RezkaProvider implements IProvider {
           subaction: 'search',
           story,
         }).toString(),
+        skipCookies: true,
         signal: createTimeoutSignal(timeoutMs),
       });
       if (!res.ok) return null;
@@ -4927,6 +4942,7 @@ export class RezkaProvider implements IProvider {
         try {
           const res = await appFetch(url, {
             headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': referer },
+            skipCookies: true,
             signal: createTimeoutSignal(reqTimeout),
           });
           if (res.ok) return res;
@@ -5238,6 +5254,7 @@ export class RezkaProvider implements IProvider {
     try {
       const res = await appFetch(pageUrl, {
         headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': 'https://lordfilm.org/' },
+        skipCookies: true,
         signal: createTimeoutSignal(timeoutMs),
       });
       if (!res.ok) return null;

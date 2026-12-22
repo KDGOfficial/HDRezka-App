@@ -1916,6 +1916,42 @@ export const VideoPlayer: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isPlaying, isMuted, volume, activeMenu, isUiLocked, isPinned, videoFit, t, customHotkeys, mediaDetails, seasonId, episodeId]);
 
+  const nextTarget = getNextEpisodeTarget(mediaDetails?.seasons, seasonId, episodeId);
+
+  // Silently prefetch the next episode's stream with the exact same voiceover (at start & re-warm near episode end before 5-min cache TTL expires)
+  const nearEpisodeEnd = duration > 120 && duration - currentTime <= 90;
+  useEffect(() => {
+    if (!isOpen || !isPlaying || isLoading || error || !mediaDetails || !nextTarget || !window.api?.getStream) return;
+    const tr = mediaDetails.translators?.find((item) => item.id === translatorId);
+    const effectiveTrName = tr?.name || activeTranslatorNameRef.current;
+    const prefetchKey = `${mediaDetails.id}|${translatorId}|${effectiveTrName || ''}|${nextTarget.seasonId}|${nextTarget.episodeId}`;
+    const prev = prefetchedNextRef.current;
+    const isFresh = Boolean(prev && prev.key === prefetchKey && Date.now() - prev.ts < 4 * 60 * 1000);
+    if (isFresh) return;
+    const delayMs = nearEpisodeEnd ? 500 : 6000;
+    const timer = setTimeout(() => {
+      const latest = prefetchedNextRef.current;
+      if (latest && latest.key === prefetchKey && Date.now() - latest.ts < 4 * 60 * 1000) return;
+      prefetchedNextRef.current = { key: prefetchKey, ts: Date.now() };
+      window.api
+        ?.getStream({
+          mediaId: mediaDetails.id,
+          translatorId,
+          season: nextTarget.seasonId,
+          episode: nextTarget.episodeId,
+          isCamRip: tr?.camrip,
+          isAds: tr?.ads,
+          isDirector: tr?.director,
+          title: mediaDetails.title,
+          origTitle: mediaDetails.origTitle,
+          year: mediaDetails.year,
+          translatorName: effectiveTrName,
+        })
+        .catch(() => {});
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [isOpen, isPlaying, isLoading, error, mediaDetails?.id, translatorId, nextTarget?.seasonId, nextTarget?.episodeId, nearEpisodeEnd]);
+
   if (!isOpen) return null;
 
   const togglePlay = () => {
@@ -2081,42 +2117,6 @@ export const VideoPlayer: React.FC = () => {
     switchEpisode(targetSeasonId, targetEpisodeId);
     setActiveMenu('none');
   };
-
-  const nextTarget = getNextEpisodeTarget(mediaDetails?.seasons, seasonId, episodeId);
-
-  // Silently prefetch the next episode's stream with the exact same voiceover (at start & re-warm near episode end before 5-min cache TTL expires)
-  const nearEpisodeEnd = duration > 120 && duration - currentTime <= 90;
-  useEffect(() => {
-    if (!isOpen || !isPlaying || isLoading || error || !mediaDetails || !nextTarget || !window.api?.getStream) return;
-    const tr = mediaDetails.translators?.find((item) => item.id === translatorId);
-    const effectiveTrName = tr?.name || activeTranslatorNameRef.current;
-    const prefetchKey = `${mediaDetails.id}|${translatorId}|${effectiveTrName || ''}|${nextTarget.seasonId}|${nextTarget.episodeId}`;
-    const prev = prefetchedNextRef.current;
-    const isFresh = Boolean(prev && prev.key === prefetchKey && Date.now() - prev.ts < 4 * 60 * 1000);
-    if (isFresh) return;
-    const delayMs = nearEpisodeEnd ? 500 : 6000;
-    const timer = setTimeout(() => {
-      const latest = prefetchedNextRef.current;
-      if (latest && latest.key === prefetchKey && Date.now() - latest.ts < 4 * 60 * 1000) return;
-      prefetchedNextRef.current = { key: prefetchKey, ts: Date.now() };
-      window.api
-        ?.getStream({
-          mediaId: mediaDetails.id,
-          translatorId,
-          season: nextTarget.seasonId,
-          episode: nextTarget.episodeId,
-          isCamRip: tr?.camrip,
-          isAds: tr?.ads,
-          isDirector: tr?.director,
-          title: mediaDetails.title,
-          origTitle: mediaDetails.origTitle,
-          year: mediaDetails.year,
-          translatorName: effectiveTrName,
-        })
-        .catch(() => {});
-    }, delayMs);
-    return () => clearTimeout(timer);
-  }, [isOpen, isPlaying, isLoading, error, mediaDetails?.id, translatorId, nextTarget?.seasonId, nextTarget?.episodeId, nearEpisodeEnd]);
 
   const handleNextEpisode = () => {
     if (!nextTarget) return;

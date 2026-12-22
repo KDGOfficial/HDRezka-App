@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.32.0',
+          getVersion: () => '0.32.1',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -50,8 +50,8 @@ function loadTs(relPath) {
 const { handleFullscreenEscapeInput } = loadTs('src/main/window.ts');
 const { APP_VERSION } = loadTs('src/shared/constants/index.ts');
 
-test('v0.32.0 handleFullscreenEscapeInput exits fullscreen and swallows Escape only when fullscreen', () => {
-  assert.equal(APP_VERSION, '0.32.0');
+test('v0.32.1 handleFullscreenEscapeInput exits fullscreen and swallows Escape only when fullscreen', () => {
+  assert.equal(APP_VERSION, '0.32.1');
 
   let prevented = 0;
   let fullScreenArgs = [];
@@ -136,7 +136,7 @@ test('v0.32.0 handleFullscreenEscapeInput exits fullscreen and swallows Escape o
   assert.equal(prevented, 2);
 });
 
-test('v0.32.0 main process, VideoPlayer, and TrailerModal guard Escape against fullscreen-exit race', () => {
+test('v0.32.1 main process, VideoPlayer, and TrailerModal guard Escape against fullscreen-exit race', () => {
   const windowSrc = fs.readFileSync(path.join(rootDir, 'src/main/window.ts'), 'utf8');
   const mainSrc = fs.readFileSync(path.join(rootDir, 'src/main/main.ts'), 'utf8');
   const vpSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/components/VideoPlayer.tsx'), 'utf8');

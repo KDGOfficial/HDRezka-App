@@ -24,7 +24,7 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.32.0',
+          getVersion: () => '0.32.1',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -49,8 +49,8 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
 const { RezkaProvider } = loadTs('src/core/providers/rezka/provider.ts');
 const { APP_VERSION, OPEN_MIRROR_SEEDS } = loadTs('src/shared/constants/index.ts');
 
-test('v0.32.0 registers mover.uz in OPEN_MIRROR_SEEDS, mirrors.json, and CDN header rules', () => {
-  assert.equal(APP_VERSION, '0.32.0');
+test('v0.32.1 registers mover.uz in OPEN_MIRROR_SEEDS, mirrors.json, and CDN header rules', () => {
+  assert.equal(APP_VERSION, '0.32.1');
   assert.ok(OPEN_MIRROR_SEEDS.includes('https://mover.uz'));
 
   const mirrorsJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'mirrors.json'), 'utf8'));
@@ -66,7 +66,7 @@ test('v0.32.0 registers mover.uz in OPEN_MIRROR_SEEDS, mirrors.json, and CDN hea
   assert.match(proxyJava, /lower\.contains\("mover\.uz"\)/);
 });
 
-test('v0.32.0 decodeMoverPlayerjsFile decodes #2 Playerjs config into sorted MP4 streams without ads', () => {
+test('v0.32.1 decodeMoverPlayerjsFile decodes #2 Playerjs config into sorted MP4 streams without ads', () => {
   const provider = new RezkaProvider('https://mover.uz', ['https://mover.uz']);
   const sample =
     '#2eyJpZCI6InBsYXllciIsImF1dG9wbGF5IjpmYWxzZSwiZHVyYXRpb24iOjYxMjcsImVtYmVkIjoiaHR0cHM6Ly9tb3Zlci51ei92aWRlby9lbWJlZC9XeXVMT3BSNSIsImZpbGUiOiJbMzYwcF1odHR//bTVDfSphJUZTQUAtN19mZVheSDJacU1MwczovL3YubW92ZXIudXovV3l1TE9wUjVfbS5tcDQsWzcyMHBdaHR0cHM6Ly9//R1ItdFQjUG12dVlofXFiLkM5KTUmQD132Lm1vdmVyLnV6L1d5dUxPcFI1X2gubXA0IiwicG9pbnRzIjpbXSwicG9zdGVyIjoiaHR0cHM6Ly9pLm1vdmVyLnV6L//cGZfZFlNIUV3e0hLN31Xai11Jil5TjNe1d5dUxPcFI1X2gyLmpwZz8xNzk3ODQ3MjA3IiwidGl0bGUiOiJcdTA0MjNcdTA0MzFcdTA0MzhcdTA0NDJcdTA0NGMgXHUwNDFhXHUwNDMwXHUwNDQxXHUwNDQyXHUwNDQwXHUwNDNlIHwgXHUwNDI0XHUwNDM4XHUwNDNiXHUw//R1Q4bUt4NFVjWnA5K01TN0hnXVs1al9RNDRjXHUwNDNjIDIwMjYiLCJ1cmwiOiJodHRwczovL21vdmVyLnV6L3dhdGNoL1d5dUxPcFI1IiwidmFycyI6eyJ2aWRlb19jb2RlIjoiV3l1TE9wUjUifSwidGh1bWJuYWlscyI6Imh0dHBzOi8vaS5tb3Zlci51ei9XeXVMT3BSNV90a//a0BOX0IyWndLNiYpRWRTc35SLHpdSi1oC53ZWJ2dHQiLCJoaWRlX25leHRfcGxheWxpc3RfdmlkZW9fYnV0dG9uIjp0cnVlLCJoaWRlX3ByZXZpb3VzX3BsYXlsaXN0X3ZpZGVvX2J1dHRvbiI6dHJ1ZSwicHJlcm9sbCI6IlBsYXllcmpzWWFuZGV4Q29uZmlnW3lhbmRleF0ifQ==';
@@ -80,7 +80,7 @@ test('v0.32.0 decodeMoverPlayerjsFile decodes #2 Playerjs config into sorted MP4
   assert.deepEqual(provider.decodeMoverPlayerjsFile('invalid'), []);
 });
 
-test('v0.32.0 mover.uz mirror check, catalog, short-clip filtering, search, details, and stream playback', async () => {
+test('v0.32.1 mover.uz mirror check, catalog, short-clip filtering, search, details, and stream playback', async () => {
   const provider = new RezkaProvider('https://mover.uz', ['https://mover.uz']);
   provider.fetchLordfilmEnrichment = async () => null;
   provider.fetchKinogoEnrichment = async () => null;
@@ -150,7 +150,7 @@ test('v0.32.0 mover.uz mirror check, catalog, short-clip filtering, search, deta
   }
 });
 
-test('v0.32.0 fast catalog skips retired kinobase.org, deduplicates/caches requests, and CatalogPage prefetches next page', async () => {
+test('v0.32.1 fast catalog skips retired kinobase.org, deduplicates/caches requests, and CatalogPage prefetches next page', async () => {
   const provider = new RezkaProvider('http://hdstudio.org', ['http://hdstudio.org', 'https://kinogo.biz']);
   const hitUrls = [];
   let kinogoHits = 0;
