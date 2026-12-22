@@ -24,7 +24,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.33.4',
+          getVersion: () => '0.33.5',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -266,9 +266,16 @@ test('VideoPlayer, usePlayerStore, DetailsPage, and StreamProxyServer wire failo
   assert.match(vp, /s\.quality\s*!==\s*currentQuality/);
   assert.match(vp, /failedStreamUrlsRef\.current\.clear\(\);\s*\n\s*\},\s*\[mediaDetails\?\.id,\s*seasonId,\s*episodeId,\s*translatorId\]\)/);
   assert.match(vp, /skipShiza:\s*isShizaOrOkcdn/);
+  assert.match(vp, /onStalled=/, 'VideoPlayer must handle HTML5 video stalled events');
+  assert.match(vp, /video\.addEventListener\('playing',\s*onPlayingClearWatchdog/, 'startupStallTimer must only clear on playing, not before resume seek');
   assert.match(store, /filterAllowedLanguageTranslators/);
-  assert.match(store, /skipShiza/);
+  assert.match(store, /shizaBlockedInSession/);
+  assert.match(store, /skipShiza:\s*effectiveSkipShiza/);
   assert.match(details, /filterAllowedLanguageTranslators/);
+  const constants = loadTs('src/shared/constants/index.ts');
+  const mirrorsJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'mirrors.json'), 'utf8'));
+  assert.equal(constants.OPEN_MIRROR_SEEDS[0], 'https://kinogo.film', 'Fast captcha-free mirror must lead OPEN_MIRROR_SEEDS');
+  assert.equal(mirrorsJson.mirrors[0], 'https://kinogo.film', 'Fast captcha-free mirror must lead mirrors.json');
   assert.doesNotMatch(
     proxy,
     /shizahd\.pro[\s\S]{0,200}setRequestProperty\("Origin"/,

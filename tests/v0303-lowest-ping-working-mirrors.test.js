@@ -24,7 +24,7 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.33.4',
+          getVersion: () => '0.33.5',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -53,8 +53,8 @@ const {
 } = loadTs('src/core/providers/rezka/provider.ts');
 const { APP_VERSION } = loadTs('src/shared/constants/index.ts');
 
-test('v0.33.4 sortWorkingMirrorsByLatency picks strictly lowest-ping working mirror and filters out non-working ones', () => {
-  assert.equal(APP_VERSION, '0.33.4');
+test('v0.33.5 sortWorkingMirrorsByLatency picks strictly lowest-ping working mirror and filters out non-working ones', () => {
+  assert.equal(APP_VERSION, '0.33.5');
 
   const isRezkaOpen = (url) => !url.includes('kinogo.') && !url.includes('hdstudio.') && !url.includes('kinobase.');
   const statuses = [
@@ -94,7 +94,7 @@ test('v0.33.4 sortWorkingMirrorsByLatency picks strictly lowest-ping working mir
   );
 });
 
-test('v0.33.4 isBrokenMirrorHtml and checkMirrors reject error/parked/empty-shell/redirected/bad-JSON mirrors', async () => {
+test('v0.33.5 isBrokenMirrorHtml and checkMirrors reject error/parked/empty-shell/redirected/bad-JSON mirrors', async () => {
   assert.equal(isBrokenMirrorHtml('<html><title>Ошибка доступа (105)</title><body>rezka</body></html>'), true);
   assert.equal(isBrokenMirrorHtml('<html><title>502 Bad Gateway</title><body>kinogo</body></html>'), true);
   assert.equal(isBrokenMirrorHtml('<html><body>Доступ к информационному ресурсу ограничен</body></html>'), true);
@@ -176,7 +176,7 @@ test('v0.33.4 isBrokenMirrorHtml and checkMirrors reject error/parked/empty-shel
   }
 });
 
-test('v0.33.4 pruneProtectedMirrors and selectBestMirror always switch from slow activeMirror to lowest-ping working mirror', async () => {
+test('v0.33.5 pruneProtectedMirrors and selectBestMirror always switch from slow activeMirror to lowest-ping working mirror', async () => {
   const provider = new RezkaProvider('https://rezka.ac', [
     'https://rezka.ac',
     'https://kinogo.biz',
@@ -216,7 +216,7 @@ test('v0.33.4 pruneProtectedMirrors and selectBestMirror always switch from slow
   }
 });
 
-test('v0.33.4 mobileApi checkMirrors picks lowest ping and setActiveMirror blocks non-working mirrors', async () => {
+test('v0.33.5 mobileApi checkMirrors picks lowest ping and setActiveMirror blocks non-working mirrors', async () => {
   const prevWin = global.window;
   const prevDoc = global.document;
   const prevLocalStorage = global.localStorage;
@@ -277,7 +277,7 @@ test('v0.33.4 mobileApi checkMirrors picks lowest ping and setActiveMirror block
   }
 });
 
-test('v0.33.4 cross-mirror enrichment merges voiceovers from HDStudio/Collaps, Kinogo, Rezka Open, and Lordfilm and routes 5000+ dubs directly', async () => {
+test('v0.33.5 cross-mirror enrichment merges voiceovers from HDStudio/Collaps, Kinogo, Rezka Open, and Lordfilm and routes 5000+ dubs directly', async () => {
   const provider = new RezkaProvider('http://hdstudio.org', [
     'http://hdstudio.org',
     'https://kinogo.biz',
@@ -430,7 +430,7 @@ test('v0.33.4 cross-mirror enrichment merges voiceovers from HDStudio/Collaps, K
   }
 });
 
-test('v0.33.4 Desktop Electron IPC handlers enforce lowest-ping CHECK_MIRRORS, clean GET_SETTINGS, and strict SET_ACTIVE_MIRROR', async () => {
+test('v0.33.5 Desktop Electron IPC handlers enforce lowest-ping CHECK_MIRRORS, clean GET_SETTINGS, and strict SET_ACTIVE_MIRROR', async () => {
   const os = require('node:os');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hdrezka-ipc-mirrors-'));
   const handlers = new Map();
@@ -466,7 +466,7 @@ test('v0.33.4 Desktop Electron IPC handlers enforce lowest-ping CHECK_MIRRORS, c
           name: 'hdrezka-desktop',
           getPath: () => tmpDir,
           getName: () => 'HDREZKA',
-          getVersion: () => '0.33.4',
+          getVersion: () => '0.33.5',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -566,7 +566,7 @@ test('v0.33.4 Desktop Electron IPC handlers enforce lowest-ping CHECK_MIRRORS, c
   }
 });
 
-test('v0.33.4 Desktop startup, SettingsPage, and useSettingsStore preserve pruned lowest-ping mirrors while keeping anime pool visible', () => {
+test('v0.33.5 Desktop startup, SettingsPage, and useSettingsStore preserve pruned lowest-ping mirrors while keeping anime pool visible', () => {
   const mainSrc = fs.readFileSync(path.join(rootDir, 'src/main/main.ts'), 'utf8');
   const ipcSrc = fs.readFileSync(path.join(rootDir, 'src/main/ipc/index.ts'), 'utf8');
   const settingsSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/pages/SettingsPage.tsx'), 'utf8');

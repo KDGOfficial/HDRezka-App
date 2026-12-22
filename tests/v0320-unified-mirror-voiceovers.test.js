@@ -23,7 +23,7 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.33.4',
+          getVersion: () => '0.33.5',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -48,8 +48,8 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
 const { RezkaProvider } = loadTs('src/core/providers/rezka/provider.ts');
 const { APP_VERSION } = loadTs('src/shared/constants/index.ts');
 
-test('v0.33.4 extractCanonicalMediaId prevents hdstudio /15-1-0-45 vs /15-1-0-4 detailsCache collisions', () => {
-  assert.equal(APP_VERSION, '0.33.4');
+test('v0.33.5 extractCanonicalMediaId prevents hdstudio /15-1-0-45 vs /15-1-0-4 detailsCache collisions', () => {
+  assert.equal(APP_VERSION, '0.33.5');
 
   const provider = new RezkaProvider('http://hdstudio.org', ['http://hdstudio.org']);
   const idA = provider.extractCanonicalMediaId('http://hdstudio.org/serial/vo_vse_tjazhkie/15-1-0-45');
@@ -78,7 +78,7 @@ test('v0.33.4 extractCanonicalMediaId prevents hdstudio /15-1-0-45 vs /15-1-0-4 
   assert.equal(cachedB, null, 'Game of Thrones must never hit Breaking Bad detailsCache');
 });
 
-test('v0.33.4 fetchLordfilmEnrichment merges ShizaHD and balancer-api in parallel and drops standalone Default', async () => {
+test('v0.33.5 fetchLordfilmEnrichment merges ShizaHD and balancer-api in parallel and drops standalone Default', async () => {
   const prevFetch = global.fetch;
   try {
     global.fetch = async (url) => {
@@ -157,7 +157,7 @@ test('v0.33.4 fetchLordfilmEnrichment merges ShizaHD and balancer-api in paralle
   }
 });
 
-test('v0.33.4 fetchRezkaOpenEnrichment extracts balancer-api/iframe voiceovers from rezka.ac', async () => {
+test('v0.33.5 fetchRezkaOpenEnrichment extracts balancer-api/iframe voiceovers from rezka.ac', async () => {
   const prevFetch = global.fetch;
   try {
     global.fetch = async (url) => {
@@ -209,7 +209,7 @@ test('v0.33.4 fetchRezkaOpenEnrichment extracts balancer-api/iframe voiceovers f
   }
 });
 
-test('v0.33.4 unified voiceover routing switches mirrors automatically per chosen translator', async () => {
+test('v0.33.5 unified voiceover routing switches mirrors automatically per chosen translator', async () => {
   const provider = new RezkaProvider('http://hdstudio.org', ['http://hdstudio.org']);
   const called = [];
 

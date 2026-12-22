@@ -60,6 +60,8 @@ interface PlayerState {
 }
 
 let playRequestSeq = 0;
+// Remember when ShizaHD / OKCDN / VKUser is blocked or stalling on the user's ISP so subsequent episodes skip it immediately
+let shizaBlockedInSession = false;
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
   isOpen: false,
@@ -85,6 +87,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   openPlayer: async ({ details, translatorId, seasonId, episodeId, startTime, silentResume = false, forceRefresh = false, skipShiza = false }) => {
     const seq = ++playRequestSeq;
+    if (skipShiza) shizaBlockedInSession = true;
+    const effectiveSkipShiza = Boolean(skipShiza || shizaBlockedInSession);
     const explicitStart = typeof startTime === 'number' && Number.isFinite(startTime) ? Math.max(0, startTime) : 0;
     const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
     const filteredTranslators = filterAllowedLanguageTranslators(details.translators, {
@@ -177,7 +181,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         year: details.year,
         translatorName: tr?.name || resolvedTranslatorName,
         forceRefresh,
-        skipShiza,
+        skipShiza: effectiveSkipShiza,
       });
 
       const [resumed, stream] = await Promise.all([progressPromise, streamPromise]);

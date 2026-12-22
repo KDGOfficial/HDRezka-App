@@ -1,7 +1,7 @@
 import { UserSettings, HotkeysConfig, SubtitleStyle, UpdateTier } from '../types';
 
 export const APP_NAME = 'HDREZKA';
-export const APP_VERSION = '0.33.4';
+export const APP_VERSION = '0.33.5';
 export const GITHUB_REPO = 'KDGOfficial/HDRezka-App';
 export const GITHUB_RELEASES_LATEST_URL = 'https://github.com/KDGOfficial/HDRezka-App/releases/latest';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/HDRezkaPC';
@@ -32,12 +32,12 @@ export function isCamRipText(text?: string): boolean {
 }
 
 export const OPEN_MIRROR_SEEDS = [
-  'https://rezka.ac',
-  'https://rezka.ai',
   'https://kinogo.film',
   'https://kinogo.biz',
   'http://hdstudio.org',
   'https://mover.uz',
+  'https://rezka.ac',
+  'https://rezka.ai',
 ];
 
 /** Former open mirrors now behind captcha/dead: kept in the background pool and auto-restored once they answer cleanly. */
@@ -294,7 +294,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     checkUpdatesOnStart: true,
     autoInstallMinorUpdates: true,
     updateChannel: 'stable',
-    activeMirror: 'https://rezka.ac',
+    activeMirror: 'https://kinogo.film',
     mirrors: DEFAULT_MIRRORS,
     requestTimeoutMs: 25000,
   },

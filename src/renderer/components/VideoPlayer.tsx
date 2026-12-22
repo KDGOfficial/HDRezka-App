@@ -1300,6 +1300,69 @@ export const VideoPlayer: React.FC = () => {
     failedStreamUrlsRef.current.clear();
   }, [mediaDetails?.id, seasonId, episodeId, translatorId]);
 
+  // Mid-playback / post-seek buffering watchdog: never spin forever if a CDN stalls after resume seek (e.g. 05:47)
+  useEffect(() => {
+    if (!isOpen || !isBuffering || isLoading || error || !currentStreamUrl) return;
+    const video = videoRef.current;
+    if (!video || video.paused) return;
+    const snapshotTime = video.currentTime;
+    const isShizaOrOkcdn = /shizahd\.pro|okcdn\.ru|vkuser\.net/i.test(currentStreamUrl);
+    const stallMs = isShizaOrOkcdn ? 8000 : 10000;
+    const timer = setTimeout(() => {
+      const v = videoRef.current;
+      if (!v || v.paused || !usePlayerStore.getState().isOpen) return;
+      // Playback actually progressed while waiting -> not stuck
+      if (Math.abs(v.currentTime - snapshotTime) > 0.35 && v.readyState >= 3) {
+        setIsBuffering(false);
+        return;
+      }
+      failedStreamUrlsRef.current.add(currentStreamUrl);
+      const altStream = streamData?.streams?.find((s) => {
+        const candidate = s.hls || s.mp4;
+        return Boolean(
+          candidate &&
+            s.quality !== currentQuality &&
+            !failedStreamUrlsRef.current.has(candidate)
+        );
+      });
+      if (altStream) {
+        showToast(t.player.switchingBackupStream);
+        setQuality(altStream.quality, v.currentTime || initialTime);
+        return;
+      }
+      const refreshKey = `${mediaDetails?.id || ''}|${seasonId || 0}|${episodeId || 0}|${translatorId}`;
+      if (mediaDetails && autoRefreshKeyRef.current !== refreshKey) {
+        autoRefreshKeyRef.current = refreshKey;
+        if (hlsRef.current) {
+          hlsRef.current.destroy();
+          hlsRef.current = null;
+        }
+        showToast(t.player.switchingBackupCdn);
+        usePlayerStore
+          .getState()
+          .openPlayer({
+            details: mediaDetails,
+            translatorId,
+            seasonId,
+            episodeId,
+            startTime: v.currentTime || initialTime,
+            silentResume: true,
+            forceRefresh: true,
+            skipShiza: isShizaOrOkcdn,
+          })
+          .catch(() => {});
+        return;
+      }
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+      setIsBuffering(false);
+      usePlayerStore.setState({ error: t.player.errorLoadStream });
+    }, stallMs);
+    return () => clearTimeout(timer);
+  }, [isOpen, isBuffering, isLoading, error, currentStreamUrl, currentQuality, mediaDetails, seasonId, episodeId, translatorId]);
+
   useEffect(() => {
     if (!isOpen) {
       announcedStreamRef.current = null;
@@ -1418,10 +1481,10 @@ export const VideoPlayer: React.FC = () => {
       }
     };
 
-    const onCanPlayClearWatchdog = () => {
+    const onPlayingClearWatchdog = () => {
       clearStartupWatchdogs();
     };
-    video.addEventListener('canplay', onCanPlayClearWatchdog, { once: true });
+    video.addEventListener('playing', onPlayingClearWatchdog, { once: true });
 
     const stepDownHlsLevel = (): boolean => {
       const hls = hlsRef.current;
@@ -1446,8 +1509,9 @@ export const VideoPlayer: React.FC = () => {
       }, 8000);
     }
 
+    const isInitialShizaOrOkcdn = /shizahd\.pro|okcdn\.ru|vkuser\.net/i.test(currentStreamUrl || '');
     startupStallTimer = setTimeout(() => {
-      if (cleanedUp || video.readyState >= 2) return;
+      if (cleanedUp || (video.readyState >= 3 && !video.paused)) return;
       const refreshKey = `${mediaDetails?.id || ''}|${seasonId || 0}|${episodeId || 0}|${translatorId}`;
       if (mediaDetails && autoRefreshKeyRef.current !== refreshKey) {
         autoRefreshKeyRef.current = refreshKey;
@@ -1455,7 +1519,7 @@ export const VideoPlayer: React.FC = () => {
           hlsRef.current.destroy();
           hlsRef.current = null;
         }
-        const isShizaOrOkcdn = /shizahd\.pro|okcdn\.ru|vkuser\.net/i.test(currentStreamUrl || '');
+        showToast(t.player.switchingBackupCdn);
         usePlayerStore
           .getState()
           .openPlayer({
@@ -1466,7 +1530,7 @@ export const VideoPlayer: React.FC = () => {
             startTime: video.currentTime || startSec,
             silentResume: true,
             forceRefresh: true,
-            skipShiza: isShizaOrOkcdn,
+            skipShiza: isInitialShizaOrOkcdn,
           })
           .catch(() => {});
         return;
@@ -1479,7 +1543,7 @@ export const VideoPlayer: React.FC = () => {
       usePlayerStore.setState({
         error: t.player.errorLoadStream,
       });
-    }, 16000);
+    }, isInitialShizaOrOkcdn ? 8000 : 14000);
 
     const initPlayback = async () => {
       const useAndroidProxy = isCapacitorNative();
@@ -1823,7 +1887,6 @@ export const VideoPlayer: React.FC = () => {
         video.src = resolvedMainUrl;
         onNativeLoadedMetadata = () => {
           if (cleanedUp) return;
-          if (video.readyState >= 2) clearStartupWatchdogs();
           const dur = video.duration;
           const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(startSec, Math.max(0, dur - 1)) : startSec;
           video.currentTime = clamped;
@@ -1843,7 +1906,7 @@ export const VideoPlayer: React.FC = () => {
     return () => {
       cleanedUp = true;
       clearStartupWatchdogs();
-      video.removeEventListener('canplay', onCanPlayClearWatchdog);
+      video.removeEventListener('playing', onPlayingClearWatchdog);
       if (onNativeLoadedMetadata) {
         video.removeEventListener('loadedmetadata', onNativeLoadedMetadata);
       }
@@ -2714,6 +2777,10 @@ export const VideoPlayer: React.FC = () => {
           setDuration(typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 0);
         }}
         onWaiting={() => setIsBuffering(true)}
+        onStalled={() => {
+          const v = videoRef.current;
+          if (v && !v.paused && v.readyState < 3) setIsBuffering(true);
+        }}
         onCanPlay={() => setIsBuffering(false)}
         onPlaying={() => {
           setIsPlaying(true);
