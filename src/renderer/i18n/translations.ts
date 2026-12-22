@@ -699,8 +699,8 @@ export const translations = {
       f3_desc: 'При строгом выборе озвучки балансер проверяет наличие нужной дорожки внутри мультиаудио потока и при её отсутствии переключается на другое зеркало.',
       f4_title: 'Стабильный плеер и объединённый пул зеркал',
       f4_desc: 'Сохранены фикс ошибки React #310 в VideoPlayer, надёжная загрузка ShizaHD/Lordfilm в Electron и автоматическое переключение зеркал по озвучке.',
-      f5_title: 'Синхронное обновление ПК и Android v0.33.0',
-      f5_desc: 'Полный список русских, украинских и английских озвучек доступен на Windows и Android. Обновлены сборки Windows и HDREZKA-Android-0.33.0.apk.',
+      f5_title: 'Синхронное обновление ПК и Android v0.33.1',
+      f5_desc: 'Полный список русских, украинских и английских озвучек (включая мультиязычные HLS-дорожки) доступен на Windows и Android. Обновлены сборки Windows и HDREZKA-Android-0.33.1.apk.',
     },
     winter: {
       settingsTitle: 'Зимняя и новогодняя тема 2027',
@@ -1713,8 +1713,8 @@ export const translations = {
       f3_desc: 'При суворому виборі озвучення балансер перевіряє наявність потрібної доріжки всередині мультиаудіо потоку і за її відсутності перемикається на інше дзеркало.',
       f4_title: 'Стабільний плеєр та об’єднаний пул дзеркал',
       f4_desc: 'Збережено фікс помилки React #310 у VideoPlayer, надійне завантаження ShizaHD/Lordfilm в Electron та автоматичне перемикання дзеркал за озвученням.',
-      f5_title: 'Синхронне оновлення ПК та Android v0.33.0',
-      f5_desc: 'Повний список українських, російських та англійських озвучень доступний на Windows і Android. Оновлено збірки Windows та HDREZKA-Android-0.33.0.apk.',
+      f5_title: 'Синхронне оновлення ПК та Android v0.33.1',
+      f5_desc: 'Повний список українських, російських та англійських озвучень (включно з мультимовними HLS-доріжками) доступний на Windows і Android. Оновлено збірки Windows та HDREZKA-Android-0.33.1.apk.',
     },
     winter: {
       settingsTitle: 'Зимова та новорічна тема 2027',
@@ -2727,8 +2727,8 @@ export const translations = {
       f3_desc: 'Verifies that the requested voiceover actually exists inside a multi-audio stream before playing, falling back to another mirror instead of silently playing track 0.',
       f4_title: 'Stable Player & Unified Mirror Pool',
       f4_desc: 'Retains the React #310 fix in VideoPlayer, resilient ShizaHD/Lordfilm loading in Electron, and automatic mirror switching per voiceover.',
-      f5_title: 'Synced PC & Android v0.33.0 Release',
-      f5_desc: 'Full RU/UK/EN multi-audio voiceover extraction is live on Windows and Android. Updated Windows builds & HDREZKA-Android-0.33.0.apk.',
+      f5_title: 'Synced PC & Android v0.33.1 Release',
+      f5_desc: 'Full RU/UK/EN multi-audio HLS voiceover extraction & strict language matching are live on Windows and Android. Updated Windows builds & HDREZKA-Android-0.33.1.apk.',
     },
     winter: {
       settingsTitle: 'Snowy & New Year Theme 2027',

@@ -514,51 +514,86 @@ export function parseHlsMasterVariants(playlistText: string, masterUrl: string):
     .map((v) => ({ quality: v.label, hls: v.url, mp4: v.url }));
 }
 
-function parseRawHlsAudioTracks(playlistText: string): Array<{ index: number; name: string }> {
+function parseRawHlsAudioTracks(playlistText: string): Array<{ index: number; name: string; lang?: string }> {
   if (!playlistText || !playlistText.includes('#EXT-X-MEDIA:')) return [];
   const lines = playlistText.split(/\r?\n/);
-  let primaryGroupId: string | null = null;
-  const tracks: Array<{ index: number; name: string }> = [];
-  let idx = 0;
+  const groups = new Map<string, Array<{ name: string; lang?: string }>>();
+  let bestStreamAudioGroup: string | null = null;
+  let bestStreamRank = -1;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line.startsWith('#EXT-X-MEDIA:') || !/TYPE=AUDIO/i.test(line)) continue;
-    const groupId = line.match(/GROUP-ID="([^"]+)"/i)?.[1] || '__default__';
-    if (primaryGroupId === null) {
-      primaryGroupId = groupId;
-    } else if (groupId !== primaryGroupId) {
+    if (line.startsWith('#EXT-X-MEDIA:') && /TYPE=AUDIO/i.test(line)) {
+      const groupId = line.match(/GROUP-ID="([^"]+)"/i)?.[1] || '__default__';
+      const lang = line.match(/LANGUAGE="([^"]+)"/i)?.[1]?.trim() || undefined;
+      const rawName = (line.match(/NAME="([^"]+)"/i)?.[1] || lang || '').trim();
+      const list = groups.get(groupId) || [];
+      list.push({ name: rawName, ...(lang ? { lang } : {}) });
+      groups.set(groupId, list);
       continue;
     }
-    const rawName = (line.match(/NAME="([^"]+)"/i)?.[1] || line.match(/LANGUAGE="([^"]+)"/i)?.[1] || '').trim();
-    tracks.push({ index: idx++, name: rawName });
+
+    if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      const audioGroup = line.match(/AUDIO="([^"]+)"/i)?.[1];
+      if (!audioGroup) continue;
+      const resMatch = line.match(/RESOLUTION=(\d+)x(\d+)/i);
+      const height = resMatch ? parseInt(resMatch[2], 10) : 0;
+      const bandwidth = parseInt(line.match(/BANDWIDTH=(\d+)/i)?.[1] || '0', 10);
+      const rank = height * 1_000_000_000 + bandwidth;
+      if (rank > bestStreamRank) {
+        bestStreamRank = rank;
+        bestStreamAudioGroup = audioGroup;
+      }
+    }
   }
-  return tracks;
+
+  let chosen = bestStreamAudioGroup ? groups.get(bestStreamAudioGroup) : undefined;
+  if (!chosen || chosen.length === 0) {
+    let maxLen = -1;
+    for (const list of groups.values()) {
+      if (list.length > maxLen) {
+        maxLen = list.length;
+        chosen = list;
+      }
+    }
+  }
+  return (chosen || []).map((t, index) => ({ index, ...t }));
 }
 
 export function parseHlsMasterAudioTracks(
   playlistText: string
-): Array<{ index: number; rawName: string; name: string }> {
+): Array<{ index: number; rawName: string; name: string; lang?: string }> {
   const rawTracks = parseRawHlsAudioTracks(playlistText);
   if (rawTracks.length === 0) return [];
 
   const seen = new Set<string>();
-  const result: Array<{ index: number; rawName: string; name: string }> = [];
+  const result: Array<{ index: number; rawName: string; name: string; lang?: string }> = [];
   for (const tr of rawTracks) {
-    const cleaned = tr.name.replace(/^\d{1,2}\.\s+/, '').trim();
+    let cleaned = tr.name.replace(/^\d{1,2}\.\s+/, '').trim();
     if (!cleaned) continue;
     if (/^(?:audio|track|default|main|stereo|aac|und|unknown|delete)(?:\s*\d+)?$/i.test(cleaned)) continue;
     if (isAdTranslatorName(cleaned) || isCamRipText(cleaned)) continue;
+    const hlsLangCode = (tr.lang || '').toLowerCase().split(/[-_]/)[0];
+    if ((hlsLangCode === 'uk' || hlsLangCode === 'ukr' || hlsLangCode === 'ua') && detectTranslatorLanguage({ id: 0, name: cleaned }) !== 'uk') {
+      cleaned = `${cleaned} (UKR)`;
+    } else if ((hlsLangCode === 'en' || hlsLangCode === 'eng') && !/\b(?:eng|english|англ)\b/i.test(cleaned)) {
+      cleaned = `${cleaned} (ENG)`;
+    }
     const dedupBase = cleaned
       .replace(/\s+(?:AC3|E-?AC3|AAC|DTS|FLAC|MP3|5\.1|2\.0)$/i, '')
       .toLowerCase()
       .replace(/\s+/g, ' ')
       .trim();
-    const lang = detectTranslatorLanguage({ id: 0, name: cleaned });
+    const lang =
+      hlsLangCode === 'uk' || hlsLangCode === 'ukr' || hlsLangCode === 'ua'
+        ? 'uk'
+        : hlsLangCode === 'en' || hlsLangCode === 'eng'
+          ? 'other'
+          : detectTranslatorLanguage({ id: 0, name: cleaned });
     const key = `${lang}|${dedupBase}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push({ index: tr.index, rawName: tr.name, name: cleaned });
+    result.push({ index: tr.index, rawName: tr.name, name: cleaned, ...(tr.lang ? { lang: tr.lang } : {}) });
   }
   return result;
 }
@@ -1303,7 +1338,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.33.0';
+  public version = '0.33.1';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -4885,7 +4920,11 @@ export class RezkaProvider implements IProvider {
         streams = masterData.streams;
         if (translatorName && masterData.rawAudioTracks.length > 0) {
           const idx = resolveTargetHlsAudioTrackIndex(masterData.rawAudioTracks, undefined, translatorName);
-          if (idx >= 0) audioTrackIndex = idx;
+          if (idx >= 0) {
+            audioTrackIndex = idx;
+          } else if (strictTranslatorMatch && parseHlsMasterAudioTracks(masterData.playlistText).length > 0) {
+            return null;
+          }
         }
       }
 

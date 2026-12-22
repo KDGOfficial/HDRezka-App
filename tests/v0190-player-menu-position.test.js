@@ -20,13 +20,13 @@ function loadTsModule(relPath) {
   return mod.exports;
 }
 
-test('v0.33.0 default player.menuPosition is bottom and APP_VERSION is 0.33.0', () => {
+test('v0.33.1 default player.menuPosition is bottom and APP_VERSION is 0.33.1', () => {
   const constants = loadTsModule('src/shared/constants/index.ts');
-  assert.equal(constants.APP_VERSION, '0.33.0');
+  assert.equal(constants.APP_VERSION, '0.33.1');
   assert.equal(constants.DEFAULT_USER_SETTINGS.player.menuPosition, 'bottom');
 });
 
-test('v0.33.0 VideoPlayer defaults menu to bottom and supports top mode in both native and embed players', () => {
+test('v0.33.1 VideoPlayer defaults menu to bottom and supports top mode in both native and embed players', () => {
   const playerSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/components/VideoPlayer.tsx'), 'utf8');
   assert.match(playerSrc, /settings\.player\.menuPosition/);
   assert.match(playerSrc, /data-menu-pos=\{playerMenuPosition\}/);
@@ -36,7 +36,7 @@ test('v0.33.0 VideoPlayer defaults menu to bottom and supports top mode in both 
   assert.match(playerSrc, /isMenuTop \? 'top-24' : 'bottom-24'/);
 });
 
-test('v0.33.0 SettingsPage renders player menu position selector and updates settings', () => {
+test('v0.33.1 SettingsPage renders player menu position selector and updates settings', () => {
   const settingsSrc = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/pages/SettingsPage.tsx'), 'utf8');
   assert.match(settingsSrc, /t\.settings\.playerMenuPosition/);
   assert.match(settingsSrc, /t\.settings\.playerMenuBottom/);
@@ -44,13 +44,13 @@ test('v0.33.0 SettingsPage renders player menu position selector and updates set
   assert.match(settingsSrc, /menuPosition:\s*opt\.id/);
 });
 
-test('v0.33.0 translations include playerMenuPosition keys and 0.33.0 whatsNew for ru, uk, en', () => {
+test('v0.33.1 translations include playerMenuPosition keys and 0.33.1 whatsNew for ru, uk, en', () => {
   const { translations } = loadTsModule('src/renderer/i18n/translations.ts');
   for (const loc of ['ru', 'uk', 'en']) {
     assert.ok(translations[loc].settings.playerMenuPosition);
     assert.ok(translations[loc].settings.playerMenuPositionDesc);
     assert.ok(translations[loc].settings.playerMenuBottom);
     assert.ok(translations[loc].settings.playerMenuTop);
-    assert.match(translations[loc].whatsNew.f5_title, /0\.33\.0/);
+    assert.match(translations[loc].whatsNew.f5_title, /0\.33\.1/);
   }
 });
