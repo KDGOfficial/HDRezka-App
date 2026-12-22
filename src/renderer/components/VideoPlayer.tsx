@@ -314,6 +314,7 @@ export const VideoPlayer: React.FC = () => {
   const activeTranslatorNameRef = useRef<string | undefined>(undefined);
   const announcedStreamRef = useRef<string | null>(null);
   const autoRefreshKeyRef = useRef<string | null>(null);
+  const failedStreamUrlsRef = useRef<Set<string>>(new Set());
   const pendingSeasonToastRef = useRef<{ key: string; message: string } | null>(null);
   const prefetchedNextRef = useRef<{ key: string; ts: number } | null>(null);
   const suppressTouchCompatUntilRef = useRef(0);
@@ -1296,9 +1297,14 @@ export const VideoPlayer: React.FC = () => {
   }, [isOpen]);
 
   useEffect(() => {
+    failedStreamUrlsRef.current.clear();
+  }, [mediaDetails?.id, seasonId, episodeId, translatorId]);
+
+  useEffect(() => {
     if (!isOpen) {
       announcedStreamRef.current = null;
       autoRefreshKeyRef.current = null;
+      failedStreamUrlsRef.current.clear();
       pendingSeasonToastRef.current = null;
     }
     if ((!isOpen || currentEmbedUrl) && useAudioBridgeStore.getState().isSending) {
@@ -1449,6 +1455,7 @@ export const VideoPlayer: React.FC = () => {
           hlsRef.current.destroy();
           hlsRef.current = null;
         }
+        const isShizaOrOkcdn = /shizahd\.pro|okcdn\.ru|vkuser\.net/i.test(currentStreamUrl || '');
         usePlayerStore
           .getState()
           .openPlayer({
@@ -1459,6 +1466,7 @@ export const VideoPlayer: React.FC = () => {
             startTime: video.currentTime || startSec,
             silentResume: true,
             forceRefresh: true,
+            skipShiza: isShizaOrOkcdn,
           })
           .catch(() => {});
         return;
@@ -1678,6 +1686,32 @@ export const VideoPlayer: React.FC = () => {
         video.addEventListener('loadeddata', onHlsLoadedData, { once: true });
         video.addEventListener('playing', onHlsPlaying, { once: true });
 
+        const tryFatalHlsFailover = (): boolean => {
+          const refreshKey = `${mediaDetails?.id || ''}|${seasonId || 0}|${episodeId || 0}|${translatorId}`;
+          if (!mediaDetails || autoRefreshKeyRef.current === refreshKey) return false;
+          autoRefreshKeyRef.current = refreshKey;
+          if (hlsRef.current) {
+            hlsRef.current.destroy();
+            hlsRef.current = null;
+          }
+          const isShizaOrOkcdn = /shizahd\.pro|okcdn\.ru|vkuser\.net/i.test(currentStreamUrl || '');
+          showToast(t.player.switchingBackupCdn);
+          usePlayerStore
+            .getState()
+            .openPlayer({
+              details: mediaDetails,
+              translatorId,
+              seasonId,
+              episodeId,
+              startTime: video.currentTime || startSec,
+              silentResume: true,
+              forceRefresh: true,
+              skipShiza: isShizaOrOkcdn,
+            })
+            .catch(() => {});
+          return true;
+        };
+
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (cleanedUp) return;
           if (!data.fatal) {
@@ -1751,6 +1785,7 @@ export const VideoPlayer: React.FC = () => {
                 targetVideo.load();
                 return;
               }
+              if (tryFatalHlsFailover()) return;
               hls.destroy();
               hlsRef.current = null;
               setIsBuffering(false);
@@ -1764,6 +1799,7 @@ export const VideoPlayer: React.FC = () => {
                 mediaRetries += 1;
                 hls.recoverMediaError();
               } else {
+                if (tryFatalHlsFailover()) return;
                 hls.destroy();
                 hlsRef.current = null;
                 setIsBuffering(false);
@@ -1773,6 +1809,7 @@ export const VideoPlayer: React.FC = () => {
               }
               break;
             default:
+              if (tryFatalHlsFailover()) return;
               hls.destroy();
               hlsRef.current = null;
               setIsBuffering(false);
@@ -2691,6 +2728,41 @@ export const VideoPlayer: React.FC = () => {
         onError={() => {
           setIsPlaying(false);
           setIsBuffering(false);
+          if (!isOpen || !currentStreamUrl) return;
+          failedStreamUrlsRef.current.add(currentStreamUrl);
+          const altStream = streamData?.streams?.find((s) => {
+            const candidate = s.hls || s.mp4;
+            return Boolean(
+              candidate &&
+                s.quality !== currentQuality &&
+                !failedStreamUrlsRef.current.has(candidate)
+            );
+          });
+          if (altStream) {
+            showToast(t.player.switchingBackupStream);
+            setQuality(altStream.quality, videoRef.current?.currentTime || initialTime);
+            return;
+          }
+          const refreshKey = `${mediaDetails?.id || ''}|${seasonId || 0}|${episodeId || 0}|${translatorId}`;
+          if (mediaDetails && autoRefreshKeyRef.current !== refreshKey) {
+            autoRefreshKeyRef.current = refreshKey;
+            const isShizaOrOkcdn = /shizahd\.pro|okcdn\.ru|vkuser\.net/i.test(currentStreamUrl);
+            showToast(t.player.switchingBackupCdn);
+            usePlayerStore
+              .getState()
+              .openPlayer({
+                details: mediaDetails,
+                translatorId,
+                seasonId,
+                episodeId,
+                startTime: videoRef.current?.currentTime || initialTime,
+                silentResume: true,
+                forceRefresh: true,
+                skipShiza: isShizaOrOkcdn,
+              })
+              .catch(() => {});
+            return;
+          }
           usePlayerStore.setState({
             error: t.player.errorPlayback,
           });

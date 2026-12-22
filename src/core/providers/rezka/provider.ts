@@ -24,6 +24,8 @@ import {
   normalizeTrailerUrl,
   cleanMirrorDisplayTitle,
   detectTranslatorLanguage,
+  isAllowedVoiceoverLanguage,
+  filterAllowedLanguageTranslators,
   resolveTargetHlsAudioTrackIndex,
   detectUnreleasedMedia,
   hasRealCleanTranslator,
@@ -560,6 +562,14 @@ function parseRawHlsAudioTracks(playlistText: string): Array<{ index: number; na
   return (chosen || []).map((t, index) => ({ index, ...t }));
 }
 
+const ALLOWED_HLS_LANG_CODES = new Set(['', 'ru', 'rus', 'uk', 'ukr', 'ua', 'en', 'eng', 'und', 'mul', 'zxx']);
+
+function isDirectVideoUrlOrContentType(url: string, contentType?: string | null): boolean {
+  if (/\.(?:mp4|mkv|webm|mov)(?:$|[?#])/i.test(url || '')) return true;
+  if (/^(?:video\/|application\/octet-stream)/i.test((contentType || '').trim())) return true;
+  return false;
+}
+
 export function parseHlsMasterAudioTracks(
   playlistText: string
 ): Array<{ index: number; rawName: string; name: string; lang?: string }> {
@@ -574,22 +584,24 @@ export function parseHlsMasterAudioTracks(
     if (/^(?:audio|track|default|main|stereo|aac|und|unknown|delete)(?:\s*\d+)?$/i.test(cleaned)) continue;
     if (isAdTranslatorName(cleaned) || isCamRipText(cleaned)) continue;
     const hlsLangCode = (tr.lang || '').toLowerCase().split(/[-_]/)[0];
+    if (hlsLangCode && !ALLOWED_HLS_LANG_CODES.has(hlsLangCode)) continue;
     if ((hlsLangCode === 'uk' || hlsLangCode === 'ukr' || hlsLangCode === 'ua') && detectTranslatorLanguage({ id: 0, name: cleaned }) !== 'uk') {
       cleaned = `${cleaned} (UKR)`;
     } else if ((hlsLangCode === 'en' || hlsLangCode === 'eng') && !/\b(?:eng|english|англ)\b/i.test(cleaned)) {
       cleaned = `${cleaned} (ENG)`;
     }
+    const lang =
+      hlsLangCode === 'uk' || hlsLangCode === 'ukr' || hlsLangCode === 'ua'
+        ? 'uk'
+        : hlsLangCode === 'en' || hlsLangCode === 'eng'
+          ? 'en'
+          : detectTranslatorLanguage({ id: 0, name: cleaned });
+    if (lang === 'other') continue;
     const dedupBase = cleaned
       .replace(/\s+(?:AC3|E-?AC3|AAC|DTS|FLAC|MP3|5\.1|2\.0)$/i, '')
       .toLowerCase()
       .replace(/\s+/g, ' ')
       .trim();
-    const lang =
-      hlsLangCode === 'uk' || hlsLangCode === 'ukr' || hlsLangCode === 'ua'
-        ? 'uk'
-        : hlsLangCode === 'en' || hlsLangCode === 'eng'
-          ? 'other'
-          : detectTranslatorLanguage({ id: 0, name: cleaned });
     const key = `${lang}|${dedupBase}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -1013,7 +1025,8 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
                   ? translators
                   : [{ id: 1, name: 'Дубляж / Оригинал', premium: false }];
             const noAdTranslators = noCamTranslators.filter((t) => !isAdTranslatorName(t.name));
-            const finalTranslators = noAdTranslators.length > 0 ? noAdTranslators : noCamTranslators;
+            const noOtherTranslators = filterAllowedLanguageTranslators(noAdTranslators.length > 0 ? noAdTranslators : noCamTranslators);
+            const finalTranslators = noOtherTranslators.length > 0 ? noOtherTranslators : [{ id: 1, name: 'Дубляж / Оригинал', premium: false }];
 
             return {
               isSeries: true,
@@ -1083,7 +1096,8 @@ export function parseCollapsEmbedHtml(html: string): CollapsParsedData | null {
   const cleanMovieTranslators = nonEmptyTranslators.filter((t) => !t.camrip);
   const noCamTranslators = cleanMovieTranslators.length > 0 ? cleanMovieTranslators : nonEmptyTranslators;
   const noAdTranslators = noCamTranslators.filter((t) => !isAdTranslatorName(t.name));
-  const finalTranslators = noAdTranslators.length > 0 ? noAdTranslators : noCamTranslators;
+  const noOtherTranslators = filterAllowedLanguageTranslators(noAdTranslators.length > 0 ? noAdTranslators : noCamTranslators);
+  const finalTranslators = noOtherTranslators.length > 0 ? noOtherTranslators : [{ id: 1, name: 'Дубляж / Оригинал', premium: false }];
 
   return {
     isSeries: false,
@@ -1338,7 +1352,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.33.3';
+  public version = '0.33.4';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -4420,8 +4434,9 @@ export class RezkaProvider implements IProvider {
       }
     }
 
+    const allowedUnified = filterAllowedLanguageTranslators(unifiedTranslators);
     return {
-      translators: unifiedTranslators,
+      translators: allowedUnified.length > 0 ? allowedUnified : unifiedTranslators,
       seasons: seasons.length > 0 ? seasons : undefined,
       subtitles,
       getEpisodeSubtitles: (seasonId?: number, episodeId?: number) => {
@@ -4678,6 +4693,22 @@ export class RezkaProvider implements IProvider {
     fallbackHint?: string,
     options?: { useCollapsEncoding?: boolean }
   ): Promise<VideoQualityStream[]> {
+    const hintUpper = String(fallbackHint || '').toUpperCase();
+    const inferredLabel =
+      hintUpper.includes('2160') || hintUpper.includes('4K')
+        ? '2160p'
+        : hintUpper.includes('1440') || hintUpper.includes('2K')
+          ? '1440p'
+          : hintUpper.includes('480')
+            ? '480p'
+            : hintUpper.includes('360')
+              ? '360p'
+              : '1080p';
+
+    if (isDirectVideoUrlOrContentType(masterUrl)) {
+      return [{ quality: inferredLabel, hls: '', mp4: masterUrl }];
+    }
+
     const cacheKey = `${options?.useCollapsEncoding ? 'c:' : ''}${masterUrl}`;
     const cachedMaster = this.hlsMasterCache.get(cacheKey);
     if (cachedMaster && Date.now() - cachedMaster.ts < 3 * 60 * 1000 && cachedMaster.streams.length > 0) {
@@ -4694,6 +4725,13 @@ export class RezkaProvider implements IProvider {
           signal: createTimeoutSignal(2600),
         });
         if (m3u8Res.ok) {
+          const ct = m3u8Res.headers.get('content-type');
+          if (isDirectVideoUrlOrContentType(finalUrl, ct)) {
+            m3u8Res.body?.cancel?.().catch(() => {});
+            const direct: VideoQualityStream[] = [{ quality: inferredLabel, hls: '', mp4: finalUrl }];
+            this.hlsMasterCache.set(cacheKey, { ts: Date.now(), streams: direct });
+            return direct;
+          }
           const playlistText = await m3u8Res.text();
           const effectiveUrl = options?.useCollapsEncoding
             ? restoreCollapsLogicalUrl(masterUrl, finalUrl)
@@ -4710,18 +4748,6 @@ export class RezkaProvider implements IProvider {
         }
       } catch {}
     }
-
-    const hintUpper = String(fallbackHint || '').toUpperCase();
-    const inferredLabel =
-      hintUpper.includes('2160') || hintUpper.includes('4K')
-        ? '2160p'
-        : hintUpper.includes('1440') || hintUpper.includes('2K')
-          ? '1440p'
-          : hintUpper.includes('480')
-            ? '480p'
-            : hintUpper.includes('360')
-              ? '360p'
-              : '1080p';
 
     return [{ quality: inferredLabel, hls: masterUrl, mp4: masterUrl }];
   }
@@ -4809,10 +4835,14 @@ export class RezkaProvider implements IProvider {
           v?.filepath &&
           !isCamRipText(String(v.streamQuality || '')) &&
           !isCamRipText(String(v.title || '')) &&
-          !isAdTranslatorName(String(v.title || ''))
+          !isAdTranslatorName(String(v.title || '')) &&
+          isAllowedVoiceoverLanguage({ id: 0, name: String(v.title || '') })
       );
       const nonAdFallback = variants.filter(
-        (v) => v?.filepath && !isAdTranslatorName(String(v.title || ''))
+        (v) =>
+          v?.filepath &&
+          !isAdTranslatorName(String(v.title || '')) &&
+          isAllowedVoiceoverLanguage({ id: 0, name: String(v.title || '') })
       );
       let pool =
         nonCamVariants.length > 0
@@ -4823,6 +4853,14 @@ export class RezkaProvider implements IProvider {
       if (pool.length === 0) return null;
 
       const sourceName = parentReferer.includes('lordfilm.') ? 'Lordfilm CDN' : 'Kinobase Balancer';
+      const inferVariantQuality = (q?: string) => {
+        const up = String(q || '').toUpperCase();
+        if (up.includes('2160') || up.includes('4K')) return '2160p';
+        if (up.includes('1440') || up.includes('2K')) return '1440p';
+        if (up.includes('480')) return '480p';
+        if (up.includes('360')) return '360p';
+        return '1080p';
+      };
       const fetchVariantMaster = async (variant: any, reqTimeout = 4500) => {
         const fp = String(variant?.filepath || '');
         if (!fp) return null;
@@ -4833,6 +4871,16 @@ export class RezkaProvider implements IProvider {
             signal: createTimeoutSignal(reqTimeout),
           } as any);
           if (!mr.ok) return null;
+          const ct = mr.headers.get('content-type');
+          if (isDirectVideoUrlOrContentType(finalUrl, ct)) {
+            mr.body?.cancel?.().catch(() => {});
+            return {
+              finalM3u8: finalUrl,
+              playlistText: '',
+              streams: [{ quality: inferVariantQuality(variant?.streamQuality), hls: '', mp4: finalUrl }],
+              rawAudioTracks: [] as Array<{ index: number; name: string; lang?: string }>,
+            };
+          }
           const playlistText = await mr.text();
           const streams = parseHlsMasterVariants(playlistText, finalUrl);
           const rawAudioTracks = parseRawHlsAudioTracks(playlistText);
@@ -4908,16 +4956,17 @@ export class RezkaProvider implements IProvider {
         if (qrDiff !== 0) return qrDiff;
         return 0;
       });
-      const filepath = pool[0]?.filepath;
-      if (!filepath) return null;
+      let finalM3u8 = pool[0]?.filepath || '';
+      if (!finalM3u8) return null;
 
-      let finalM3u8 = filepath;
       let streams: VideoQualityStream[] = [];
       let audioTrackIndex: number | undefined;
-      const masterData = await fetchVariantMaster(pool[0], 4500);
-      if (masterData) {
+      let anyVariantResponded = false;
+      for (const candidate of pool.slice(0, 3)) {
+        const masterData = await fetchVariantMaster(candidate, 4500);
+        if (!masterData) continue;
+        anyVariantResponded = true;
         finalM3u8 = masterData.finalM3u8;
-        streams = masterData.streams;
         if (translatorName && masterData.rawAudioTracks.length > 0) {
           const idx = resolveTargetHlsAudioTrackIndex(masterData.rawAudioTracks, undefined, translatorName);
           if (idx >= 0) {
@@ -4926,9 +4975,13 @@ export class RezkaProvider implements IProvider {
             return null;
           }
         }
+        if (masterData.streams.length > 0) {
+          streams = masterData.streams;
+          break;
+        }
       }
 
-      if (streams.length === 0) {
+      if (streams.length === 0 && !anyVariantResponded) {
         streams = await this.fetchHlsMasterStreams(
           finalM3u8,
           { 'User-Agent': BROWSER_USER_AGENT, 'Referer': balancerSrc },
@@ -5236,11 +5289,9 @@ export class RezkaProvider implements IProvider {
         return null;
       }
 
-      const filteredTranslators = this.filterCamRipTranslators(translators).sort((a, b) => {
-        const aOther = detectTranslatorLanguage(a) === 'other' ? 1 : 0;
-        const bOther = detectTranslatorLanguage(b) === 'other' ? 1 : 0;
-        return aOther - bOther;
-      });
+      const filteredTranslators = filterAllowedLanguageTranslators(
+        this.filterCamRipTranslators(translators)
+      );
       const entry = {
         ts: Date.now(),
         embedUrl,
@@ -5376,7 +5427,8 @@ export class RezkaProvider implements IProvider {
           v?.filepath &&
           !isCamRipText(String(v.streamQuality || '')) &&
           !isCamRipText(String(v.title || '')) &&
-          !isAdTranslatorName(String(v.title || ''))
+          !isAdTranslatorName(String(v.title || '')) &&
+          isAllowedVoiceoverLanguage({ id: 0, name: String(v.title || '') })
       );
 
       // Probe up to 2 representative clean variants' HLS master playlists to extract all
@@ -5388,7 +5440,8 @@ export class RezkaProvider implements IProvider {
             v?.filepath &&
             !isCamRipText(String(v.streamQuality || '')) &&
             !isCamRipText(String(v.title || '')) &&
-            !isAdTranslatorName(String(v.title || ''))
+            !isAdTranslatorName(String(v.title || '')) &&
+            isAllowedVoiceoverLanguage({ id: 0, name: String(v.title || '') })
         )
       );
       const probePool: any[] = Array.isArray(firstEpWithClean?.episodeVariants)
@@ -5397,7 +5450,8 @@ export class RezkaProvider implements IProvider {
               v?.filepath &&
               !isCamRipText(String(v.streamQuality || '')) &&
               !isCamRipText(String(v.title || '')) &&
-              !isAdTranslatorName(String(v.title || ''))
+              !isAdTranslatorName(String(v.title || '')) &&
+              isAllowedVoiceoverLanguage({ id: 0, name: String(v.title || '') })
           )
         : cleanBalVariants;
       const orderedProbe = [...probePool].sort((a, b) => {
@@ -5411,7 +5465,7 @@ export class RezkaProvider implements IProvider {
       const uniqueProbeUrls: string[] = [];
       for (const v of orderedProbe) {
         const fp = String(v?.filepath || '').trim();
-        if (fp && !uniqueProbeUrls.includes(fp)) {
+        if (fp && !isDirectVideoUrlOrContentType(fp) && !uniqueProbeUrls.includes(fp)) {
           uniqueProbeUrls.push(fp);
           if (uniqueProbeUrls.length >= 2) break;
         }
@@ -5427,6 +5481,10 @@ export class RezkaProvider implements IProvider {
               signal: createTimeoutSignal(hlsTimeout),
             });
             if (!mr.ok) return [] as string[];
+            if (isDirectVideoUrlOrContentType(mr.url || fp, mr.headers.get('content-type'))) {
+              mr.body?.cancel?.().catch(() => {});
+              return [] as string[];
+            }
             const m3u8 = await mr.text();
             return parseHlsMasterAudioTracks(m3u8).map((t) => t.name);
           })
@@ -5590,6 +5648,7 @@ export class RezkaProvider implements IProvider {
           : balancerTranslators.length > 0
             ? [...balancerTranslators]
             : [...shizaTranslators];
+      translators = filterAllowedLanguageTranslators(translators);
       if (translators.length === 0 && balancerHasCleanVariant) {
         translators = [{ id: 1, name: 'Дубляж', premium: false, camrip: false, sourceMirror: 'Lordfilm' }];
       }
@@ -5597,14 +5656,6 @@ export class RezkaProvider implements IProvider {
       let seasons = shizaTree?.seasons;
       if (balInfo.seasons?.length) {
         seasons = seasons?.length ? mergeSeasons(seasons, balInfo.seasons) : balInfo.seasons;
-      }
-
-      if (translators.length > 1) {
-        translators.sort((a, b) => {
-          const aOther = detectTranslatorLanguage(a) === 'other' ? 1 : 0;
-          const bOther = detectTranslatorLanguage(b) === 'other' ? 1 : 0;
-          return aOther - bOther;
-        });
       }
 
       const hasCleanStream = shizaHasClean || balancerHasCleanVariant === true;
@@ -5644,14 +5695,16 @@ export class RezkaProvider implements IProvider {
       translatorId?: number;
       translatorName?: string;
       strictTranslatorMatch?: boolean;
+      skipShiza?: boolean;
     }
   ): Promise<StreamData | null> {
     const info = await this.fetchLordfilmEnrichment(meta, 5500);
     if (!info) return null;
 
-    // If shizahd is available and a voiceover is requested, match balancer-api strictly in parallel
+    // If shizahd is available (and not skipped due to CDN failover) and a voiceover is requested, match balancer-api strictly in parallel
     // so an unmatched balancer-api track (e.g. Default/LostFilm) cannot overwrite a real shizahd dub (e.g. Дубляж).
-    const useStrictBalFirst = Boolean(params.strictTranslatorMatch || (params.translatorName && info.shizaEmbedUrl));
+    const allowShiza = !params.skipShiza && Boolean(info.shizaEmbedUrl);
+    const useStrictBalFirst = Boolean(params.strictTranslatorMatch || (params.translatorName && allowShiza));
 
     // Fetch balancer-api (multi-audio 1080p HLS + subtitles) and bd.shizahd.pro (up to 1440p 2K / 2160p 4K + separate dubs) in parallel
     const [balRes, shizaRes] = await Promise.allSettled([
@@ -5665,7 +5718,7 @@ export class RezkaProvider implements IProvider {
             info.pageUrl
           )
         : Promise.resolve(null),
-      info.shizaEmbedUrl
+      allowShiza && info.shizaEmbedUrl
         ? this.getShizaStream(info.shizaEmbedUrl, info.pageUrl, params)
         : Promise.resolve(null),
     ]);
@@ -7708,9 +7761,12 @@ export class RezkaProvider implements IProvider {
       });
     }
 
-    const filteredTranslators = this.filterCamRipTranslators(
-      translators.length > 0 ? translators : [{ id: 1, name: 'Дубляж', premium: false }]
+    const filteredTranslators = filterAllowedLanguageTranslators(
+      this.filterCamRipTranslators(
+        translators.length > 0 ? translators : [{ id: 1, name: 'Дубляж', premium: false }]
+      )
     );
+    if (filteredTranslators.length === 0) return null;
     const entry = {
       ts: Date.now(),
       embedUrl,
@@ -10212,10 +10268,12 @@ export class RezkaProvider implements IProvider {
     secondary: Translator[],
     offset: number
   ): Translator[] {
-    const cleanSecondary = this.filterCamRipTranslators(secondary);
+    const cleanPrimary = filterAllowedLanguageTranslators(primary);
+    const cleanSecondary = filterAllowedLanguageTranslators(this.filterCamRipTranslators(secondary));
+    const effectivePrimary = cleanPrimary.length > 0 ? cleanPrimary : primary;
     const isGenericSingle =
-      primary.length === 1 && /\/ Оригинал|^Дубляж$|^Оригинал \/ По умолчанию$/i.test(primary[0].name.trim());
-    const base = isGenericSingle && cleanSecondary.length > 0 ? [] : [...primary];
+      effectivePrimary.length === 1 && /\/ Оригинал|^Дубляж$|^Оригинал \/ По умолчанию$/i.test(effectivePrimary[0].name.trim());
+    const base = isGenericSingle && cleanSecondary.length > 0 ? [] : [...effectivePrimary];
     const norm = (s: string) => {
       const baseName = s.toLowerCase().replace(/\s*\([^)]*\)/g, '').trim();
       const lang = detectTranslatorLanguage({ id: 0, name: s });
@@ -10581,6 +10639,7 @@ export class RezkaProvider implements IProvider {
     translatorId?: number;
     translatorName?: string;
     strictTranslatorOnly?: boolean;
+    skipShiza?: boolean;
   }): Promise<StreamData | null> {
     const cachedItem = this.mediaCache.get(params.mediaId);
     const rawOrig = params.origTitle || cachedItem?.origTitle;
@@ -10752,6 +10811,7 @@ export class RezkaProvider implements IProvider {
           translatorId: params.translatorId,
           translatorName: params.translatorName,
           strictTranslatorMatch: strictMatch,
+          skipShiza: params.skipShiza,
         });
         if (lfStream && considerStream(lfStream)) return state.best;
       }
@@ -10945,6 +11005,7 @@ export class RezkaProvider implements IProvider {
           translatorId: params.translatorId,
           translatorName: params.translatorName,
           strictTranslatorMatch: strictMatch,
+          skipShiza: params.skipShiza,
         });
         if (lfStream && considerStream({ ...lfStream, trailerUrl: pd?.trailerUrl })) {
           return state.best;
@@ -11027,9 +11088,10 @@ export class RezkaProvider implements IProvider {
     translatorName?: string;
     subtitlesOnly?: boolean;
     forceRefresh?: boolean;
+    skipShiza?: boolean;
   }): Promise<StreamData> {
     const canCache = !params.subtitlesOnly;
-    const cacheKey = `${this.activeMirror}|${params.mediaId}|${params.translatorId ?? ''}|${params.season ?? 0}|${params.episode ?? 0}|${(params.translatorName || '').trim().toLowerCase()}`;
+    const cacheKey = `${this.activeMirror}|${params.mediaId}|${params.translatorId ?? ''}|${params.season ?? 0}|${params.episode ?? 0}|${(params.translatorName || '').trim().toLowerCase()}|${params.skipShiza ? 'noShiza' : ''}`;
 
     if (params.forceRefresh) {
       this.shizaTreeCache.clear();
@@ -11081,6 +11143,7 @@ export class RezkaProvider implements IProvider {
     translatorName?: string;
     subtitlesOnly?: boolean;
     forceRefresh?: boolean;
+    skipShiza?: boolean;
   }): Promise<StreamData> {
     const normId = params.mediaId ? String(params.mediaId).replace(/[^0-9]/g, '') : '';
     let cachedItem = this.mediaCache.get(params.mediaId) || this.mediaCache.get(normId);
@@ -11130,13 +11193,15 @@ export class RezkaProvider implements IProvider {
       const effectiveTrName = params.translatorName || trRoute.translatorName;
       let routedStream: StreamData | null = null;
       if (trRoute.kind === 'lordfilm-shiza') {
-        routedStream = await this.getShizaStream(trRoute.url, trRoute.pageUrl || trRoute.url, {
-          season: params.season,
-          episode: params.episode,
-          translatorId: trRoute.translatorId,
-          translatorName: effectiveTrName,
-          strictTranslatorMatch: true,
-        });
+        if (!params.skipShiza) {
+          routedStream = await this.getShizaStream(trRoute.url, trRoute.pageUrl || trRoute.url, {
+            season: params.season,
+            episode: params.episode,
+            translatorId: trRoute.translatorId,
+            translatorName: effectiveTrName,
+            strictTranslatorMatch: true,
+          });
+        }
       } else if (trRoute.kind === 'lordfilm-balancer' || trRoute.kind === 'rezka-balancer') {
         routedStream = await this.extractBalancerStream(
           trRoute.url,
@@ -11220,6 +11285,7 @@ export class RezkaProvider implements IProvider {
           episode: params.episode,
           translatorId: params.translatorId,
           translatorName: params.translatorName,
+          skipShiza: params.skipShiza,
         });
         if (altStream && ((altStream.streams && altStream.streams.length > 0) || altStream.embedUrl)) {
           return altStream;
@@ -11273,6 +11339,7 @@ export class RezkaProvider implements IProvider {
         episode: params.episode,
         translatorId: params.translatorId,
         translatorName: params.translatorName,
+        skipShiza: params.skipShiza,
       });
       if (altStream && (altStream.streams.length > 0 || altStream.embedUrl)) {
         return altStream;
@@ -11469,6 +11536,7 @@ export class RezkaProvider implements IProvider {
           episode: params.episode,
           translatorId: params.translatorId,
           translatorName: params.translatorName,
+          skipShiza: params.skipShiza,
         });
         if (altStream && ((altStream.streams && altStream.streams.length > 0) || altStream.embedUrl)) {
           return altStream;

@@ -8,6 +8,7 @@ import {
   resolveRememberedVoiceover,
   mergeSeasons,
   selectBestQualityStream,
+  filterAllowedLanguageTranslators,
 } from '../../shared/utils';
 import { getTranslation } from '../i18n';
 import { useSettingsStore } from './useSettingsStore';
@@ -43,6 +44,7 @@ interface PlayerState {
     startTime?: number;
     silentResume?: boolean;
     forceRefresh?: boolean;
+    skipShiza?: boolean;
   }) => Promise<void>;
   closePlayer: () => void;
   setTrailerOpen: (open: boolean) => void;
@@ -81,28 +83,39 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   error: null,
   trailerUrl: undefined,
 
-  openPlayer: async ({ details, translatorId, seasonId, episodeId, startTime, silentResume = false, forceRefresh = false }) => {
+  openPlayer: async ({ details, translatorId, seasonId, episodeId, startTime, silentResume = false, forceRefresh = false, skipShiza = false }) => {
     const seq = ++playRequestSeq;
     const explicitStart = typeof startTime === 'number' && Number.isFinite(startTime) ? Math.max(0, startTime) : 0;
     const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
-    const matchedHistory = resolveRememberedVoiceover(details, useMediaStore.getState().watchHistory);
-    const activeTranslatorId =
-      typeof translatorId === 'number' && Number.isFinite(translatorId)
-        ? translatorId
-        : selectPreferredTranslatorId(details.translators, uiLanguage, {
-            currentTranslatorId: details.currentTranslatorId,
-            type: details.type,
-            country: details.country,
-            savedTranslatorId: matchedHistory?.translatorId,
-            savedTranslatorName: matchedHistory?.translatorName,
-          });
-    const tr = details.translators?.find((t) => t.id === activeTranslatorId);
+    const filteredTranslators = filterAllowedLanguageTranslators(details.translators, {
+      type: details.type,
+      country: details.country,
+    });
+    const cleanDetails: MediaDetails =
+      filteredTranslators.length > 0
+        ? { ...details, translators: filteredTranslators }
+        : details;
+    const matchedHistory = resolveRememberedVoiceover(cleanDetails, useMediaStore.getState().watchHistory);
+    const hasExplicitAllowedTranslator =
+      typeof translatorId === 'number' &&
+      Number.isFinite(translatorId) &&
+      (!cleanDetails.translators?.length || cleanDetails.translators.some((t) => t.id === translatorId));
+    const activeTranslatorId = hasExplicitAllowedTranslator
+      ? translatorId
+      : selectPreferredTranslatorId(cleanDetails.translators, uiLanguage, {
+          currentTranslatorId: cleanDetails.currentTranslatorId,
+          type: cleanDetails.type,
+          country: cleanDetails.country,
+          savedTranslatorId: matchedHistory?.translatorId,
+          savedTranslatorName: matchedHistory?.translatorName,
+        });
+    const tr = cleanDetails.translators?.find((t) => t.id === activeTranslatorId);
     const resolvedTranslatorName =
       tr?.name || (matchedHistory?.translatorId === activeTranslatorId ? matchedHistory.translatorName : undefined);
 
     set({
       isOpen: true,
-      mediaDetails: { ...details, currentTranslatorId: activeTranslatorId },
+      mediaDetails: { ...cleanDetails, currentTranslatorId: activeTranslatorId },
       translatorId: activeTranslatorId,
       seasonId,
       episodeId,
@@ -164,6 +177,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         year: details.year,
         translatorName: tr?.name || resolvedTranslatorName,
         forceRefresh,
+        skipShiza,
       });
 
       const [resumed, stream] = await Promise.all([progressPromise, streamPromise]);
@@ -438,6 +452,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             savedTranslatorId: matchedHistory?.translatorId,
             savedTranslatorName: matchedHistory?.translatorName,
           }));
+    const wasShizaOrOkcdn = /shizahd\.pro|okcdn\.ru|vkuser\.net/i.test(get().currentStreamUrl || '');
     await get().openPlayer({
       details: detailsToUse,
       translatorId: nextTranslatorId,
@@ -446,6 +461,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       startTime: initialTime > 0 ? initialTime : undefined,
       silentResume: true,
       forceRefresh: true,
+      skipShiza: wasShizaOrOkcdn,
     });
   },
 }));

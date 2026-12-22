@@ -69,6 +69,7 @@ export const api = {
     year?: number;
     translatorName?: string;
     forceRefresh?: boolean;
+    skipShiza?: boolean;
   }) => ipcRenderer.invoke(IPC_CHANNELS.GET_STREAM, params),
   getTrailer: (params: {
     mediaId?: string;

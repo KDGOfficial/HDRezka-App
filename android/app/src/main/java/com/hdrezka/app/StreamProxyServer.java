@@ -556,7 +556,6 @@ public class StreamProxyServer {
         if (lower.contains("shizahd.pro") || lower.contains("lordfilm.org")) {
             String origin = lower.contains("shizahd.pro") ? "https://bd.shizahd.pro" : "https://lordfilm.org";
             conn.setRequestProperty("Referer", origin + "/");
-            conn.setRequestProperty("Origin", origin);
             return;
         }
 

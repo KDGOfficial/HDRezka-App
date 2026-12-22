@@ -73,6 +73,7 @@ export interface IProvider {
     translatorName?: string;
     subtitlesOnly?: boolean;
     forceRefresh?: boolean;
+    skipShiza?: boolean;
   }): Promise<StreamData>;
 
   getTrailer?(params: {

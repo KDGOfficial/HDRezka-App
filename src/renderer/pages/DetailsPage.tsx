@@ -41,6 +41,7 @@ import {
   saveVoiceoverPreference,
   resolveRememberedVoiceover,
   mergeSeasons,
+  filterAllowedLanguageTranslators,
   getWishlistReleaseInfo,
   formatReleaseDateDisplay,
   isBetterReleaseDate,
@@ -307,10 +308,20 @@ export const DetailsPage: React.FC = () => {
       settled = true;
       clearTimeout(spinnerTimer);
       if (reqSeq !== detailsReqSeqRef.current) return;
-      const mergedData =
+      const baseMerged =
         data && !data.poster && selectedMediaDetails?.poster
           ? { ...data, poster: selectedMediaDetails.poster, backdrop: data.backdrop || selectedMediaDetails.poster }
           : data;
+      const allowedTrs = baseMerged?.translators?.length
+        ? filterAllowedLanguageTranslators(baseMerged.translators, {
+            type: baseMerged.type,
+            country: baseMerged.country,
+          })
+        : [];
+      const mergedData =
+        baseMerged && allowedTrs.length > 0
+          ? { ...baseMerged, translators: allowedTrs }
+          : baseMerged;
       setDetails(mergedData);
       if (data && !data.antiBot) {
         useSettingsStore.getState().recordTasteSignal(data, 'view');
@@ -1078,7 +1089,13 @@ export const DetailsPage: React.FC = () => {
       {/* Unified Voiceover, Seasons & Episodes Navigation (hidden for unreleased movies with no episodes) */}
       {(!isUnreleased || seasons.length > 0) && (
         <SeriesNavigationPanel
-          translators={details.translators}
+          translators={(() => {
+            const allowed = filterAllowedLanguageTranslators(details.translators, {
+              type: details.type,
+              country: details.country,
+            });
+            return allowed.length > 0 ? allowed : details.translators;
+          })()}
           selectedTranslatorId={selectedTranslatorId}
           onTranslatorChange={handleTranslatorChange}
           seasons={seasons}

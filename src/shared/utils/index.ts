@@ -703,7 +703,7 @@ const EN_EXPLICIT_VOICEOVER_RE =
 const ORIGINAL_VOICEOVER_RE =
   /(?:оригинал|оригінал|(?<![a-zа-яёіїєґ])(?:original|orig)(?![a-zа-яёіїєґ]))/i;
 const OTHER_LANG_VOICEOVER_RE =
-  /(?:польск|polish|немецк|німецьк|german|француз|french|испанск|іспанськ|spanish|итальян|італійськ|italian|турецк|турецьк|turkish|японск|японськ|japanese|корейск|корейськ|korean|китайск|китайськ|chinese|казахск|kazakh|белорус|білорус|belarus|узбек|uzbek|азерб|azerb|aztv|армян|armen|грузин|georg|(?<![a-zа-яёіїєґ])(?:pl|fr|tr|jp|ja|ko|zh|kk|kz|kaz|uz|uzb|az|aze|arm|geo)(?![a-zа-яёіїєґ])|[([](?:de|es|it|by)[)\]])/i;
+  /(?:[әғқңөұүһ]|польск|польськ|polish|немецк|німецьк|german|француз|французьк|french|испанск|іспанськ|spanish|итальян|італійськ|italian|турецк|турецьк|turkish|японск|японськ|japanese|корейск|корейськ|korean|китайск|китайськ|chinese|казах|қазақ|qazaq|kazak|белорус|білорус|беларуск|belarus|узбек|узбецьк|uzbek|азерб|azerb|aztv|армян|вірмен|armen|грузин|georg|кыргыз|киргиз|kyrgyz|таджик|tajik|туркмен|turkmen|молдав|румын|romanian|арабск|arabic|хинди|hindi|португал|portuguese|шведск|swedish|норвежск|norwegian|финск|finnish|датск|danish|чешск|czech|венгерск|hungarian|греческ|greek|иврит|hebrew|персидск|persian|тайск|thai|вьетнамск|vietnamese|индонез|indonesian|голландск|нидерландск|dutch|болгарск|bulgarian|сербск|serbian|хорватск|croatian|словацк|slovak|эстонск|estonian|латышск|latvian|литовск|lithuanian|(?<![a-zа-яёіїєґ])(?:pl|fr|tr|jp|ja|ko|zh|kk|kz|kaz|kzk|qaz|uz|uzb|az|aze|arm|geo|kgz|tjk|tkm|blr|jpn|kor|zho|chi|tur|pol|deu|fra)(?![a-zа-яёіїєґ])|[([](?:de|es|it|by|kg|tj|tm|md|ro|ar|hi|pt|sv|no|fi|da|cs|hu|el|he|fa|th|vi|id|nl|bg|sr|hr|sk|et|lv|lt|ger|spa|ita|bel|por|ara|hin)[)\]])/i;
 const RU_EXPLICIT_VOICEOVER_RE =
   /(?:русск|російськ|russian|(?<![a-zа-яёіїєґ])(?:rus|ru)(?![a-zа-яёіїєґ])|дубляж|закадров|многоголос|двуголос|одноголос|озвучк|перевод|lostfilm|hdrezka|red\s*head\s*sound|\brhs\b|newstudio|alexfilm|кубик\s*в\s*кубе|tvshows|baibako|кураж|coldfilm|anilibria|anidub|animevost|shiza|animedia|rudub|невафильм|пифагор|св-дубль|jaskier|flarrow|звук|дублирован)/i;
 const SUBTITLES_ONLY_RE = /(?:^|\s|\(|\[)(?:субтитры|субтитри|subtitles|subs)(?:\s|$|\)|\])/i;
@@ -739,6 +739,11 @@ export function detectTranslatorLanguage(
   const name = (translator.name || '').trim();
   if (!name) return translator.id === 18 ? 'uk' : 'ru';
 
+  // Other explicit foreign languages BEFORE Ukrainian Cyrillic 'і' check (Kazakh/Belarusian & UK spellings like "Німецький" also contain 'і')
+  if (OTHER_LANG_VOICEOVER_RE.test(name)) {
+    return 'other';
+  }
+
   // Ukrainian markers & Ukrainian-only Cyrillic letters (і, ї, є, ґ)
   if (UK_VOICEOVER_RE.test(name) || /[іїєґ]/i.test(name)) {
     return 'uk';
@@ -756,13 +761,26 @@ export function detectTranslatorLanguage(
     return getOriginalTrackLanguage(mediaContext);
   }
 
-  // Other explicit foreign languages (Polish, German, Japanese, etc.)
-  if (OTHER_LANG_VOICEOVER_RE.test(name)) {
-    return 'other';
-  }
-
   // Russian (explicit Russian dub/studio or default CIS mirror voiceover)
   return 'ru';
+}
+
+/** Returns true only for Russian, Ukrainian, and English voiceovers. */
+export function isAllowedVoiceoverLanguage(
+  translator: TranslatorLike,
+  mediaContext?: { type?: string; country?: string }
+): boolean {
+  const lang = detectTranslatorLanguage(translator, mediaContext);
+  return lang === 'ru' || lang === 'uk' || lang === 'en';
+}
+
+/** Filters translator list to only RU/UK/EN voiceovers (strictly drops KZ/UZ/TR/DE/etc.). */
+export function filterAllowedLanguageTranslators<T extends TranslatorLike>(
+  translators: T[] | undefined | null,
+  mediaContext?: { type?: string; country?: string }
+): T[] {
+  if (!translators || translators.length === 0) return [];
+  return translators.filter((tr) => isAllowedVoiceoverLanguage(tr, mediaContext));
 }
 
 function cleanTranslatorFull(raw?: string): string {
