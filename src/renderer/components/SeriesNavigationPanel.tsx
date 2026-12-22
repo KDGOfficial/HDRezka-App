@@ -322,6 +322,11 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
     return translators.filter((tr) => tr.name.toLowerCase().includes(q));
   }, [translators, translatorQuery]);
 
+  const hasMultipleSources = useMemo(() => {
+    const sources = new Set(translators.map((tr) => tr.sourceMirror).filter(Boolean));
+    return sources.size > 1;
+  }, [translators]);
+
   const activeTranslator = useMemo(
     () => translators.find((tr) => tr.id === selectedTranslatorId) || translators[0],
     [translators, selectedTranslatorId]
@@ -636,6 +641,7 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
                   key={tr.id}
                   type="button"
                   aria-pressed={isActive}
+                  title={tr.sourceMirror ? `${tr.name} · ${tr.sourceMirror}` : tr.name}
                   onClick={() => onTranslatorChange(tr.id)}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
                     isActive
@@ -645,6 +651,9 @@ export const SeriesNavigationPanel: React.FC<SeriesNavigationPanelProps> = ({
                 >
                   {isActive && <Check className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />}
                   <span className="truncate max-w-[240px]">{tr.name}</span>
+                  {hasMultipleSources && tr.sourceMirror && (
+                    <span className="text-[10px] opacity-65 font-normal">· {tr.sourceMirror}</span>
+                  )}
                   {tr.camrip && <span className="text-[10px] text-amber-300 font-semibold">(CamRip)</span>}
                 </button>
               );

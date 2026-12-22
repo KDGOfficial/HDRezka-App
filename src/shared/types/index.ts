@@ -43,6 +43,7 @@ export interface Translator {
   ads?: boolean;
   director?: boolean;
   lang?: 'ru' | 'uk' | 'en' | 'other';
+  sourceMirror?: string;
 }
 
 export interface Episode {
