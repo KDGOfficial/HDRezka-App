@@ -64,6 +64,9 @@ import {
   getNextEpisodeTarget,
   findMatchingWatchHistory,
   saveVoiceoverPreference,
+  resolveRememberedVoiceover,
+  getMaxScreenSupportedQualityRank,
+  resolveTargetHlsAudioTrackIndex,
 } from '../../shared/utils';
 import { DEFAULT_HOTKEYS, BROWSER_USER_AGENT, DEFAULT_SUBTITLE_STYLE, isCollapsCdnUrl } from '../../shared/constants';
 import {
@@ -111,6 +114,48 @@ function findBestHlsLevelIndex(
   targetQuality: string
 ): number {
   if (!levels || levels.length === 0) return -1;
+  const normTarget = String(targetQuality || 'auto').trim().toLowerCase();
+
+  // Screen-aware 'auto': pick highest resolution <= user's display capability (highest bitrate tie-break)
+  if (!normTarget || normTarget === 'auto' || normTarget === 'max') {
+    const screenMaxRank = getMaxScreenSupportedQualityRank();
+    let bestIdx = -1;
+    let bestRank = -1;
+    let bestBr = -1;
+    levels.forEach((lvl, idx) => {
+      const rank = getHlsLevelQualityRank(lvl);
+      const br = lvl.bitrate || 0;
+      if (rank > 0 && rank <= screenMaxRank) {
+        if (rank > bestRank || (rank === bestRank && br > bestBr)) {
+          bestRank = rank;
+          bestBr = br;
+          bestIdx = idx;
+        }
+      }
+    });
+    if (bestIdx !== -1) return bestIdx;
+    // If every valid level exceeds screenMaxRank, pick the closest one above it (ignoring 0x0/unknown-res levels)
+    let lowestAboveIdx = -1;
+    let lowestAboveRank = Infinity;
+    let lowestAboveBr = -1;
+    let maxBrIdx = 0;
+    let maxBr = -1;
+    levels.forEach((lvl, idx) => {
+      const rank = getHlsLevelQualityRank(lvl);
+      const br = lvl.bitrate || 0;
+      if (br > maxBr) {
+        maxBr = br;
+        maxBrIdx = idx;
+      }
+      if (rank > 0 && (rank < lowestAboveRank || (rank === lowestAboveRank && br > lowestAboveBr))) {
+        lowestAboveRank = rank;
+        lowestAboveBr = br;
+        lowestAboveIdx = idx;
+      }
+    });
+    return lowestAboveIdx !== -1 ? lowestAboveIdx : maxBrIdx;
+  }
+
   const targetRank = getTargetQualityRank(targetQuality);
 
   // 1. Exact resolution class match -> pick highest bitrate so picture is crisp, never pixelated
@@ -266,8 +311,10 @@ export const VideoPlayer: React.FC = () => {
   const showControlsRef = useRef(showControls);
   const currentQualityRef = useRef(currentQuality);
   const audioTrackIndexRef = useRef<number | undefined>(streamData?.audioTrackIndex);
+  const activeTranslatorNameRef = useRef<string | undefined>(undefined);
   const announcedStreamRef = useRef<string | null>(null);
   const pendingSeasonToastRef = useRef<{ key: string; message: string } | null>(null);
+  const prefetchedNextRef = useRef<{ key: string; ts: number } | null>(null);
   const suppressTouchCompatUntilRef = useRef(0);
   const activeTouchGestureRef = useRef<{
     pointerId: number;
@@ -299,6 +346,17 @@ export const VideoPlayer: React.FC = () => {
   showControlsRef.current = showControls;
   currentQualityRef.current = currentQuality;
   audioTrackIndexRef.current = streamData?.audioTrackIndex;
+  activeTranslatorNameRef.current = (() => {
+    const matchedTr = mediaDetails?.translators?.find((tr) => tr.id === translatorId);
+    if (matchedTr?.name) return matchedTr.name;
+    if (mediaDetails) {
+      const remembered = resolveRememberedVoiceover(mediaDetails, useMediaStore.getState().watchHistory);
+      if (remembered?.translatorId === translatorId && remembered.translatorName) {
+        return remembered.translatorName;
+      }
+    }
+    return undefined;
+  })();
   isFullscreenRef.current = isFullscreen;
   playbackSpeedRef.current = playbackSpeed;
   seekStepSecRef.current = seekStepSec;
@@ -310,18 +368,16 @@ export const VideoPlayer: React.FC = () => {
   // Apply multi-audio track index immediately if it changes on an active HLS session
   useEffect(() => {
     const hls = hlsRef.current;
-    const idx = streamData?.audioTrackIndex;
-    if (
-      hls &&
-      typeof idx === 'number' &&
-      hls.audioTracks &&
-      idx >= 0 &&
-      idx < hls.audioTracks.length &&
-      hls.audioTrack !== idx
-    ) {
-      hls.audioTrack = idx;
+    if (!hls || !hls.audioTracks || hls.audioTracks.length === 0) return;
+    const targetIdx = resolveTargetHlsAudioTrackIndex(
+      hls.audioTracks,
+      streamData?.audioTrackIndex,
+      activeTranslatorNameRef.current
+    );
+    if (targetIdx >= 0 && hls.audioTrack !== targetIdx) {
+      hls.audioTrack = targetIdx;
     }
-  }, [streamData?.audioTrackIndex]);
+  }, [streamData?.audioTrackIndex, translatorId]);
 
   useEffect(() => {
     setEpisodeMenuSeasonId(seasonId);
@@ -1361,6 +1417,7 @@ export const VideoPlayer: React.FC = () => {
         let resumeSeekApplied = startSec <= 0;
         let introGuardDone = startSec !== 0;
         let triedAltHls = false;
+        let audioTrackEnforced = false;
 
         const hls = new Hls({
           enableWorker: true,
@@ -1385,7 +1442,7 @@ export const VideoPlayer: React.FC = () => {
           abrEwmaDefaultEstimate: 10_000_000,
           capLevelToPlayerSize: false,
           fragLoadingMaxRetry: 6,
-          fragLoadingRetryDelay: 500,
+          fragLoadingRetryDelay: 300,
           fragLoadingMaxRetryTimeout: 8000,
           manifestLoadingMaxRetry: 4,
           levelLoadingMaxRetry: 4,
@@ -1397,9 +1454,13 @@ export const VideoPlayer: React.FC = () => {
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           if (cleanedUp) return;
 
-          // Lock HLS level to requested resolution (highest bitrate variant) BEFORE loading fragment 0
+          // Lock HLS level to requested resolution (or max supported by screen when master wasn't pre-parsed) BEFORE loading fragment 0
           if (hls.levels && hls.levels.length > 1) {
-            const targetIdx = findBestHlsLevelIndex(hls.levels, currentQualityRef.current);
+            const hasOnlyUnparsedMaster = Boolean(streamData?.streams && streamData.streams.length <= 1);
+            const desiredQuality = hasOnlyUnparsedMaster
+              ? useSettingsStore.getState().settings.player.defaultQuality || 'auto'
+              : currentQualityRef.current;
+            const targetIdx = findBestHlsLevelIndex(hls.levels, desiredQuality);
             if (targetIdx >= 0) {
               hls.currentLevel = targetIdx;
               hls.nextLevel = targetIdx;
@@ -1407,7 +1468,7 @@ export const VideoPlayer: React.FC = () => {
             }
 
             // If provider exposed only a single master entry, populate real parsed resolutions in the Quality menu
-            if (streamData?.streams && streamData.streams.length <= 1) {
+            if (hasOnlyUnparsedMaster) {
               const byLabel = new Map<string, { rank: number; bitrate: number }>();
               for (const lvl of hls.levels) {
                 const rank = getHlsLevelQualityRank(lvl);
@@ -1428,14 +1489,13 @@ export const VideoPlayer: React.FC = () => {
             }
           }
 
-          // Select requested multi-audio HLS track (e.g. Collaps / HDStudio / InsertUnit dubbings)
-          const targetAudioIdx = audioTrackIndexRef.current;
-          if (
-            typeof targetAudioIdx === 'number' &&
-            hls.audioTracks &&
-            targetAudioIdx >= 0 &&
-            targetAudioIdx < hls.audioTracks.length
-          ) {
+          // Select requested multi-audio HLS track (matches by dubbing name first, then numeric index)
+          const targetAudioIdx = resolveTargetHlsAudioTrackIndex(
+            hls.audioTracks,
+            audioTrackIndexRef.current,
+            activeTranslatorNameRef.current
+          );
+          if (targetAudioIdx >= 0 && hls.audioTrack !== targetAudioIdx) {
             hls.audioTrack = targetAudioIdx;
           }
 
@@ -1446,14 +1506,12 @@ export const VideoPlayer: React.FC = () => {
 
         hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
           if (cleanedUp) return;
-          const targetAudioIdx = audioTrackIndexRef.current;
-          if (
-            typeof targetAudioIdx === 'number' &&
-            hls.audioTracks &&
-            targetAudioIdx >= 0 &&
-            targetAudioIdx < hls.audioTracks.length &&
-            hls.audioTrack !== targetAudioIdx
-          ) {
+          const targetAudioIdx = resolveTargetHlsAudioTrackIndex(
+            hls.audioTracks,
+            audioTrackIndexRef.current,
+            activeTranslatorNameRef.current
+          );
+          if (targetAudioIdx >= 0 && hls.audioTrack !== targetAudioIdx) {
             hls.audioTrack = targetAudioIdx;
           }
         });
@@ -1476,7 +1534,20 @@ export const VideoPlayer: React.FC = () => {
         };
 
         hls.on(Hls.Events.LEVEL_LOADED, (_, data) => {
-          if (cleanedUp || introGuardDone) return;
+          if (cleanedUp) return;
+          // Ensure hls.js doesn't revert to #EXT-X-MEDIA:DEFAULT=YES (track 0) on a new episode
+          if (!audioTrackEnforced) {
+            audioTrackEnforced = true;
+            const targetAudioIdx = resolveTargetHlsAudioTrackIndex(
+              hls.audioTracks,
+              audioTrackIndexRef.current,
+              activeTranslatorNameRef.current
+            );
+            if (targetAudioIdx >= 0 && hls.audioTrack !== targetAudioIdx) {
+              hls.audioTrack = targetAudioIdx;
+            }
+          }
+          if (introGuardDone) return;
           const start = data?.details?.fragments?.[0]?.start;
           if (typeof start === 'number' && Number.isFinite(start)) {
             firstFragStart = start;
@@ -2012,6 +2083,40 @@ export const VideoPlayer: React.FC = () => {
   };
 
   const nextTarget = getNextEpisodeTarget(mediaDetails?.seasons, seasonId, episodeId);
+
+  // Silently prefetch the next episode's stream with the exact same voiceover (at start & re-warm near episode end before 5-min cache TTL expires)
+  const nearEpisodeEnd = duration > 120 && duration - currentTime <= 90;
+  useEffect(() => {
+    if (!isOpen || !isPlaying || isLoading || error || !mediaDetails || !nextTarget || !window.api?.getStream) return;
+    const tr = mediaDetails.translators?.find((item) => item.id === translatorId);
+    const effectiveTrName = tr?.name || activeTranslatorNameRef.current;
+    const prefetchKey = `${mediaDetails.id}|${translatorId}|${effectiveTrName || ''}|${nextTarget.seasonId}|${nextTarget.episodeId}`;
+    const prev = prefetchedNextRef.current;
+    const isFresh = Boolean(prev && prev.key === prefetchKey && Date.now() - prev.ts < 4 * 60 * 1000);
+    if (isFresh) return;
+    const delayMs = nearEpisodeEnd ? 500 : 6000;
+    const timer = setTimeout(() => {
+      const latest = prefetchedNextRef.current;
+      if (latest && latest.key === prefetchKey && Date.now() - latest.ts < 4 * 60 * 1000) return;
+      prefetchedNextRef.current = { key: prefetchKey, ts: Date.now() };
+      window.api
+        ?.getStream({
+          mediaId: mediaDetails.id,
+          translatorId,
+          season: nextTarget.seasonId,
+          episode: nextTarget.episodeId,
+          isCamRip: tr?.camrip,
+          isAds: tr?.ads,
+          isDirector: tr?.director,
+          title: mediaDetails.title,
+          origTitle: mediaDetails.origTitle,
+          year: mediaDetails.year,
+          translatorName: effectiveTrName,
+        })
+        .catch(() => {});
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [isOpen, isPlaying, isLoading, error, mediaDetails?.id, translatorId, nextTarget?.seasonId, nextTarget?.episodeId, nearEpisodeEnd]);
 
   const handleNextEpisode = () => {
     if (!nextTarget) return;

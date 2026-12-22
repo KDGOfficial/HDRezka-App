@@ -6,6 +6,7 @@ import type {
   Season,
   StreamData,
   Translator,
+  VideoQualityStream,
   WishlistItem,
 } from '../types';
 import { isCamRipText } from '../constants';
@@ -2569,4 +2570,145 @@ export function scoreTrailerCandidate(
   }
   if (year && year > 1900 && t.includes(String(year))) score += 20;
   return score;
+}
+
+export interface ScreenResolutionInfo {
+  width?: number;
+  height?: number;
+  devicePixelRatio?: number;
+}
+
+/** Parses a quality label (e.g. "2160p", "1440p", "1080p Ultra", "1080p", "720p") into a numeric rank. */
+export function getQualityRank(quality?: string): number {
+  const q = String(quality || '').toLowerCase().trim();
+  if (!q) return 0;
+  if (q.includes('2160') || q.includes('4k') || q.includes('uhd')) return 2160;
+  if (q.includes('1440') || q.includes('2k') || q.includes('qhd')) return 1440;
+  if (q.includes('1080') && q.includes('ultra')) return 1081;
+  if (q.includes('1080') || q === 'fhd' || q === 'fullhd') return 1080;
+  if (q.includes('720')) return 720;
+  if (q.includes('480')) return 480;
+  if (q.includes('360')) return 360;
+  return parseInt(q.replace(/[^\d]/g, ''), 10) || 0;
+}
+
+/**
+ * Returns the maximum video quality rank supported by the user's physical display.
+ * Uses the physical short side so 20:9 phones and 21:9 ultrawides map to their real vertical tier.
+ */
+export function getMaxScreenSupportedQualityRank(screenInfo?: ScreenResolutionInfo): number {
+  let rawW = screenInfo?.width;
+  let rawH = screenInfo?.height;
+  let rawDpr = screenInfo?.devicePixelRatio;
+
+  if ((rawW === undefined || rawH === undefined) && typeof window !== 'undefined' && window.screen) {
+    rawW = rawW ?? window.screen.width;
+    rawH = rawH ?? window.screen.height;
+    rawDpr = rawDpr ?? window.devicePixelRatio;
+  }
+
+  const w = Number(rawW || 0);
+  const h = Number(rawH || 0);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return 2160;
+  }
+
+  const dpr = Number.isFinite(Number(rawDpr)) && Number(rawDpr) > 0 ? Math.max(1, Number(rawDpr)) : 1;
+  const physW = Math.round(w * dpr);
+  const physH = Math.round(h * dpr);
+  const minDim = Math.min(physW, physH);
+
+  if (minDim >= 2000) return 2160;
+  if (minDim >= 1350) return 1440;
+  if (minDim >= 1000) return 1081;
+  if (minDim >= 680) return 720;
+  return 480;
+}
+
+/**
+ * Selects the best available video stream for the user's screen and defaultQuality preference.
+ * - 'auto' (or empty): picks the highest available resolution supported by the user's display (never caps to 720p on 1080p/2K/4K screens).
+ * - Explicit quality ('2160p', '1440p', '1080p', '720p', ...): prefers that tier with crisp fallback.
+ */
+export function selectBestQualityStream(
+  streams: VideoQualityStream[],
+  defaultQuality?: string,
+  screenInfo?: ScreenResolutionInfo
+): VideoQualityStream | undefined {
+  if (!streams || streams.length === 0) return undefined;
+  if (streams.length === 1) return streams[0];
+
+  const sortedDesc = [...streams].sort((a, b) => getQualityRank(b.quality) - getQualityRank(a.quality));
+  const normPref = String(defaultQuality || 'auto').trim().toLowerCase();
+
+  if (!normPref || normPref === 'auto' || normPref === 'max') {
+    const screenMaxRank = getMaxScreenSupportedQualityRank(screenInfo);
+    const bestWithinScreen = sortedDesc.find((s) => {
+      const r = getQualityRank(s.quality);
+      return r > 0 && r <= screenMaxRank;
+    });
+    if (bestWithinScreen) return bestWithinScreen;
+    // If every available stream exceeds screenMaxRank, pick the closest one above it rather than failing
+    const lowestAbove = [...sortedDesc].reverse().find((s) => getQualityRank(s.quality) > screenMaxRank);
+    return lowestAbove || sortedDesc[0];
+  }
+
+  const preferredOrder =
+    normPref === '2160p'
+      ? ['2160p', '1440p', '1080p Ultra', '1080p', '720p']
+      : normPref === '1440p'
+        ? ['1440p', '1080p Ultra', '1080p', '2160p', '720p']
+        : normPref === '1080p'
+          ? ['1080p Ultra', '1080p', '2160p', '1440p', '720p']
+          : [defaultQuality!, '1080p Ultra', '1080p', '2160p', '1440p', '720p'];
+
+  for (const q of preferredOrder) {
+    const match = streams.find((s) => s.quality === q);
+    if (match) return match;
+  }
+  return sortedDesc[0];
+}
+
+/**
+ * Resolves the target hls.js audioTrack index for a multi-audio HLS manifest.
+ * Prefers matching by translatorName when the manifest exposes named dubbing tracks
+ * (surviving shifted/omitted "delete" slots across episodes), and falls back to numeric targetIdx.
+ */
+export function resolveTargetHlsAudioTrackIndex(
+  audioTracks: Array<{ name?: string; lang?: string }> | undefined,
+  targetIdx?: number,
+  translatorName?: string
+): number {
+  if (!Array.isArray(audioTracks) || audioTracks.length === 0) return -1;
+
+  const normalizeDub = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(
+        /\s*\((?:kinogo|kinobase|hdrezka|collaps|lordfilm|hdstudio|yummyanime|anilibria|animevost|anime365|kodik|shiza|озвучка)[^)]*\)/gi,
+        ''
+      )
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+
+  const genericTrackRe = /^(?:audio|track|default|main|stereo|aac|rus|ru|eng|en|und|unknown|delete)(?:\s*\d+)?$/i;
+  const want = translatorName ? normalizeDub(translatorName) : '';
+  if (want && !genericTrackRe.test(want)) {
+    let partialIdx = -1;
+    for (let i = 0; i < audioTracks.length; i++) {
+      const rawName = String(audioTracks[i]?.name || '').trim();
+      const norm = normalizeDub(rawName);
+      if (!norm || genericTrackRe.test(norm)) continue;
+      if (norm === want) return i;
+      if (partialIdx === -1 && (norm.includes(want) || want.includes(norm))) {
+        partialIdx = i;
+      }
+    }
+    if (partialIdx >= 0) return partialIdx;
+  }
+
+  if (typeof targetIdx === 'number' && targetIdx >= 0 && targetIdx < audioTracks.length) {
+    return targetIdx;
+  }
+  return -1;
 }

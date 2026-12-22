@@ -68,6 +68,7 @@ export const api = {
     origTitle?: string;
     year?: number;
     translatorName?: string;
+    forceRefresh?: boolean;
   }) => ipcRenderer.invoke(IPC_CHANNELS.GET_STREAM, params),
   getTrailer: (params: {
     mediaId?: string;

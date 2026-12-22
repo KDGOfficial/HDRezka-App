@@ -7,6 +7,7 @@ import {
   saveVoiceoverPreference,
   resolveRememberedVoiceover,
   mergeSeasons,
+  selectBestQualityStream,
 } from '../../shared/utils';
 import { getTranslation } from '../i18n';
 import { useSettingsStore } from './useSettingsStore';
@@ -41,6 +42,7 @@ interface PlayerState {
     episodeId?: number;
     startTime?: number;
     silentResume?: boolean;
+    forceRefresh?: boolean;
   }) => Promise<void>;
   closePlayer: () => void;
   setTrailerOpen: (open: boolean) => void;
@@ -79,13 +81,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   error: null,
   trailerUrl: undefined,
 
-  openPlayer: async ({ details, translatorId, seasonId, episodeId, startTime, silentResume = false }) => {
+  openPlayer: async ({ details, translatorId, seasonId, episodeId, startTime, silentResume = false, forceRefresh = false }) => {
     const seq = ++playRequestSeq;
     const explicitStart = typeof startTime === 'number' && Number.isFinite(startTime) ? Math.max(0, startTime) : 0;
+    const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
+    const matchedHistory = resolveRememberedVoiceover(details, useMediaStore.getState().watchHistory);
+    const activeTranslatorId =
+      typeof translatorId === 'number' && Number.isFinite(translatorId)
+        ? translatorId
+        : selectPreferredTranslatorId(details.translators, uiLanguage, {
+            currentTranslatorId: details.currentTranslatorId,
+            type: details.type,
+            country: details.country,
+            savedTranslatorId: matchedHistory?.translatorId,
+            savedTranslatorName: matchedHistory?.translatorName,
+          });
+    const tr = details.translators?.find((t) => t.id === activeTranslatorId);
+    const resolvedTranslatorName =
+      tr?.name || (matchedHistory?.translatorId === activeTranslatorId ? matchedHistory.translatorName : undefined);
+
     set({
       isOpen: true,
-      mediaDetails: details,
-      translatorId,
+      mediaDetails: { ...details, currentTranslatorId: activeTranslatorId },
+      translatorId: activeTranslatorId,
       seasonId,
       episodeId,
       isLoading: true,
@@ -100,50 +118,40 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     });
 
     try {
-      // Auto-resume unfinished movies and episodes from saved position when caller did not specify startTime
-      if (startTime === undefined && window.api) {
-        let prog = await window.api.getProgress(details.id, seasonId || 0, episodeId || 0);
-        if (seq !== playRequestSeq) return;
-        if (!prog || !prog.currentTime) {
-          const matched = findMatchingWatchHistory(useMediaStore.getState().watchHistory, details);
-          if (matched) {
-            if (matched.mediaId !== details.id) {
-              prog = await window.api.getProgress(matched.mediaId, seasonId || 0, episodeId || 0);
-              if (seq !== playRequestSeq) return;
-            }
-            if (
-              (!prog || !prog.currentTime) &&
-              (matched.season || 0) === (seasonId || 0) &&
-              (matched.episode || 0) === (episodeId || 0)
-            ) {
-              prog = { currentTime: matched.currentTime, duration: matched.duration };
-            }
-          }
-        }
-        const resumed = getResumableTime(prog?.currentTime, prog?.duration);
-        if (resumed > 0) {
-          set({ initialTime: resumed, resumeOfferTime: silentResume ? null : resumed });
-        }
-      }
-
-      const uiLanguage = useSettingsStore.getState().settings.language || 'ru';
-      const matchedHistory = resolveRememberedVoiceover(details, useMediaStore.getState().watchHistory);
-      const activeTranslatorId =
-        typeof translatorId === 'number'
-          ? translatorId
-          : selectPreferredTranslatorId(details.translators, uiLanguage, {
-              currentTranslatorId: details.currentTranslatorId,
-              type: details.type,
-              country: details.country,
-              savedTranslatorId: matchedHistory?.translatorId,
-              savedTranslatorName: matchedHistory?.translatorName,
-            });
-      const tr = details.translators?.find((t) => t.id === activeTranslatorId);
-      saveVoiceoverPreference(details, activeTranslatorId, tr?.name, {
+      saveVoiceoverPreference(details, activeTranslatorId, resolvedTranslatorName, {
         preserveExistingIfMissing: true,
         availableTranslators: details.translators,
       });
-      const stream = await window.api.getStream({
+
+      // Fetch resume progress and video stream in parallel so playback starts faster
+      const progressPromise =
+        startTime === undefined && window.api
+          ? (async () => {
+              try {
+                let prog = await window.api.getProgress(details.id, seasonId || 0, episodeId || 0);
+                if (!prog || !prog.currentTime) {
+                  const matched = findMatchingWatchHistory(useMediaStore.getState().watchHistory, details);
+                  if (matched) {
+                    if (matched.mediaId !== details.id) {
+                      prog = await window.api.getProgress(matched.mediaId, seasonId || 0, episodeId || 0);
+                    }
+                    if (
+                      (!prog || !prog.currentTime) &&
+                      (matched.season || 0) === (seasonId || 0) &&
+                      (matched.episode || 0) === (episodeId || 0)
+                    ) {
+                      prog = { currentTime: matched.currentTime, duration: matched.duration };
+                    }
+                  }
+                }
+                return getResumableTime(prog?.currentTime, prog?.duration);
+              } catch {
+                return 0;
+              }
+            })()
+          : Promise.resolve(0);
+
+      const streamPromise = window.api.getStream({
         mediaId: details.id,
         translatorId: activeTranslatorId,
         season: seasonId,
@@ -154,9 +162,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         title: details.title,
         origTitle: details.origTitle,
         year: details.year,
-        translatorName: tr?.name,
+        translatorName: tr?.name || resolvedTranslatorName,
+        forceRefresh,
       });
+
+      const [resumed, stream] = await Promise.all([progressPromise, streamPromise]);
       if (seq !== playRequestSeq) return;
+
+      if (startTime === undefined && resumed > 0) {
+        set({ initialTime: resumed, resumeOfferTime: silentResume ? null : resumed });
+      }
 
       if (!stream || ((!stream.streams || stream.streams.length === 0) && !stream.embedUrl)) {
         throw new Error(getTranslation().player.errorNoStreamsForDub);
@@ -179,20 +194,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         return;
       }
 
-      // Respect user's preferred defaultQuality (including 2160p 4K & 1440p 2K) with crisp fallback order
+      // Pick max quality supported by user's screen ('auto') or respect explicit defaultQuality (2160p 4K / 1440p 2K / 1080p)
       const streams = stream.streams;
-      const defaultQ = useSettingsStore.getState().settings.player.defaultQuality || '1080p';
-      const preferredOrder =
-        defaultQ === '2160p'
-          ? ['2160p', '1440p', '1080p Ultra', '1080p', '720p']
-          : defaultQ === '1440p'
-            ? ['1440p', '1080p Ultra', '1080p', '2160p', '720p']
-            : defaultQ === '1080p'
-              ? ['1080p Ultra', '1080p', '2160p', '1440p', '720p']
-              : [defaultQ, '1080p Ultra', '1080p', '2160p', '1440p', '720p'];
-      const targetQuality =
-        preferredOrder.map((q) => streams.find((s: VideoQualityStream) => s.quality === q)).find(Boolean) ||
-        [...streams].sort((a, b) => (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0))[0];
+      const defaultQ = useSettingsStore.getState().settings.player.defaultQuality || 'auto';
+      const preferredQuality = defaultQ === '2160p' || defaultQ === '1440p' ? defaultQ : defaultQ;
+      const targetQuality = selectBestQualityStream(streams, preferredQuality) || streams[0];
 
       const useHls = !!targetQuality.hls;
       const streamUrl = targetQuality.hls || targetQuality.mp4;
@@ -308,8 +314,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   switchEpisode: async (seasonId: number, episodeId: number, startFromZero = false) => {
     const { mediaDetails, translatorId } = get();
     if (!mediaDetails) return;
+    const activeTr = mediaDetails.translators?.find((t) => t.id === translatorId);
+    saveVoiceoverPreference(mediaDetails, translatorId, activeTr?.name, {
+      preserveExistingIfMissing: true,
+      availableTranslators: mediaDetails.translators,
+    });
     await get().openPlayer({
-      details: mediaDetails,
+      details: { ...mediaDetails, currentTranslatorId: translatorId },
       translatorId,
       seasonId,
       episodeId,
@@ -357,18 +368,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
             ? initialTime
             : undefined;
 
-    let updatedDetails = { ...mediaDetails, currentTranslatorId: translatorId };
+    const updatedDetails = { ...mediaDetails, currentTranslatorId: translatorId };
+    // Refresh episode list in the background so switching voiceover starts stream loading immediately
     if (
       window.api &&
       (mediaDetails.type === 'series' || mediaDetails.type === 'animation' || mediaDetails.type === 'cartoons')
     ) {
-      try {
-        const newSeasons = await window.api.getSeriesEpisodes(mediaDetails.id, translatorId);
-        if (reqSeq !== playRequestSeq) return;
-        if (newSeasons && newSeasons.length > 0) {
-          updatedDetails.seasons = mergeSeasons(newSeasons, mediaDetails.seasons);
-        }
-      } catch (_) {}
+      const targetMediaId = mediaDetails.id;
+      window.api
+        .getSeriesEpisodes(targetMediaId, translatorId)
+        .then((newSeasons) => {
+          if (!newSeasons || newSeasons.length === 0) return;
+          const cur = get();
+          if (!cur.isOpen || cur.mediaDetails?.id !== targetMediaId || cur.translatorId !== translatorId) return;
+          set({
+            mediaDetails: {
+              ...cur.mediaDetails,
+              seasons: mergeSeasons(newSeasons, mediaDetails.seasons),
+            },
+          });
+        })
+        .catch(() => {});
     }
 
     if (reqSeq !== playRequestSeq) return;
@@ -425,6 +445,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       episodeId,
       startTime: initialTime > 0 ? initialTime : undefined,
       silentResume: true,
+      forceRefresh: true,
     });
   },
 }));

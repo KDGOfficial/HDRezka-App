@@ -108,6 +108,7 @@ export const DetailsPage: React.FC = () => {
   const prevMirrorRef = useRef<string | undefined>(activeMirror);
   const prevPlayerOpenRef = useRef<boolean>(isPlayerOpen);
   const prevUiLangRef = useRef(uiLanguage);
+  const warmedStreamKeyRef = useRef<string | null>(null);
   const displayTitle = useLocalizedTitle(details?.title, details?.origTitle);
   const localizedDescription = useLocalizedText(details?.description);
   const localizedCountry = useLocalizedText(details?.country);
@@ -461,6 +462,80 @@ export const DetailsPage: React.FC = () => {
       startTime: matchingHistoryStart,
     });
   };
+
+  // Silently warm up stream cache for the selected voiceover & target episode so clicking "Watch" starts near-instantly
+  useEffect(() => {
+    if (!details || loading || isFetchingDetails || isPlayerOpen || details.isUnreleased || details.antiBot || !window.api?.getStream) {
+      return;
+    }
+    const isSeriesLike =
+      details.type === 'series' ||
+      details.type === 'animation' ||
+      details.type === 'cartoons' ||
+      seasons.length > 0;
+    const hasSelectedInList =
+      typeof selectedTranslatorId === 'number' &&
+      (!details.translators?.length || details.translators.some((tr) => tr.id === selectedTranslatorId));
+    const effectiveTrId = hasSelectedInList
+      ? selectedTranslatorId
+      : selectPreferredTranslatorId(details.translators, uiLanguage, {
+          currentTranslatorId: details.currentTranslatorId,
+          type: details.type,
+          country: details.country,
+          savedTranslatorId: rememberedVoice?.translatorId,
+          savedTranslatorName: rememberedVoice?.translatorName,
+        });
+    const fallbackSeason = seasons.find((s) => s.id === selectedSeasonId) || seasons[0];
+    const targetSeason = isSeriesLike
+      ? (resumableTime > 0 && lastWatch?.season ? lastWatch.season : fallbackSeason?.id ?? selectedSeasonId)
+      : undefined;
+    const targetSeasonObj = seasons.find((s) => s.id === targetSeason) || fallbackSeason;
+    const targetEpisode = isSeriesLike
+      ? (resumableTime > 0 && lastWatch?.episode ? lastWatch.episode : targetSeasonObj?.episodes?.[0]?.episodeId ?? 1)
+      : undefined;
+
+    const tr = details.translators?.find((item) => item.id === effectiveTrId);
+    const effectiveTrName =
+      tr?.name || (rememberedVoice?.translatorId === effectiveTrId ? rememberedVoice.translatorName : undefined);
+
+    const warmKey = `${details.id}|${effectiveTrId}|${effectiveTrName || ''}|${targetSeason ?? 0}|${targetEpisode ?? 0}`;
+    if (warmedStreamKeyRef.current === warmKey) return;
+
+    const timer = setTimeout(() => {
+      if (warmedStreamKeyRef.current === warmKey) return;
+      warmedStreamKeyRef.current = warmKey;
+      window.api
+        ?.getStream({
+          mediaId: details.id,
+          translatorId: effectiveTrId,
+          season: targetSeason,
+          episode: targetEpisode,
+          isCamRip: tr?.camrip,
+          isAds: tr?.ads,
+          isDirector: tr?.director,
+          title: details.title,
+          origTitle: details.origTitle,
+          year: details.year,
+          translatorName: effectiveTrName,
+        })
+        .catch(() => {});
+    }, 450);
+
+    return () => clearTimeout(timer);
+  }, [
+    details?.id,
+    details?.isUnreleased,
+    details?.antiBot,
+    loading,
+    isFetchingDetails,
+    isPlayerOpen,
+    selectedTranslatorId,
+    selectedSeasonId,
+    seasons.length,
+    resumableTime,
+    lastWatch?.season,
+    lastWatch?.episode,
+  ]);
 
   const handleOpenTrailer = async () => {
     if (!details) return;

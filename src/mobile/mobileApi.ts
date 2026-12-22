@@ -981,7 +981,9 @@ export function createMobileApi() {
         origTitle: entry.origTitle || prev?.origTitle,
         poster: entry.poster || prev?.poster || '',
         translatorId: hasTrId ? entry.translatorId : prev?.translatorId,
-        translatorName: hasTrId ? entry.translatorName : (entry.translatorName || prev?.translatorName),
+        translatorName:
+          entry.translatorName ||
+          (!hasTrId || entry.translatorId === prev?.translatorId ? prev?.translatorName : undefined),
       };
       store.watchHistory = [
         nextEntry,

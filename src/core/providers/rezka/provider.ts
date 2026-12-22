@@ -496,7 +496,10 @@ export function matchTranslatorByName<T extends { id: number; name: string }>(
   const normalize = (s: string) =>
     s
       .toLowerCase()
-      .replace(/\s*\((?:kinogo|kinobase|hdrezka|озвучка)[^)]*\)/gi, '')
+      .replace(
+        /\s*\((?:kinogo|kinobase|hdrezka|collaps|lordfilm|hdstudio|yummyanime|anilibria|animevost|anime365|kodik|shiza|озвучка)[^)]*\)/gi,
+        ''
+      )
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim();
   const target = normalize(targetName);
@@ -1197,7 +1200,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.30.5';
+  public version = '0.31.0';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -1325,6 +1328,10 @@ export class RezkaProvider implements IProvider {
   private animeMirrorLinkCache: Map<string, { yummyId?: string; anilibertyId?: string; anime365Id?: string }> = new Map();
   private detailsCache: Map<string, { ts: number; data: MediaDetails }> = new Map();
   private inFlightDetails: Map<string, Promise<MediaDetails>> = new Map();
+  private streamCache: Map<string, { ts: number; data: StreamData }> = new Map();
+  private inFlightStreams: Map<string, Promise<StreamData>> = new Map();
+  private hlsMasterCache: Map<string, { ts: number; streams: VideoQualityStream[] }> = new Map();
+  private inFlightCollaps: Map<string, Promise<CollapsParsedData | null>> = new Map();
   private catalogCache: Map<string, { ts: number; data: SearchResult }> = new Map();
   private inFlightCatalog: Map<string, Promise<SearchResult>> = new Map();
   private upcomingCache: { ts: number; data: SearchResult } | null = null;
@@ -1447,6 +1454,10 @@ export class RezkaProvider implements IProvider {
       this.catalogCache.clear();
       this.inFlightCatalog.clear();
       this.detailsCache.clear();
+      this.streamCache.clear();
+      this.inFlightStreams.clear();
+      this.hlsMasterCache.clear();
+      this.inFlightCollaps.clear();
     }
   }
 
@@ -4509,6 +4520,12 @@ export class RezkaProvider implements IProvider {
     fallbackHint?: string,
     options?: { useCollapsEncoding?: boolean }
   ): Promise<VideoQualityStream[]> {
+    const cacheKey = `${options?.useCollapsEncoding ? 'c:' : ''}${masterUrl}`;
+    const cachedMaster = this.hlsMasterCache.get(cacheKey);
+    if (cachedMaster && Date.now() - cachedMaster.ts < 3 * 60 * 1000 && cachedMaster.streams.length > 0) {
+      return cachedMaster.streams;
+    }
+
     const candidates = options?.useCollapsEncoding
       ? [encodeCollapsCdnUrl(masterUrl), masterUrl]
       : [masterUrl];
@@ -4516,7 +4533,7 @@ export class RezkaProvider implements IProvider {
       try {
         const { res: m3u8Res, finalUrl } = await this.fetchWithResolvedUrl(fetchUrl, {
           headers,
-          signal: createTimeoutSignal(3000),
+          signal: createTimeoutSignal(2600),
         });
         if (m3u8Res.ok) {
           const playlistText = await m3u8Res.text();
@@ -4524,7 +4541,14 @@ export class RezkaProvider implements IProvider {
             ? restoreCollapsLogicalUrl(masterUrl, finalUrl)
             : finalUrl;
           const parsed = parseHlsMasterVariants(playlistText, effectiveUrl);
-          if (parsed.length > 0) return parsed;
+          if (parsed.length > 0) {
+            if (this.hlsMasterCache.size >= 80) {
+              const oldest = this.hlsMasterCache.keys().next().value;
+              if (oldest) this.hlsMasterCache.delete(oldest);
+            }
+            this.hlsMasterCache.set(cacheKey, { ts: Date.now(), streams: parsed });
+            return parsed;
+          }
         }
       } catch {}
     }
@@ -4533,13 +4557,13 @@ export class RezkaProvider implements IProvider {
     const inferredLabel =
       hintUpper.includes('2160') || hintUpper.includes('4K')
         ? '2160p'
-        : hintUpper.includes('1080') || hintUpper.includes('BDRIP') || hintUpper.includes('BLURAY')
-          ? '1080p'
-          : hintUpper.includes('720') || hintUpper.includes('HDRIP')
-            ? '720p'
-            : hintUpper.includes('480')
-              ? '480p'
-              : '720p';
+        : hintUpper.includes('1440') || hintUpper.includes('2K')
+          ? '1440p'
+          : hintUpper.includes('480')
+            ? '480p'
+            : hintUpper.includes('360')
+              ? '360p'
+              : '1080p';
 
     return [{ quality: inferredLabel, hls: masterUrl, mp4: masterUrl }];
   }
@@ -4654,14 +4678,13 @@ export class RezkaProvider implements IProvider {
         if (up.includes('HDRIP')) return 2;
         return 1;
       };
-      const normTr = translatorName ? translatorName.toLowerCase().trim() : '';
       const requestedOtherLang =
         Boolean(translatorName) && detectTranslatorLanguage({ id: 0, name: translatorName }) === 'other';
       pool.sort((a, b) => {
         if (Boolean(a.hasAdv) !== Boolean(b.hasAdv)) return a.hasAdv ? 1 : -1;
-        if (normTr) {
-          const aMatch = String(a.title || '').toLowerCase().includes(normTr) ? 1 : 0;
-          const bMatch = String(b.title || '').toLowerCase().includes(normTr) ? 1 : 0;
+        if (translatorName) {
+          const aMatch = matchTranslatorByName([{ id: 1, name: String(a.title || '') }], translatorName) ? 1 : 0;
+          const bMatch = matchTranslatorByName([{ id: 1, name: String(b.title || '') }], translatorName) ? 1 : 0;
           if (aMatch !== bMatch) return bMatch - aMatch;
         }
         if (!requestedOtherLang) {
@@ -5536,6 +5559,10 @@ export class RezkaProvider implements IProvider {
       return cached.data;
     }
 
+    const inFlight = this.inFlightCollaps.get(cacheKey);
+    if (inFlight) return inFlight;
+
+    const loadTask = (async (): Promise<CollapsParsedData | null> => {
     // Strip geoBlock query parameters so no seasons are geo-restricted
     const urlsToTry: string[] = [];
     const embedPathMatch = raw.match(/(\/embed\/(?:movie|serial|kp)\/\d+)/i);
@@ -5577,7 +5604,7 @@ export class RezkaProvider implements IProvider {
                 : 'https://rezka.ac/',
             'Accept-Language': 'ru-RU,ru;q=0.9',
           },
-          signal: createTimeoutSignal(6000),
+          signal: createTimeoutSignal(4200),
         });
         if (!res.ok) {
           // Short per-host cooldown on 422/403 so playback rotates to a working Collaps host immediately
@@ -5603,6 +5630,15 @@ export class RezkaProvider implements IProvider {
 
     this.collapsPlayerCache.set(cacheKey, { ts: Date.now(), data: null });
     return null;
+    })();
+    this.inFlightCollaps.set(cacheKey, loadTask);
+    try {
+      return await loadTask;
+    } finally {
+      if (this.inFlightCollaps.get(cacheKey) === loadTask) {
+        this.inFlightCollaps.delete(cacheKey);
+      }
+    }
   }
 
   private async getCollapsStream(
@@ -6273,7 +6309,7 @@ export class RezkaProvider implements IProvider {
     }
     if (streams.length === 0 && /^https?:\/\//i.test(fileStr) && !isAdUrl(fileStr)) {
       const isHls = /\.m3u8(?:$|\?)/i.test(fileStr);
-      streams.push({ quality: '720p', hls: isHls ? fileStr : '', mp4: isHls ? '' : fileStr });
+      streams.push({ quality: isHls ? '1080p' : '720p', hls: isHls ? fileStr : '', mp4: isHls ? '' : fileStr });
     }
     return streams.sort((a, b) => (qualityOrder[b.quality] ?? -1) - (qualityOrder[a.quality] ?? -1));
   }
@@ -9953,6 +9989,7 @@ export class RezkaProvider implements IProvider {
     episode?: number;
     translatorId?: number;
     translatorName?: string;
+    strictTranslatorOnly?: boolean;
   }): Promise<StreamData | null> {
     const cachedItem = this.mediaCache.get(params.mediaId);
     const rawOrig = params.origTitle || cachedItem?.origTitle;
@@ -10021,6 +10058,12 @@ export class RezkaProvider implements IProvider {
         )
     );
 
+    const requestedAnimeDub = (params.translatorName || '').toLowerCase();
+    const wantsAniLibria = /anilibria|aniliberty|анилибри/i.test(requestedAnimeDub);
+    const wantsAnimeVost = /animevost|анимевост/i.test(requestedAnimeDub);
+    // Do not overwrite a user's specific non-AniLibria/AnimeVost dubbing (e.g. StudioBand, AniDUB, Дубляж) with AniLibria
+    const deferDefaultAnimeMirrors = Boolean(hasSpecificTranslator && !wantsAniLibria && !wantsAnimeVost);
+
     if (isAnimeItem) {
       // Respect the exact dubbing the user picked on a YummyAnime card (e.g. pancakeser / Filama / Kodik dubs)
       if (wantsSpecificYummyDub) {
@@ -10039,39 +10082,41 @@ export class RezkaProvider implements IProvider {
         }
       }
 
-      if (this.isAnimeVost(params.mediaId) || this.isAnimeVost(cachedUrl)) {
-        const vostDirect = await this.getAnimeVostStream({
+      if (!deferDefaultAnimeMirrors) {
+        if (this.isAnimeVost(params.mediaId) || this.isAnimeVost(cachedUrl) || wantsAnimeVost) {
+          const vostDirect = await this.getAnimeVostStream({
+            mediaId: params.mediaId,
+            title: metaForResolve.title,
+            origTitle: metaForResolve.origTitle,
+            year: metaForResolve.year,
+            episode: params.episode,
+          });
+          if (considerStream(vostDirect)) return state.best;
+        }
+
+        const libStream = await this.getAniLibertyStream({
           mediaId: params.mediaId,
           title: metaForResolve.title,
           origTitle: metaForResolve.origTitle,
           year: metaForResolve.year,
+          season: params.season,
           episode: params.episode,
         });
-        if (considerStream(vostDirect)) return state.best;
+        if (considerStream(libStream)) return state.best;
+
+        if (!this.isAnimeVost(params.mediaId) && !this.isAnimeVost(cachedUrl) && !wantsAnimeVost) {
+          const vostStream = await this.getAnimeVostStream({
+            mediaId: params.mediaId,
+            title: metaForResolve.title,
+            origTitle: metaForResolve.origTitle,
+            year: metaForResolve.year,
+            episode: params.episode,
+          });
+          if (considerStream(vostStream)) return state.best;
+        }
       }
 
-      const libStream = await this.getAniLibertyStream({
-        mediaId: params.mediaId,
-        title: metaForResolve.title,
-        origTitle: metaForResolve.origTitle,
-        year: metaForResolve.year,
-        season: params.season,
-        episode: params.episode,
-      });
-      if (considerStream(libStream)) return state.best;
-
-      if (!this.isAnimeVost(params.mediaId) && !this.isAnimeVost(cachedUrl)) {
-        const vostStream = await this.getAnimeVostStream({
-          mediaId: params.mediaId,
-          title: metaForResolve.title,
-          origTitle: metaForResolve.origTitle,
-          year: metaForResolve.year,
-          episode: params.episode,
-        });
-        if (considerStream(vostStream)) return state.best;
-      }
-
-      if (isYummyDirect && !triedYummy && !state.best) {
+      if (isYummyDirect && !triedYummy && !state.best && !deferDefaultAnimeMirrors) {
         triedYummy = true;
         const yStream = await this.getYummyAnimeStream({
           mediaId: params.mediaId,
@@ -10321,12 +10366,31 @@ export class RezkaProvider implements IProvider {
     if (hasSpecificTranslator) {
       await runMirrorSearch(true);
     }
-    if (!state.best) {
+    if (!state.best && !(params.strictTranslatorOnly && hasSpecificTranslator)) {
       await runMirrorSearch(false);
     }
 
-    // Final safety net for any anime without direct HLS/MP4: resolve YummyAnime or Anime365 embed player
-    if (!state.best && isAnimeItem) {
+    // Final safety net for any anime without direct HLS/MP4: try AniLiberty/AnimeVost if deferred, then YummyAnime/Anime365
+    if (!state.best && isAnimeItem && !(params.strictTranslatorOnly && hasSpecificTranslator)) {
+      if (deferDefaultAnimeMirrors) {
+        const libFallback = await this.getAniLibertyStream({
+          mediaId: params.mediaId,
+          title: metaForResolve.title,
+          origTitle: metaForResolve.origTitle,
+          year: metaForResolve.year,
+          season: params.season,
+          episode: params.episode,
+        });
+        if (considerStream(libFallback)) return state.best;
+        const vostFallback = await this.getAnimeVostStream({
+          mediaId: params.mediaId,
+          title: metaForResolve.title,
+          origTitle: metaForResolve.origTitle,
+          year: metaForResolve.year,
+          episode: params.episode,
+        });
+        if (considerStream(vostFallback)) return state.best;
+      }
       if (!triedYummy) {
         const yFallback = await this.getYummyAnimeStream({
           mediaId: params.mediaId,
@@ -10371,6 +10435,57 @@ export class RezkaProvider implements IProvider {
     year?: number;
     translatorName?: string;
     subtitlesOnly?: boolean;
+    forceRefresh?: boolean;
+  }): Promise<StreamData> {
+    const canCache = !params.subtitlesOnly;
+    const cacheKey = `${this.activeMirror}|${params.mediaId}|${params.translatorId ?? ''}|${params.season ?? 0}|${params.episode ?? 0}|${(params.translatorName || '').trim().toLowerCase()}`;
+
+    if (canCache && !params.forceRefresh) {
+      const hit = this.streamCache.get(cacheKey);
+      if (hit && Date.now() - hit.ts < 5 * 60 * 1000) {
+        return hit.data;
+      }
+      const inFlight = this.inFlightStreams.get(cacheKey);
+      if (inFlight) return inFlight;
+    }
+
+    const task = this.resolveStreamUncached(params).then((stream) => {
+      if (canCache && stream && ((stream.streams && stream.streams.length > 0) || stream.embedUrl)) {
+        if (this.streamCache.size >= 60) {
+          const oldest = this.streamCache.keys().next().value;
+          if (oldest) this.streamCache.delete(oldest);
+        }
+        this.streamCache.set(cacheKey, { ts: Date.now(), data: stream });
+      }
+      return stream;
+    });
+
+    if (canCache) {
+      this.inFlightStreams.set(cacheKey, task);
+    }
+    try {
+      return await task;
+    } finally {
+      if (canCache && this.inFlightStreams.get(cacheKey) === task) {
+        this.inFlightStreams.delete(cacheKey);
+      }
+    }
+  }
+
+  private async resolveStreamUncached(params: {
+    mediaId: string;
+    translatorId: number;
+    season?: number;
+    episode?: number;
+    isCamRip?: boolean;
+    isAds?: boolean;
+    isDirector?: boolean;
+    title?: string;
+    origTitle?: string;
+    year?: number;
+    translatorName?: string;
+    subtitlesOnly?: boolean;
+    forceRefresh?: boolean;
   }): Promise<StreamData> {
     const normId = params.mediaId ? String(params.mediaId).replace(/[^0-9]/g, '') : '';
     let cachedItem = this.mediaCache.get(params.mediaId) || this.mediaCache.get(normId);
@@ -10449,7 +10564,7 @@ export class RezkaProvider implements IProvider {
         episode: params.episode,
         translatorName: params.translatorName,
         translatorId: params.translatorId,
-        strictTranslatorMatch: hasSpecificTranslator && (!isCollapsOffset || Boolean(trCollapsEmbed)),
+        strictTranslatorMatch: hasSpecificTranslator,
       });
       if (embedStream && embedStream.streams.length > 0) {
         return embedStream;
@@ -10570,117 +10685,133 @@ export class RezkaProvider implements IProvider {
 
     let hadAntiBotOrSession = false;
     let lastActiveMirrorMessage = '';
+    const failedMirrors = new Set<string>();
 
-    for (const mirror of mirrorsToTry) {
-      let mirrorFailed = false;
-      for (const trId of translatorsToTry) {
-        if (mirrorFailed) break;
-        if (trId === undefined || trId === null) continue;
-        for (const act of actionsToTry) {
-          try {
-            const formData = new URLSearchParams();
-            formData.append('id', params.mediaId);
-            formData.append('translator_id', trId.toString());
+    // Try the user's chosen translator across all mirrors first so a single mirror hiccup never resets voiceover
+    const translatorPhases: number[][] =
+      translatorsToTry.length > 1
+        ? [[translatorsToTry[0]], translatorsToTry.slice(1)]
+        : [translatorsToTry];
 
-            if (act.action === 'get_stream') {
-              formData.append('season', (act.season || 1).toString());
-              formData.append('episode', (act.episode || 1).toString());
-              formData.append('action', 'get_stream');
-            } else {
-              formData.append('is_camrip', params.isCamRip ? '1' : '0');
-              formData.append('is_ads', params.isAds ? '1' : '0');
-              formData.append('is_director', params.isDirector ? '1' : '0');
-              formData.append('action', 'get_movie');
-            }
-
-            let referer = this.mediaUrlCache.get(params.mediaId)?.replace(/^https?:\/\/[^/]+/, mirror);
-            if (!referer || !referer.includes('.html')) {
-              for (const item of this.mediaCache.values()) {
-                if ((item.id === params.mediaId || item.url?.includes(`/${params.mediaId}-`)) && item.url?.includes('.html')) {
-                  referer = item.url.startsWith('http')
-                    ? item.url.replace(/^https?:\/\/[^/]+/, mirror)
-                    : `${mirror}${item.url.startsWith('/') ? '' : '/'}${item.url}`;
-                  break;
-                }
-              }
-            }
-            if (!referer || !referer.includes('.html')) {
-              referer = `${mirror}/`;
-            }
-
-            const res = await appFetch(`${mirror}/ajax/get_cdn_series/?t=${Date.now()}`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                'X-Requested-With': 'XMLHttpRequest',
-                'Referer': referer,
-                'User-Agent': BROWSER_USER_AGENT,
-              },
-              body: formData.toString(),
-              signal: createTimeoutSignal(isUnreleasedMovie ? 2500 : Math.min(this.timeoutMs, 4000)),
-            });
-
-            if (!res.ok) {
-              mirrorFailed = true;
-              break;
-            }
-            const text = await res.text();
-            if (!text || text.trim().startsWith('<') || text.includes('<!doctype') || text.includes('<!DOCTYPE')) {
-              // Only mark anti-bot challenge if the ACTIVE mirror requested it
-              if (mirror === this.activeMirror && this.isAntiBot(text)) {
-                hadAntiBotOrSession = true;
-              }
-              mirrorFailed = true;
-              break;
-            }
-            let json: any;
+    for (const phaseTranslators of translatorPhases) {
+      for (const mirror of mirrorsToTry) {
+        if (failedMirrors.has(mirror)) continue;
+        let mirrorFailed = false;
+        for (const trId of phaseTranslators) {
+          if (mirrorFailed) break;
+          if (trId === undefined || trId === null) continue;
+          for (const act of actionsToTry) {
             try {
-              json = JSON.parse(text);
-            } catch {
-              mirrorFailed = true;
-              break;
-            }
-            if (json && !json.success) {
-              if (mirror === this.activeMirror) {
-                if (this.isAntiBot(json.message || '')) {
-                  hadAntiBotOrSession = true;
-                  mirrorFailed = true;
-                  break;
-                } else if (json.message) {
-                  lastActiveMirrorMessage = json.message;
+              const formData = new URLSearchParams();
+              formData.append('id', params.mediaId);
+              formData.append('translator_id', trId.toString());
+
+              if (act.action === 'get_stream') {
+                formData.append('season', (act.season || 1).toString());
+                formData.append('episode', (act.episode || 1).toString());
+                formData.append('action', 'get_stream');
+              } else {
+                formData.append('is_camrip', params.isCamRip ? '1' : '0');
+                formData.append('is_ads', params.isAds ? '1' : '0');
+                formData.append('is_director', params.isDirector ? '1' : '0');
+                formData.append('action', 'get_movie');
+              }
+
+              let referer = this.mediaUrlCache.get(params.mediaId)?.replace(/^https?:\/\/[^/]+/, mirror);
+              if (!referer || !referer.includes('.html')) {
+                for (const item of this.mediaCache.values()) {
+                  if ((item.id === params.mediaId || item.url?.includes(`/${params.mediaId}-`)) && item.url?.includes('.html')) {
+                    referer = item.url.startsWith('http')
+                      ? item.url.replace(/^https?:\/\/[^/]+/, mirror)
+                      : `${mirror}${item.url.startsWith('/') ? '' : '/'}${item.url}`;
+                    break;
+                  }
                 }
               }
-              continue;
-            }
-            if (json && json.success && json.url) {
-              const rezkaStream = parseStreamData(json.url, json.subtitle, json.thumbnails);
-              // Auto-upgrade to an open mirror if this HDRezka mirror caps below 1080p (skip during subtitle probing)
-              if (
-                !isUnreleasedMovie &&
-                !params.subtitlesOnly &&
-                getMaxQualityScore(rezkaStream.streams) < 1080 &&
-                (effectiveTitle || effectiveOrigTitle)
-              ) {
-                try {
-                  const altCandidate = await this.findAlternativeStream({
-                    mediaId: params.mediaId,
-                    title: effectiveTitle,
-                    origTitle: effectiveOrigTitle,
-                    year: effectiveYear,
-                    season: params.season,
-                    episode: params.episode,
-                    translatorId: params.translatorId,
-                    translatorName: params.translatorName,
-                  });
-                  const upgraded = pickBetterQualityStream(rezkaStream, [altCandidate]);
-                  if (upgraded) return upgraded;
-                } catch (_) {}
+              if (!referer || !referer.includes('.html')) {
+                referer = `${mirror}/`;
               }
-              return rezkaStream;
+
+              const res = await appFetch(`${mirror}/ajax/get_cdn_series/?t=${Date.now()}`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                  'X-Requested-With': 'XMLHttpRequest',
+                  'Referer': referer,
+                  'User-Agent': BROWSER_USER_AGENT,
+                },
+                body: formData.toString(),
+                signal: createTimeoutSignal(isUnreleasedMovie ? 2500 : Math.min(this.timeoutMs, 4000)),
+              });
+
+              if (!res.ok) {
+                mirrorFailed = true;
+                failedMirrors.add(mirror);
+                break;
+              }
+              const text = await res.text();
+              if (!text || text.trim().startsWith('<') || text.includes('<!doctype') || text.includes('<!DOCTYPE')) {
+                // Only mark anti-bot challenge if the ACTIVE mirror requested it
+                if (mirror === this.activeMirror && this.isAntiBot(text)) {
+                  hadAntiBotOrSession = true;
+                }
+                mirrorFailed = true;
+                failedMirrors.add(mirror);
+                break;
+              }
+              let json: any;
+              try {
+                json = JSON.parse(text);
+              } catch {
+                mirrorFailed = true;
+                failedMirrors.add(mirror);
+                break;
+              }
+              if (json && !json.success) {
+                if (mirror === this.activeMirror) {
+                  if (this.isAntiBot(json.message || '')) {
+                    hadAntiBotOrSession = true;
+                    mirrorFailed = true;
+                    failedMirrors.add(mirror);
+                    break;
+                  } else if (json.message) {
+                    lastActiveMirrorMessage = json.message;
+                  }
+                }
+                continue;
+              }
+              if (json && json.success && json.url) {
+                const rezkaStream = parseStreamData(json.url, json.subtitle, json.thumbnails);
+                // Auto-upgrade to an open mirror if this HDRezka mirror caps below 1080p (skip during subtitle probing)
+                if (
+                  !isUnreleasedMovie &&
+                  !params.subtitlesOnly &&
+                  getMaxQualityScore(rezkaStream.streams) < 1080 &&
+                  (effectiveTitle || effectiveOrigTitle)
+                ) {
+                  try {
+                    const altCandidate = await this.findAlternativeStream({
+                      mediaId: params.mediaId,
+                      title: effectiveTitle,
+                      origTitle: effectiveOrigTitle,
+                      year: effectiveYear,
+                      season: params.season,
+                      episode: params.episode,
+                      translatorId: params.translatorId,
+                      translatorName: params.translatorName,
+                      strictTranslatorOnly: hasSpecificTranslator,
+                    });
+                    const upgraded = pickBetterQualityStream(rezkaStream, [altCandidate]);
+                    if (upgraded) return upgraded;
+                  } catch (_) {}
+                }
+                return rezkaStream;
+              }
+            } catch (err: any) {
+              mirrorFailed = true;
+              failedMirrors.add(mirror);
+              break;
             }
-          } catch (err: any) {
-            mirrorFailed = true;
-            break;
           }
         }
       }
