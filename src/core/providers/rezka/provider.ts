@@ -1200,7 +1200,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.31.0';
+  public version = '0.31.1';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -1381,6 +1381,7 @@ export class RezkaProvider implements IProvider {
       seasons?: Season[];
       isCamRipOnly?: boolean;
       hasCleanStream?: boolean;
+      degraded?: boolean;
       pageYear?: number;
       pageCountry?: string;
     }
@@ -4901,12 +4902,23 @@ export class RezkaProvider implements IProvider {
     if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
       return cached;
     }
+    const reqTimeout = Math.max(timeoutMs, 5500);
+    const fetchWithOneRetry = async (url: string, referer: string) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await appFetch(url, {
+            headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': referer },
+            signal: createTimeoutSignal(reqTimeout),
+          });
+          if (res.ok) return res;
+          if (res.status >= 400 && res.status < 500) return null;
+        } catch {}
+      }
+      return null;
+    };
     try {
-      const br = await appFetch(embedUrl, {
-        headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': pageUrl },
-        signal: createTimeoutSignal(timeoutMs),
-      });
-      if (!br.ok) return null;
+      const br = await fetchWithOneRetry(embedUrl, pageUrl);
+      if (!br) return null;
       const html = await br.text();
       if (!html || this.isAntiBot(html)) return null;
 
@@ -4925,11 +4937,8 @@ export class RezkaProvider implements IProvider {
       }
 
       const listUrl = new URL(fileMatch[1], embedUrl).toString();
-      const lr = await appFetch(listUrl, {
-        headers: { 'User-Agent': BROWSER_USER_AGENT, 'Referer': embedUrl },
-        signal: createTimeoutSignal(timeoutMs),
-      });
-      if (!lr.ok) return null;
+      const lr = await fetchWithOneRetry(listUrl, embedUrl);
+      if (!lr) return null;
       const listText = await lr.text();
       let tree: any;
       try {
@@ -5140,7 +5149,8 @@ export class RezkaProvider implements IProvider {
     };
 
     const cached = this.lordfilmPlayerCache.get(pageUrl);
-    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+    const cacheTtl = cached?.degraded ? 15 * 1000 : 15 * 60 * 1000;
+    if (cached && Date.now() - cached.ts < cacheTtl) {
       return metaConflictsWithPage(cached.pageYear, cached.pageCountry) ? null : cached;
     }
 
@@ -5182,7 +5192,7 @@ export class RezkaProvider implements IProvider {
       if (!balancerSrc && !shizaEmbedUrl) return null;
 
       const shizaTree = shizaEmbedUrl
-        ? await this.extractShizaPlayerTree(shizaEmbedUrl, pageUrl, Math.min(timeoutMs, 4500)).catch(() => null)
+        ? await this.extractShizaPlayerTree(shizaEmbedUrl, pageUrl, Math.max(timeoutMs, 5500)).catch(() => null)
         : null;
 
       const shizaTranslators = shizaTree?.translators || [];
@@ -5213,16 +5223,13 @@ export class RezkaProvider implements IProvider {
                 if (parsedSeasons.length > 0) seasons = parsedSeasons;
               }
               if (Array.isArray(eps)) {
-                const epWithVariants = eps.find(
-                  (ep: any) => Array.isArray(ep?.episodeVariants) && ep.episodeVariants.length > 0
+                const allVariants: any[] = eps.flatMap((ep: any) =>
+                  Array.isArray(ep?.episodeVariants) ? ep.episodeVariants : []
                 );
-                const firstVariants: any[] = Array.isArray(epWithVariants?.episodeVariants)
-                  ? epWithVariants.episodeVariants
-                  : [];
-                if (firstVariants.length === 0) {
+                if (allVariants.length === 0) {
                   balancerHasCleanVariant = false;
                 } else {
-                  const cleanBalVariants = firstVariants.filter(
+                  const cleanBalVariants = allVariants.filter(
                     (v) =>
                       v?.filepath &&
                       !isCamRipText(String(v.streamQuality || '')) &&
@@ -5280,6 +5287,7 @@ export class RezkaProvider implements IProvider {
         seasons,
         isCamRipOnly,
         hasCleanStream,
+        degraded: Boolean(shizaEmbedUrl && !shizaTree),
         pageYear,
         pageCountry,
       };
@@ -8735,12 +8743,15 @@ export class RezkaProvider implements IProvider {
       .then((details) => {
         const hasMissingSeriesSeasons =
           details?.type === 'series' && (!details.seasons || details.seasons.length === 0);
+        const genericOnlyRe = /^(?:default|оригинал|original|оригинал\s*\/\s*по\s+умолчанию|по\s+умолчанию|дубляж\s*\/\s*оригинал)$/i;
+        const hasOnlyGenericTranslators =
+          !details?.translators?.length ||
+          details.translators.every((t) => genericOnlyRe.test((t.name || '').trim()));
         if (
           details &&
           !details.antiBot &&
           !hasMissingSeriesSeasons &&
-          details.translators &&
-          details.translators.length > 0
+          !hasOnlyGenericTranslators
         ) {
           this.storeDetailsCache(urlOrId, details);
         }
