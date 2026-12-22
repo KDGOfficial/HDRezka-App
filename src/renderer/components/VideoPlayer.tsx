@@ -313,6 +313,7 @@ export const VideoPlayer: React.FC = () => {
   const audioTrackIndexRef = useRef<number | undefined>(streamData?.audioTrackIndex);
   const activeTranslatorNameRef = useRef<string | undefined>(undefined);
   const announcedStreamRef = useRef<string | null>(null);
+  const autoRefreshKeyRef = useRef<string | null>(null);
   const pendingSeasonToastRef = useRef<{ key: string; message: string } | null>(null);
   const prefetchedNextRef = useRef<{ key: string; ts: number } | null>(null);
   const suppressTouchCompatUntilRef = useRef(0);
@@ -1297,6 +1298,7 @@ export const VideoPlayer: React.FC = () => {
   useEffect(() => {
     if (!isOpen) {
       announcedStreamRef.current = null;
+      autoRefreshKeyRef.current = null;
       pendingSeasonToastRef.current = null;
     }
     if ((!isOpen || currentEmbedUrl) && useAudioBridgeStore.getState().isSending) {
@@ -1396,6 +1398,80 @@ export const VideoPlayer: React.FC = () => {
     let onHlsLoadedMetadata: (() => void) | null = null;
     let onHlsLoadedData: (() => void) | null = null;
     let onHlsPlaying: (() => void) | null = null;
+    let startupStepDownTimer: ReturnType<typeof setTimeout> | null = null;
+    let startupStallTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearStartupWatchdogs = () => {
+      if (startupStepDownTimer) {
+        clearTimeout(startupStepDownTimer);
+        startupStepDownTimer = null;
+      }
+      if (startupStallTimer) {
+        clearTimeout(startupStallTimer);
+        startupStallTimer = null;
+      }
+    };
+
+    const onCanPlayClearWatchdog = () => {
+      clearStartupWatchdogs();
+    };
+    video.addEventListener('canplay', onCanPlayClearWatchdog, { once: true });
+
+    const stepDownHlsLevel = (): boolean => {
+      const hls = hlsRef.current;
+      if (!hls || !hls.levels || hls.levels.length <= 1) return false;
+      const curLvl = hls.loadLevel >= 0 ? hls.loadLevel : hls.currentLevel;
+      if (curLvl > 0) {
+        const nextLvl = curLvl - 1;
+        hls.currentLevel = nextLvl;
+        hls.nextLevel = nextLvl;
+        hls.loadLevel = nextLvl;
+        hls.startLoad(video.currentTime || startSec);
+        showToast(t.player.switchingBackupStream);
+        return true;
+      }
+      return false;
+    };
+
+    if (isHls) {
+      startupStepDownTimer = setTimeout(() => {
+        if (cleanedUp || video.readyState >= 2) return;
+        stepDownHlsLevel();
+      }, 8000);
+    }
+
+    startupStallTimer = setTimeout(() => {
+      if (cleanedUp || video.readyState >= 2) return;
+      const refreshKey = `${mediaDetails?.id || ''}|${seasonId || 0}|${episodeId || 0}|${translatorId}`;
+      if (mediaDetails && autoRefreshKeyRef.current !== refreshKey) {
+        autoRefreshKeyRef.current = refreshKey;
+        if (hlsRef.current) {
+          hlsRef.current.destroy();
+          hlsRef.current = null;
+        }
+        usePlayerStore
+          .getState()
+          .openPlayer({
+            details: mediaDetails,
+            translatorId,
+            seasonId,
+            episodeId,
+            startTime: video.currentTime || startSec,
+            silentResume: true,
+            forceRefresh: true,
+          })
+          .catch(() => {});
+        return;
+      }
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+      setIsBuffering(false);
+      usePlayerStore.setState({
+        error: t.player.errorLoadStream,
+      });
+    }, 16000);
 
     const initPlayback = async () => {
       const useAndroidProxy = isCapacitorNative();
@@ -1441,11 +1517,14 @@ export const VideoPlayer: React.FC = () => {
           // Assume broadband desktop connection so master playlists start crisp instead of pixelated 360p
           abrEwmaDefaultEstimate: 10_000_000,
           capLevelToPlayerSize: false,
-          fragLoadingMaxRetry: 6,
+          fragLoadingTimeOut: 10000,
+          fragLoadingMaxRetry: 3,
           fragLoadingRetryDelay: 300,
-          fragLoadingMaxRetryTimeout: 8000,
-          manifestLoadingMaxRetry: 4,
-          levelLoadingMaxRetry: 4,
+          fragLoadingMaxRetryTimeout: 5000,
+          manifestLoadingTimeOut: 8000,
+          manifestLoadingMaxRetry: 2,
+          levelLoadingTimeOut: 8000,
+          levelLoadingMaxRetry: 2,
         });
         hlsRef.current = hls;
         hls.loadSource(resolvedMainUrl);
@@ -1582,10 +1661,12 @@ export const VideoPlayer: React.FC = () => {
           }
         };
         onHlsLoadedData = () => {
+          if (video.readyState >= 2) clearStartupWatchdogs();
           checkIntroGuard(false);
           enforceResumePos(false);
         };
         onHlsPlaying = () => {
+          clearStartupWatchdogs();
           checkIntroGuard(true);
           enforceResumePos(true);
           if (activeTouchGestureRef.current?.mode !== 'speed2x') {
@@ -1621,7 +1702,11 @@ export const VideoPlayer: React.FC = () => {
                   return;
                 }
               }
-              if (networkRetries < 3) {
+              if (networkRetries === 0 && stepDownHlsLevel()) {
+                networkRetries += 1;
+                return;
+              }
+              if (networkRetries < 2) {
                 networkRetries += 1;
                 hls.startLoad(video.currentTime || startSec);
                 return;
@@ -1701,6 +1786,7 @@ export const VideoPlayer: React.FC = () => {
         video.src = resolvedMainUrl;
         onNativeLoadedMetadata = () => {
           if (cleanedUp) return;
+          if (video.readyState >= 2) clearStartupWatchdogs();
           const dur = video.duration;
           const clamped = Number.isFinite(dur) && dur > 1 ? Math.min(startSec, Math.max(0, dur - 1)) : startSec;
           video.currentTime = clamped;
@@ -1719,6 +1805,8 @@ export const VideoPlayer: React.FC = () => {
 
     return () => {
       cleanedUp = true;
+      clearStartupWatchdogs();
+      video.removeEventListener('canplay', onCanPlayClearWatchdog);
       if (onNativeLoadedMetadata) {
         video.removeEventListener('loadedmetadata', onNativeLoadedMetadata);
       }
@@ -2602,6 +2690,7 @@ export const VideoPlayer: React.FC = () => {
         onSeeked={() => persistProgress()}
         onError={() => {
           setIsPlaying(false);
+          setIsBuffering(false);
           usePlayerStore.setState({
             error: t.player.errorPlayback,
           });

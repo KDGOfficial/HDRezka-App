@@ -1338,7 +1338,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.33.1';
+  public version = '0.33.2';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -11018,6 +11018,10 @@ export class RezkaProvider implements IProvider {
   }): Promise<StreamData> {
     const canCache = !params.subtitlesOnly;
     const cacheKey = `${this.activeMirror}|${params.mediaId}|${params.translatorId ?? ''}|${params.season ?? 0}|${params.episode ?? 0}|${(params.translatorName || '').trim().toLowerCase()}`;
+
+    if (params.forceRefresh) {
+      this.shizaTreeCache.clear();
+    }
 
     if (canCache && !params.forceRefresh) {
       const hit = this.streamCache.get(cacheKey);

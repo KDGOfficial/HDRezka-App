@@ -84,6 +84,25 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
       hlsRef.current = null;
     }
 
+    let cleanedUp = false;
+    let networkRetries = 0;
+    let mediaRetries = 0;
+    const startupStallTimer = setTimeout(() => {
+      if (cleanedUp || video.readyState >= 2) return;
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+      setIsBuffering(false);
+      setPlaybackError(true);
+    }, 14000);
+
+    const clearStartupStallTimer = () => {
+      clearTimeout(startupStallTimer);
+    };
+    video.addEventListener('canplay', clearStartupStallTimer, { once: true });
+    video.addEventListener('playing', clearStartupStallTimer, { once: true });
+
     const startPlay = () => {
       video.volume = isMuted ? 0 : volume;
       video.muted = isMuted;
@@ -95,25 +114,34 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
         enableWorker: true,
         lowLatencyMode: false,
         startLevel: -1,
+        fragLoadingTimeOut: 10000,
+        fragLoadingMaxRetry: 2,
+        manifestLoadingTimeOut: 8000,
+        manifestLoadingMaxRetry: 2,
+        levelLoadingTimeOut: 8000,
+        levelLoadingMaxRetry: 2,
       });
       hlsRef.current = hls;
       hls.loadSource(streamUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, startPlay);
       hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        if (cleanedUp || !data.fatal) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
+          networkRetries += 1;
           hls.startLoad();
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+          mediaRetries += 1;
           hls.recoverMediaError();
         } else {
-          // Fallback to native HLS (e.g. Android WebView)
+          // Fallback to native HLS (e.g. Android WebView) only on first non-network/media fatal
           hls.destroy();
           hlsRef.current = null;
-          if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          if (data.type !== Hls.ErrorTypes.NETWORK_ERROR && data.type !== Hls.ErrorTypes.MEDIA_ERROR && video.canPlayType('application/vnd.apple.mpegurl')) {
             video.src = streamUrl;
             startPlay();
           } else {
+            clearStartupStallTimer();
             setIsBuffering(false);
             setPlaybackError(true);
           }
@@ -125,6 +153,10 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
     }
 
     return () => {
+      cleanedUp = true;
+      clearStartupStallTimer();
+      video.removeEventListener('canplay', clearStartupStallTimer);
+      video.removeEventListener('playing', clearStartupStallTimer);
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
