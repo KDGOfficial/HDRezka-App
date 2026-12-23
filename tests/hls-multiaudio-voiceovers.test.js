@@ -23,7 +23,7 @@ function loadTs(relPath, customElectron, customProcess, external = ['electron', 
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.33.5',
+          getVersion: () => '0.33.6',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -144,7 +144,7 @@ test('appFetch prefers Node fetch when skipCookies is true (preserving Referer) 
       return new Response(`node:${ref || ''}`, { status: 200 });
     };
     const mockElectron = {
-      app: { getPath: () => require('node:os').tmpdir(), getVersion: () => '0.33.5' },
+      app: { getPath: () => require('node:os').tmpdir(), getVersion: () => '0.33.6' },
       net: {
         fetch: async () => {
           netCalls++;

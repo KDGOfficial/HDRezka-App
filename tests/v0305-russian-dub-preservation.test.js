@@ -23,7 +23,7 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.33.5',
+          getVersion: () => '0.33.6',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -48,8 +48,8 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
 const { RezkaProvider } = loadTs('src/core/providers/rezka/provider.ts');
 const { APP_VERSION } = loadTs('src/shared/constants/index.ts');
 
-test('v0.33.5 getLordfilmStream preserves Shiza Russian Дубляж over unmatched balancer-api tracks across all seasons', async () => {
-  assert.equal(APP_VERSION, '0.33.5');
+test('v0.33.6 getLordfilmStream preserves Shiza Russian Дубляж over unmatched balancer-api tracks across all seasons', async () => {
+  assert.equal(APP_VERSION, '0.33.6');
 
   const provider = new RezkaProvider('http://hdstudio.org', ['http://hdstudio.org']);
   const calls = { balancerStrict: [], shiza: [] };
@@ -110,7 +110,7 @@ test('v0.33.5 getLordfilmStream preserves Shiza Russian Дубляж over unmatc
   assert.equal(fallbackStream.streams[0].hls, 'https://vn50003.mvapspdmpg.com/s2/lostfilm.m3u8');
 });
 
-test('v0.33.5 getStream & findAlternativeStream treat "Дубляж" as a specific translator (strict pass first, loose fallback second)', async () => {
+test('v0.33.6 getStream & findAlternativeStream treat "Дубляж" as a specific translator (strict pass first, loose fallback second)', async () => {
   const provider = new RezkaProvider('http://hdstudio.org', ['http://hdstudio.org']);
   const strictPasses = [];
 

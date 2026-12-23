@@ -1163,103 +1163,111 @@ export const DetailsPage: React.FC = () => {
       </div>
 
       {/* Critic Reviews & User Comments */}
-      {details.reviews && details.reviews.length > 0 && (
-        <section className="mb-10 p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pb-4 border-b border-white/[0.06]">
-            <h2 className="font-display text-sm font-black text-white uppercase tracking-wider flex items-center gap-2.5">
-              <span
-                className="w-1.5 h-4 rounded-full"
-                style={{ background: 'linear-gradient(180deg, #FF124F 0%, #FF7A00 100%)' }}
-              />
-              <MessageSquare className="w-4 h-4 text-brand-orange" aria-hidden="true" />
-              <span>{t.details.reviewsTitle}</span>
-            </h2>
+      {!details.antiBot && (() => {
+        const allReviews = details.reviews || [];
+        const filteredReviews = allReviews.filter((r) =>
+          reviewFilter === 'all'
+            ? true
+            : reviewFilter === 'kinopoisk'
+              ? r.source === 'Кинопоиск'
+              : r.type === reviewFilter
+        );
+        return (
+          <section className="mb-10 p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pb-4 border-b border-white/[0.06]">
+              <h2 className="font-display text-sm font-black text-white uppercase tracking-wider flex items-center gap-2.5">
+                <span
+                  className="w-1.5 h-4 rounded-full"
+                  style={{ background: 'linear-gradient(180deg, #FF124F 0%, #FF7A00 100%)' }}
+                />
+                <MessageSquare className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+                <span>{t.details.reviewsTitle}</span>
+              </h2>
 
-            <div className="flex items-center flex-wrap gap-1.5 bg-black/40 p-1 rounded-full border border-white/[0.08]">
-              {([
-                { id: 'all', label: `${t.details.reviewsAll} (${details.reviews.length})` },
-                ...(details.reviews.some((r) => r.source === 'Кинопоиск')
-                  ? [{ id: 'kinopoisk' as const, label: `${t.details.kpRating} (${details.reviews.filter((r) => r.source === 'Кинопоиск').length})` }]
-                  : []),
-                { id: 'critic', label: `${t.details.reviewsCritics} (${details.reviews.filter((r) => r.type === 'critic').length})` },
-                { id: 'user', label: `${t.details.reviewsUsers} (${details.reviews.filter((r) => r.type === 'user').length})` },
-              ] as const).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={reviewFilter === tab.id}
-                  onClick={() => setReviewFilter(tab.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
-                    reviewFilter === tab.id
-                      ? 'btn-ember text-white'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+              {allReviews.length > 0 && (
+                <div className="flex items-center flex-wrap gap-1.5 bg-black/40 p-1 rounded-full border border-white/[0.08]">
+                  {([
+                    { id: 'all', label: `${t.details.reviewsAll} (${allReviews.length})` },
+                    ...(allReviews.some((r) => r.source === 'Кинопоиск')
+                      ? [{ id: 'kinopoisk' as const, label: `${t.details.kpRating} (${allReviews.filter((r) => r.source === 'Кинопоиск').length})` }]
+                      : []),
+                    { id: 'critic', label: `${t.details.reviewsCritics} (${allReviews.filter((r) => r.type === 'critic').length})` },
+                    { id: 'user', label: `${t.details.reviewsUsers} (${allReviews.filter((r) => r.type === 'user').length})` },
+                  ] as const).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      aria-pressed={reviewFilter === tab.id}
+                      onClick={() => setReviewFilter(tab.id)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
+                        reviewFilter === tab.id
+                          ? 'btn-ember text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
 
-          <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
-            {details.reviews
-              .filter((r) =>
-                reviewFilter === 'all'
-                  ? true
-                  : reviewFilter === 'kinopoisk'
-                    ? r.source === 'Кинопоиск'
-                    : r.type === reviewFilter
-              )
-              .map((rev) => {
-                const isCritic = rev.type === 'critic';
-                const accent =
-                  rev.sentiment === 'positive'
-                    ? 'border-l-emerald-400'
-                    : rev.sentiment === 'negative'
-                    ? 'border-l-rose-500'
-                    : isCritic
-                    ? 'border-l-brand-gold'
-                    : 'border-l-white/25';
-                return (
-                  <article
-                    key={rev.id}
-                    className={`p-4 rounded-2xl bg-[#0D080B]/90 border border-white/[0.06] border-l-4 ${accent} space-y-2`}
-                  >
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                            isCritic
-                              ? 'bg-brand-gold/15 text-brand-gold border border-brand-gold/35'
-                              : 'bg-white/[0.08] text-zinc-200'
-                          }`}
-                        >
-                          {isCritic && <Award className="w-3 h-3" aria-hidden="true" />}
-                          {isCritic ? t.details.criticBadge : t.details.viewerBadge}
-                        </span>
-                        <span className="text-xs font-bold text-white">{rev.author}</span>
-                        {rev.source && (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400">
-                            {rev.source}
+            {filteredReviews.length === 0 ? (
+              <p className="text-xs text-zinc-400 py-3">{t.details.reviewsEmpty}</p>
+            ) : (
+              <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+                {filteredReviews.map((rev) => {
+                  const isCritic = rev.type === 'critic';
+                  const accent =
+                    rev.sentiment === 'positive'
+                      ? 'border-l-emerald-400'
+                      : rev.sentiment === 'negative'
+                      ? 'border-l-rose-500'
+                      : isCritic
+                      ? 'border-l-brand-gold'
+                      : 'border-l-white/25';
+                  return (
+                    <article
+                      key={rev.id}
+                      className={`p-4 rounded-2xl bg-[#0D080B]/90 border border-white/[0.06] border-l-4 ${accent} space-y-2`}
+                    >
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                              isCritic
+                                ? 'bg-brand-gold/15 text-brand-gold border border-brand-gold/35'
+                                : 'bg-white/[0.08] text-zinc-200'
+                            }`}
+                          >
+                            {isCritic && <Award className="w-3 h-3" aria-hidden="true" />}
+                            {isCritic ? t.details.criticBadge : t.details.viewerBadge}
                           </span>
-                        )}
+                          <span className="text-xs font-bold text-white">{rev.author}</span>
+                          {rev.source && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400">
+                              {rev.source}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+                          {rev.rating && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold">
+                              {rev.rating}
+                            </span>
+                          )}
+                          {rev.date && <span>{rev.date}</span>}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                        {rev.rating && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-bold">
-                            {rev.rating}
-                          </span>
-                        )}
-                        {rev.date && <span>{rev.date}</span>}
-                      </div>
-                    </div>
-                    <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-line">{rev.text}</p>
-                  </article>
-                );
-              })}
-          </div>
-        </section>
-      )}
+                      <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-line">{rev.text}</p>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Similar Titles */}
       {details.similar && details.similar.length > 0 && (

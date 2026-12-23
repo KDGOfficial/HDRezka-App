@@ -802,8 +802,21 @@ export function pickBestMirrorMatch(
   const queryNorm = cleanTitleForSearch(meta?.title || meta?.origTitle || '').toLowerCase();
   const origNorm = cleanTitleForSearch(meta?.origTitle || '').toLowerCase();
   const queryTokens = queryNorm.split(' ').filter((w) => w.length >= 2);
-  const targetYear = meta?.year && meta.year > 1900 ? meta.year : undefined;
+  const metaReleaseDate = meta?.releaseDate ? parseReleaseDate(meta.releaseDate) : null;
+  const targetYear =
+    meta?.year && meta.year > 1900
+      ? meta.year
+      : metaReleaseDate
+        ? metaReleaseDate.getFullYear()
+        : undefined;
   const targetType = meta?.type;
+  const currentYear = new Date().getFullYear();
+  const requireExactTargetYear = Boolean(
+    targetYear &&
+      (targetYear > currentYear ||
+        meta?.isUnreleased === true ||
+        (metaReleaseDate && metaReleaseDate.getTime() > Date.now()))
+  );
 
   const isTypeCompatible = (candType?: ContentType): boolean => {
     if (!targetType || !candType) return true;
@@ -818,6 +831,11 @@ export function pickBestMirrorMatch(
   for (const item of results) {
     if (!item?.url) continue;
     if (!isTypeCompatible(item.type)) continue;
+
+    // Future/unreleased titles must match the exact release year (never an undated or older release)
+    if (requireExactTargetYear) {
+      if (!item.year || item.year !== targetYear) continue;
+    }
 
     // Reject clear year mismatches (>= 2 years apart when both years are known)
     if (targetYear && item.year && Math.abs(item.year - targetYear) >= 2) {
@@ -835,10 +853,11 @@ export function pickBestMirrorMatch(
         candNorm &&
         (candNorm.startsWith(`${queryNorm} `) || queryNorm.startsWith(`${candNorm} `))
       ) {
-        // Require year match if one title is a spin-off / subtitle of the other
-        if (targetYear && item.year && item.year !== targetYear) continue;
+        // Require confirmed year match if one title is a spin-off / subtitle of the other
+        if (targetYear && (!item.year || item.year !== targetYear)) continue;
         titleScore = 55;
       } else if (queryTokens.length > 0 && candNorm) {
+        if (targetYear && !item.year && targetYear >= currentYear) continue;
         const candTokens = candNorm.split(' ').filter((w) => w.length >= 2);
         const overlap = queryTokens.filter((w) => candTokens.includes(w)).length;
         const ratio = overlap / Math.max(queryTokens.length, candTokens.length, 1);
@@ -865,6 +884,129 @@ export function pickBestMirrorMatch(
   }
 
   return best;
+}
+
+const WIKI_NON_WORK_TITLE_RE =
+  /(?:\((?:soundtrack|score|novel|book|comics?|video game|game|franchise|саундтрек|роман|книга|комикс|игра|франшиза|певица|певец|актёр|актер|актриса|режиссёр|режиссер|музыкант|город|округ|штат|персонаж|альбом|песня)\)$|^(?:production of|marketing of|list of|производство фильмов|список)\b)/i;
+const WIKI_BIO_OR_PLACE_RE =
+  /—\s*(?:российск\w*|советск\w*|американск\w*|британск\w*|украинск\w*|французск\w*|немецк\w*|канадск\w*|итальянск\w*|испанск\w*|японск\w*)?\s*(?:эстрадн\w*\s+)?(?:певиц|певец|актрис|актёр|актер|режиссёр|режиссер|музыкант|телеведущ|модел|писател|спортсмен|политик|композитор|продюсер|блогер|город\b|насел[её]нный пункт|округ\b)/i;
+const WIKI_SERIES_RE = /(?:телесериал|мини-сериал|веб-сериал|мультсериал|сериал|ситком|tv\s+series|miniseries)/i;
+const WIKI_FILM_RE = /(?:кинофильм|телефильм|мультфильм|анимацион\w*\s+фильм|художественн\w*\s+фильм|документальн\w*\s+фильм|короткометражн\w*\s+фильм|фильм|movie|film)/i;
+const WIKI_MEDIA_WORK_RE = /(?:телесериал|мини-сериал|веб-сериал|мультсериал|сериал|ситком|мультфильм|анимацион|кинофильм|телефильм|аниме|фильм)/i;
+const WIKI_STOP_WORDS = new Set(['и', 'в', 'во', 'на', 'с', 'со', 'к', 'о', 'об', 'от', 'по', 'из', 'за', 'the', 'of', 'a', 'an', 'in', 'on', 'at', 'to']);
+
+/**
+ * Validates that a Wikipedia page actually describes the requested movie/series
+ * (exact title match without fuzzy morphological drift like Фриско -> Фриске,
+ * media-work check rejecting biographies/cities, film-vs-series check, and year match).
+ */
+export function isMatchingWikiMediaPage(params: {
+  pageTitle: string;
+  extract?: string;
+  title: string;
+  origTitle?: string;
+  year?: number;
+  type?: ContentType;
+  nowYear?: number;
+}): boolean {
+  const pageTitle = String(params.pageTitle || '').trim();
+  if (!pageTitle || WIKI_NON_WORK_TITLE_RE.test(pageTitle)) return false;
+
+  const stripAccents = (s: string) => s.replace(/\u0301/g, '').toLowerCase().replace(/ё/g, 'е');
+  const norm = (s: string) =>
+    stripAccents(cleanTitleForSearch(s))
+      .replace(/[^a-zа-яіїєґ0-9]+/gi, ' ')
+      .trim();
+  const tokenize = (s: string) =>
+    norm(s)
+      .split(' ')
+      .filter((t) => (t.length >= 2 || /^\d+$/.test(t)) && !WIKI_STOP_WORDS.has(t));
+
+  const disambigMatch = pageTitle.match(/\(([^)]+)\)\s*$/);
+  const pageDisambig = disambigMatch ? disambigMatch[1].trim() : '';
+  const pageBase = pageTitle.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const pageBaseNorm = norm(pageBase);
+  if (!pageBaseNorm) return false;
+
+  const targetNorm = norm(params.title || '');
+  const origNorm = params.origTitle ? norm(params.origTitle) : '';
+  if (!targetNorm && !origNorm) return false;
+
+  const extract = String(params.extract || '').trim();
+  const intro = extract.slice(0, 2000);
+  const firstParagraph = (extract.split('\n')[0] || intro).slice(0, 320).trim();
+
+  // Reject biographies / geographic articles unless disambiguation explicitly marks a film/series
+  const disambigIsMedia = Boolean(pageDisambig && WIKI_MEDIA_WORK_RE.test(pageDisambig));
+  if (!disambigIsMedia) {
+    if (WIKI_BIO_OR_PLACE_RE.test(firstParagraph)) return false;
+    if (!WIKI_MEDIA_WORK_RE.test(`${pageTitle} ${firstParagraph}`)) return false;
+  }
+
+  // Strict title matching: exact match, exact token match without extra franchise subtitle words, or verbatim origTitle in intro
+  const pageTokens = tokenize(pageBase);
+  const targetTokens = tokenize(params.title || '');
+  const origTokens = params.origTitle ? tokenize(params.origTitle) : [];
+
+  const tokensStrictlyMatch = (want: string[], have: string[]): boolean => {
+    if (want.length === 0 || have.length === 0) return false;
+    if (!want.every((t) => have.includes(t))) return false;
+    const extra = have.filter((t) => !want.includes(t));
+    return extra.length === 0;
+  };
+
+  let titleMatched =
+    (Boolean(targetNorm) && pageBaseNorm === targetNorm) ||
+    (Boolean(origNorm) && pageBaseNorm === origNorm) ||
+    tokensStrictlyMatch(targetTokens, pageTokens) ||
+    tokensStrictlyMatch(origTokens, pageTokens);
+
+  if (!titleMatched && origNorm.length >= 3) {
+    const introNorm = norm(intro.slice(0, 320));
+    const escapedOrig = origNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const origInIntro = new RegExp(`(?:^| )${escapedOrig}(?: |$)`).test(introNorm);
+    if (origInIntro && (origTokens.length >= 2 || targetTokens.some((t) => pageTokens.includes(t)))) {
+      const extraFromTarget = targetTokens.length > 0 ? pageTokens.filter((t) => !targetTokens.includes(t)) : [];
+      if (extraFromTarget.length <= 1) {
+        titleMatched = true;
+      }
+    }
+  }
+  if (!titleMatched) return false;
+
+  // Content type compatibility (series vs film)
+  const typeScope = pageDisambig && WIKI_MEDIA_WORK_RE.test(pageDisambig) ? pageDisambig : firstParagraph;
+  const pageIsSeries = WIKI_SERIES_RE.test(typeScope);
+  const pageIsFilm = WIKI_FILM_RE.test(typeScope) && !pageIsSeries;
+  if ((params.type === 'series' || params.type === 'shows') && pageIsFilm) {
+    return false;
+  }
+  if (params.type === 'films' && pageIsSeries) {
+    return false;
+  }
+
+  // Year validation
+  const targetYear = params.year && params.year >= 1900 ? params.year : undefined;
+  if (targetYear) {
+    const currentYear = params.nowYear || new Date().getFullYear();
+    const disambigYears = Array.from(pageDisambig.matchAll(/\b(19\d{2}|20\d{2})\b/g)).map((m) => parseInt(m[1], 10));
+    if (disambigYears.length > 0 && !disambigYears.some((y) => Math.abs(y - targetYear) <= 1)) {
+      return false;
+    }
+
+    const introYears = Array.from(`${pageTitle} ${intro}`.matchAll(/\b(19\d{2}|20\d{2})\b/g)).map((m) =>
+      parseInt(m[1], 10)
+    );
+    if (introYears.length > 0) {
+      if (!introYears.some((y) => Math.abs(y - targetYear) <= 1)) {
+        return false;
+      }
+    } else if (targetYear >= currentYear) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 export interface CollapsParsedData {
@@ -1352,7 +1494,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.33.5';
+  public version = '0.33.6';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -3651,8 +3793,8 @@ export class RezkaProvider implements IProvider {
         } catch {}
 
         const [kpReviews, criticReviews] = await Promise.all([
-          this.fetchKinopoiskReviews(title, year, origTitle),
-          this.fetchCriticReviews(title, year, { ratingRezka: meta?.rating, genres }),
+          this.fetchKinopoiskReviews(title, year, origTitle, undefined, 'animation'),
+          this.fetchCriticReviews(title, year, { ratingRezka: meta?.rating, genres, type: 'animation', origTitle }),
         ]);
         return {
           id: mediaKey,
@@ -3724,8 +3866,8 @@ export class RezkaProvider implements IProvider {
           : [];
         const seasons = episodes.length > 0 ? [{ id: 1, title: 'Сезон 1', episodes }] : undefined;
         const [kpReviews, criticReviews] = await Promise.all([
-          this.fetchKinopoiskReviews(title, year, origTitle),
-          this.fetchCriticReviews(title, year, { ratingRezka, genres }),
+          this.fetchKinopoiskReviews(title, year, origTitle, undefined, 'animation'),
+          this.fetchCriticReviews(title, year, { ratingRezka, genres, type: 'animation', origTitle }),
         ]);
         return {
           id: `animevost-${animeId}`,
@@ -3864,8 +4006,8 @@ export class RezkaProvider implements IProvider {
         }
 
         const [kpReviews, criticReviews] = await Promise.all([
-          this.fetchKinopoiskReviews(title, year, origTitle, kpId),
-          this.fetchCriticReviews(title, year, { ratingRezka, ratingKp, genres }),
+          this.fetchKinopoiskReviews(title, year, origTitle, kpId, 'animation'),
+          this.fetchCriticReviews(title, year, { ratingRezka, ratingKp, genres, type: 'animation', origTitle }),
         ]);
 
         return {
@@ -3926,8 +4068,8 @@ export class RezkaProvider implements IProvider {
         const mediaKey = `anime365-${seriesId}`;
         this.recordAnimeSeasonLink(mediaKey, 1, { anime365Id: seriesId });
         const [kpReviews, criticReviews] = await Promise.all([
-          this.fetchKinopoiskReviews(title, year, origTitle),
-          this.fetchCriticReviews(title, year, { ratingRezka: Number(raw.myAnimeListScore || 0) || meta?.rating, genres }),
+          this.fetchKinopoiskReviews(title, year, origTitle, undefined, 'animation'),
+          this.fetchCriticReviews(title, year, { ratingRezka: Number(raw.myAnimeListScore || 0) || meta?.rating, genres, type: 'animation', origTitle }),
         ]);
         return {
           id: mediaKey,
@@ -3982,8 +4124,8 @@ export class RezkaProvider implements IProvider {
       const yearMatch = html.match(/\b(19\d{2}|20\d{2})\b/);
       const year = meta?.year || (yearMatch ? parseInt(yearMatch[1], 10) : 0);
       const [kpReviews, criticReviews] = await Promise.all([
-        this.fetchKinopoiskReviews(title, year, meta?.origTitle, html),
-        this.fetchCriticReviews(title, year, { ratingRezka: meta?.rating }),
+        this.fetchKinopoiskReviews(title, year, meta?.origTitle, html, 'animation'),
+        this.fetchCriticReviews(title, year, { ratingRezka: meta?.rating, type: 'animation', origTitle: meta?.origTitle }),
       ]);
 
       return {
@@ -5036,6 +5178,19 @@ export class RezkaProvider implements IProvider {
           .filter((t) => t.length >= 4)
       : [];
     const currentYear = new Date().getFullYear();
+    const metaReleaseDate = meta?.releaseDate ? parseReleaseDate(meta.releaseDate) : null;
+    const effectiveYear =
+      meta?.year && meta.year > 1900
+        ? meta.year
+        : metaReleaseDate
+          ? metaReleaseDate.getFullYear()
+          : undefined;
+    const requireExactEffectiveYear = Boolean(
+      effectiveYear &&
+        (effectiveYear > currentYear ||
+          meta?.isUnreleased === true ||
+          (metaReleaseDate && metaReleaseDate.getTime() > Date.now()))
+    );
 
     const searchCandidates = async (story: string): Promise<string | null> => {
       const res = await appFetch('https://lordfilm.org/index.php?do=search', {
@@ -5080,20 +5235,31 @@ export class RezkaProvider implements IProvider {
         const itemIsSeries =
           /\/\d+-serial-/i.test(href) || /сезон/i.test(yearText) || /сезон/i.test(text);
 
-        // Strictly reject movies whose release year is >1 year off (and require exact year for future-year titles)
-        if (meta?.year && itemYear) {
-          if (!isSeriesLike && meta.year > currentYear && itemYear !== meta.year) return;
-          if (!isSeriesLike && Math.abs(itemYear - meta.year) > 1) return;
-          if (isSeriesLike && (itemYear > meta.year + 1 || meta.year - itemYear > 15)) return;
+        // Strictly reject film/series type mismatch (a series must never resolve to an old movie or vice versa)
+        if (isSeriesLike !== itemIsSeries) return;
+
+        // Strictly reject year mismatches (and require exact year for future/unreleased movies and series)
+        if (requireExactEffectiveYear) {
+          if (!itemYear || itemYear !== effectiveYear) return;
+        }
+        if (effectiveYear && itemYear) {
+          if (!isSeriesLike && Math.abs(itemYear - effectiveYear) > 1) return;
+          if (isSeriesLike && (itemYear > effectiveYear + 1 || effectiveYear - itemYear > 15)) return;
         }
 
         const itemNorm = norm(text);
+        const isExactTitle = itemNorm === targetNorm || (Boolean(origNorm) && itemNorm === origNorm);
+        // Multi-season year drift (up to 15y) is only valid for exact series title matches, never franchise subtitles
+        if (isSeriesLike && effectiveYear && itemYear && !isExactTitle && Math.abs(itemYear - effectiveYear) > 1) {
+          return;
+        }
+
         let score = 0;
-        if (itemNorm === targetNorm || (origNorm && itemNorm === origNorm)) {
+        if (isExactTitle) {
           score += 100;
         } else if (
-          meta?.year &&
-          itemYear === meta.year &&
+          effectiveYear &&
+          itemYear === effectiveYear &&
           targetBaseNoDigit.length >= 6 &&
           targetBaseNoDigit !== targetNorm &&
           itemNorm === targetBaseNoDigit
@@ -5101,8 +5267,8 @@ export class RezkaProvider implements IProvider {
           // Same-year reboot listed without trailing sequel digit on Lordfilm (e.g. "Очень страшное кино 6" -> "Очень страшное кино" 2026)
           score += 70;
         } else if (
-          meta?.year &&
-          itemYear === meta.year &&
+          effectiveYear &&
+          itemYear === effectiveYear &&
           targetColonPrefix.length >= 6 &&
           itemNorm.startsWith(targetColonPrefix + ' ') &&
           targetSubtitleTokens.some((tok) => itemNorm.includes(tok.slice(0, Math.min(tok.length, 5))))
@@ -5113,19 +5279,22 @@ export class RezkaProvider implements IProvider {
           itemNorm.startsWith(targetNorm + ' ') ||
           (origNorm && itemNorm.startsWith(origNorm + ' '))
         ) {
+          // Prefix/subtitle match (e.g. "Гарри Поттер" -> "Гарри Поттер и ...") requires confirmed same year
+          if (effectiveYear && (!itemYear || itemYear !== effectiveYear)) return;
           score += 45;
         } else if (
           (targetNorm.length >= 4 && itemNorm.includes(targetNorm)) ||
           (origNorm.length >= 4 && itemNorm.includes(origNorm))
         ) {
+          if (effectiveYear && (!itemYear || itemYear !== effectiveYear)) return;
           score += 25;
         } else {
           return;
         }
 
-        if (meta?.year && itemYear) {
-          if (itemYear === meta.year) score += 40;
-          else if (Math.abs(itemYear - meta.year) === 1) score += 15;
+        if (effectiveYear && itemYear) {
+          if (itemYear === effectiveYear) score += 40;
+          else if (Math.abs(itemYear - effectiveYear) === 1) score += 15;
           else score -= 35;
         }
         if (isSeriesLike === itemIsSeries) score += 20;
@@ -5859,8 +6028,8 @@ export class RezkaProvider implements IProvider {
         (isSeriesLike || !playerData?.file) && playerData?.kpId
           ? this.fetchCollapsPlayerData(playerData.kpId)
           : Promise.resolve(null),
-        this.fetchCriticReviews(title, year, { ratingRezka, ratingImdb, ratingKp, genres, directors }),
-        this.fetchKinopoiskReviews(title, year, origTitle, playerData?.kpId || page.html),
+        this.fetchCriticReviews(title, year, { ratingRezka, ratingImdb, ratingKp, genres, directors, type, origTitle }),
+        this.fetchKinopoiskReviews(title, year, origTitle, playerData?.kpId || page.html, type),
       ]);
 
       const kinogoEnrich = kinogoEnrichRes.status === 'fulfilled' ? kinogoEnrichRes.value : null;
@@ -5910,6 +6079,9 @@ export class RezkaProvider implements IProvider {
       });
       if (isUnreleased) {
         this.registerUpcomingItems([{ id, url: filmUrl, title, year }]);
+      }
+      if (id && title) {
+        this.mediaCache.set(id, { id, title, origTitle, year, country, type, url: filmUrl, poster, isUnreleased });
       }
 
       return {
@@ -6048,11 +6220,13 @@ export class RezkaProvider implements IProvider {
       translatorName?: string;
       translatorId?: number;
       strictTranslatorMatch?: boolean;
+      expectSeries?: boolean;
     }
   ): Promise<StreamData | null> {
     try {
       const parsed = await this.fetchCollapsPlayerData(kpIdOrEmbedUrl);
       if (!parsed) return null;
+      if (params.expectSeries && !parsed.isSeries) return null;
       const normTrId =
         params.translatorId !== undefined && params.translatorId >= 3000
           ? params.translatorId - 3000
@@ -6342,11 +6516,11 @@ export class RezkaProvider implements IProvider {
       const [collapsRes, kinogoEnrichRes, rezkaEnrichRes, lordfilmEnrichRes, criticReviewsRes, kpReviewsRes] =
         await Promise.allSettled([
           embedUrl || kpId ? this.fetchCollapsPlayerData(embedUrl || kpId!) : Promise.resolve(null),
-          this.fetchKinogoEnrichment({ title, origTitle, year, type: inferredType }, undefined, 3500),
-          this.fetchRezkaOpenEnrichment({ title, origTitle, year, type: inferredType }, undefined, 3500),
-          this.fetchLordfilmEnrichment({ title, origTitle, year, type: inferredType, country }, 3500),
-          this.fetchCriticReviews(title, year, { ratingImdb, genres, directors }),
-          this.fetchKinopoiskReviews(title, year, origTitle, kpId || html),
+          this.fetchKinogoEnrichment({ title, origTitle, year, type: inferredType, ...(releaseDate ? { releaseDate } : {}) }, undefined, 3500),
+          this.fetchRezkaOpenEnrichment({ title, origTitle, year, type: inferredType, ...(releaseDate ? { releaseDate } : {}) }, undefined, 3500),
+          this.fetchLordfilmEnrichment({ title, origTitle, year, type: inferredType, country, ...(releaseDate ? { releaseDate } : {}) }, 3500),
+          this.fetchCriticReviews(title, year, { ratingImdb, genres, directors, type: inferredType, origTitle }),
+          this.fetchKinopoiskReviews(title, year, origTitle, kpId || html, inferredType),
         ]);
 
       const collaps = collapsRes.status === 'fulfilled' ? collapsRes.value : null;
@@ -6462,7 +6636,18 @@ export class RezkaProvider implements IProvider {
         this.registerUpcomingItems([{ id, url: filmUrl, title, year }]);
       }
       if (id && title) {
-        this.mediaCache.set(id, { id, title, origTitle, year, country, type, url: filmUrl, poster, isUnreleased });
+        this.mediaCache.set(id, {
+          id,
+          title,
+          origTitle,
+          year,
+          country,
+          type,
+          url: filmUrl,
+          poster,
+          ...(releaseDate ? { releaseDate } : {}),
+          isUnreleased,
+        });
       }
 
       return {
@@ -8030,7 +8215,7 @@ export class RezkaProvider implements IProvider {
       const [kinogoCollapsRes, treeRes, criticReviewsRes, kbEnrichRes, kpReviewsRes] = await Promise.allSettled([
         kinogoCollapsUrl ? this.fetchCollapsPlayerData(kinogoCollapsUrl) : Promise.resolve(null),
         this.extractKinogoPlayerTree(filmUrl, html),
-        this.fetchCriticReviews(title, year, { ratingRezka: ratingKp || meta?.rating, ratingKp, genres, directors }),
+        this.fetchCriticReviews(title, year, { ratingRezka: ratingKp || meta?.rating, ratingKp, genres, directors, type: inferredKinogoType, origTitle: meta?.origTitle }),
         (async () => {
           if (!this.hasWorkingKinobase()) {
             return { translators: [] as Translator[], seasons: undefined as Season[] | undefined, kpId: undefined as string | undefined, poster: '' };
@@ -8043,7 +8228,7 @@ export class RezkaProvider implements IProvider {
           const parsed = pd.file ? this.parseKinobaseSeriesAndTranslators(pd.file) : { translators: [], seasons: undefined };
           return { translators: parsed.translators, seasons: parsed.seasons, kpId: pd.kpId, poster: kbPoster };
         })(),
-        this.fetchKinopoiskReviews(title, year, meta?.origTitle, html),
+        this.fetchKinopoiskReviews(title, year, meta?.origTitle, html, inferredKinogoType),
       ]);
 
       const kinogoCollaps = kinogoCollapsRes.status === 'fulfilled' ? kinogoCollapsRes.value : null;
@@ -8071,18 +8256,23 @@ export class RezkaProvider implements IProvider {
         kbEnrich?.kpId ||
         html.match(/kinopoisk\.ru\/(?:film|series)\/(\d+)/i)?.[1] ||
         html.match(/\/embed\/kp\/(\d+)/i)?.[1];
+      let kpIdFromWiki = false;
       if (isSeries && !pageKpId) {
         pageKpId =
-          (await this.resolveKinopoiskId(cleanTitleForSearch(title) || title, year, meta?.origTitle).catch(() => null)) ||
+          (await this.resolveKinopoiskId(cleanTitleForSearch(title) || title, year, meta?.origTitle, undefined, 'series').catch(() => null)) ||
           undefined;
+        kpIdFromWiki = Boolean(pageKpId);
       }
       if (pageKpId) {
         this.kpIdCache.set(id, pageKpId);
         this.kpIdCache.set(filmUrl, pageKpId);
       }
 
-      const collapsEnrich =
+      const rawCollapsEnrich =
         kinogoCollaps || (isSeries && pageKpId ? await this.fetchCollapsPlayerData(pageKpId).catch(() => null) : null);
+      // Never attach a movie-only Collaps entry to a series when kpId was resolved externally
+      const collapsEnrich =
+        rawCollapsEnrich && isSeries && kpIdFromWiki && !rawCollapsEnrich.isSeries ? null : rawCollapsEnrich;
 
       const initialMergedSeasons = isSeries
         ? mergeSeasons(kinogoCollaps?.seasons, tree?.seasons, kbEnrich?.seasons, collapsEnrich?.seasons)
@@ -8232,8 +8422,15 @@ export class RezkaProvider implements IProvider {
           if (!src || src === 'about:blank' || src.startsWith('javascript:')) return false;
           return !/(?:youtube\.com|youtu\.be|youtube-nocookie|vimeo\.com|rutube\.ru|trailer|recaptcha|google\.com\/recaptcha|yastatic|doubleclick|googlesyndication)/i.test(src);
         });
+      const hasKnownKinogoEmbed = Boolean(
+        /cinemar\.cc\/embed\/|cinemap\.cc\/embed\//i.test(html)
+      );
+      const hasRealKinogoTranslators = Boolean(
+        hasRealTranslatorsBeforeLordfilm || lordfilmEnrich?.translators?.length
+      );
+      const lordfilmHasCleanStream = this.hasCleanLordfilmStream(lordfilmEnrich);
       const hasRealKinogoEmbed = Boolean(
-        kinogoCollapsUrl || /cinemar\.cc\/embed\/|cinemap\.cc\/embed\//i.test(html) || hasNonTrailerKinogoIframe
+        hasKnownKinogoEmbed || (hasNonTrailerKinogoIframe && (hasRealKinogoTranslators || Boolean(rawKinogoQuality)))
       );
       const hasTrailerOnlyMarker =
         !hasRealKinogoEmbed &&
@@ -8241,15 +8438,11 @@ export class RezkaProvider implements IProvider {
           $('.video__trailer').length ||
           $('iframe[src*="youtube"], iframe[data-src*="youtube"]').length
         );
-      const lordfilmHasCleanStream = this.hasCleanLordfilmStream(lordfilmEnrich);
       const baseKinogoQualityText = hasTrailerOnlyMarker ? '' : rawKinogoQuality;
       const kinogoQualityText =
         lordfilmHasCleanStream && hasRealCleanTranslator(lordfilmEnrich?.translators) && isCamRipText(baseKinogoQualityText)
           ? ''
           : baseKinogoQualityText;
-      const hasRealKinogoTranslators = Boolean(
-        hasRealTranslatorsBeforeLordfilm || lordfilmEnrich?.translators?.length
-      );
       const hasKinogoStream = Boolean(
         kinogoCollaps?.getEpisodeData?.()?.hls ||
         kinogoCollaps?.translators?.length ||
@@ -8274,7 +8467,18 @@ export class RezkaProvider implements IProvider {
         this.registerUpcomingItems([{ id, url: filmUrl, title, year }]);
       }
       if (id && title) {
-        this.mediaCache.set(id, { id, title, origTitle: meta?.origTitle || '', year, country, type: finalType, url: filmUrl, poster: finalPoster, isUnreleased });
+        this.mediaCache.set(id, {
+          id,
+          title,
+          origTitle: meta?.origTitle || '',
+          year,
+          country,
+          type: finalType,
+          url: filmUrl,
+          poster: finalPoster,
+          ...(releaseDate ? { releaseDate } : {}),
+          isUnreleased,
+        });
       }
 
       return {
@@ -9793,13 +9997,13 @@ export class RezkaProvider implements IProvider {
           ? this.fetchBalancerTranslatorsAndSeasons(rezkaBalancerSrc, 4000)
           : Promise.resolve({ translators: [] as Translator[] }),
         title
-          ? this.fetchKinogoEnrichment({ title, origTitle, year, type }, undefined, 4000)
+          ? this.fetchKinogoEnrichment({ title, origTitle, year, type, ...(releaseDate ? { releaseDate } : {}) }, undefined, 4000)
           : Promise.resolve(null),
         title && type !== 'animation'
-          ? this.fetchLordfilmEnrichment({ title, origTitle, year, type, country }, 4000)
+          ? this.fetchLordfilmEnrichment({ title, origTitle, year, type, country, ...(releaseDate ? { releaseDate } : {}) }, 4000)
           : Promise.resolve(null),
-        this.fetchCriticReviews(title, year, { ratingRezka, ratingImdb, ratingKp, genres, directors }),
-        this.fetchKinopoiskReviews(title, year, origTitle, html),
+        this.fetchCriticReviews(title, year, { ratingRezka, ratingImdb, ratingKp, genres, directors, type, origTitle }),
+        this.fetchKinopoiskReviews(title, year, origTitle, html, type),
       ]);
 
     const loaded = loadedRes.status === 'fulfilled' ? loadedRes.value : [];
@@ -9954,7 +10158,18 @@ export class RezkaProvider implements IProvider {
     }
 
     if (id && title) {
-      this.mediaCache.set(id, { id, title, origTitle, year, country, type, url: targetUrl, poster, isUnreleased });
+      this.mediaCache.set(id, {
+        id,
+        title,
+        origTitle,
+        year,
+        country,
+        type,
+        url: targetUrl,
+        poster,
+        ...(releaseDate ? { releaseDate } : {}),
+        isUnreleased,
+      });
     }
 
     return {
@@ -10452,7 +10667,8 @@ export class RezkaProvider implements IProvider {
     title: string,
     year?: number,
     origTitle?: string,
-    knownKpIdOrHtml?: string
+    knownKpIdOrHtml?: string,
+    type?: ContentType
   ): Promise<string | null> {
     if (knownKpIdOrHtml) {
       if (/^\d{3,10}$/.test(knownKpIdOrHtml.trim())) return knownKpIdOrHtml.trim();
@@ -10468,9 +10684,20 @@ export class RezkaProvider implements IProvider {
       'User-Agent': `HDRezkaApp/${this.version} (https://github.com/KDGOfficial/HDRezka-App)`,
       'Accept': 'application/json',
     };
+    const typeHint =
+      type === 'series' || type === 'shows'
+        ? ' сериал'
+        : type === 'cartoons'
+          ? ' мультфильм'
+          : type === 'animation'
+            ? ' аниме'
+            : type === 'films'
+              ? ' фильм'
+              : '';
     const queries = Array.from(
       new Set(
         [
+          `${cleanTitle}${year ? ` ${year}` : ''}${typeHint}`.trim(),
           year ? `${cleanTitle} ${year}` : cleanTitle,
           origTitle && origTitle.trim() && origTitle.trim().toLowerCase() !== cleanTitle.toLowerCase()
             ? `${origTitle.trim()}${year ? ` ${year}` : ''}`
@@ -10480,10 +10707,24 @@ export class RezkaProvider implements IProvider {
       )
     );
 
+    const extractClaimYears = (claims: any): number[] => {
+      const years: number[] = [];
+      for (const prop of ['P577', 'P580']) {
+        const list = claims?.[prop];
+        if (!Array.isArray(list)) continue;
+        for (const stmt of list) {
+          const time = stmt?.mainsnak?.datavalue?.value?.time;
+          const ym = typeof time === 'string' ? time.match(/([12]\d{3})/) : null;
+          if (ym) years.push(parseInt(ym[1], 10));
+        }
+      }
+      return years;
+    };
+
     for (const searchQuery of queries) {
       try {
         const ppRes = await appFetch(
-          `https://ru.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(searchQuery)}&gsrlimit=4&prop=pageprops&ppprop=wikibase_item&format=json`,
+          `https://ru.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(searchQuery)}&gsrlimit=5&prop=pageprops|extracts&ppprop=wikibase_item&exintro=1&explaintext=1&exlimit=max&format=json`,
           { headers: wikiHeaders, signal: createTimeoutSignal(2800) }
         );
         if (!ppRes.ok) continue;
@@ -10491,6 +10732,16 @@ export class RezkaProvider implements IProvider {
         const pages = Object.values(ppJson?.query?.pages || {}) as any[];
         pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
         const qids = pages
+          .filter((p) =>
+            isMatchingWikiMediaPage({
+              pageTitle: String(p?.title || ''),
+              extract: String(p?.extract || ''),
+              title: cleanTitle,
+              origTitle,
+              year,
+              type,
+            })
+          )
           .map((p) => p?.pageprops?.wikibase_item)
           .filter((q): q is string => typeof q === 'string' && q.length > 0);
         if (qids.length === 0) continue;
@@ -10502,8 +10753,14 @@ export class RezkaProvider implements IProvider {
         if (!wdRes.ok) continue;
         const wdJson: any = await wdRes.json();
         for (const qid of qids) {
-          const kpId = wdJson?.entities?.[qid]?.claims?.P2603?.[0]?.mainsnak?.datavalue?.value;
-          if (kpId) return String(kpId);
+          const claims = wdJson?.entities?.[qid]?.claims;
+          const kpId = claims?.P2603?.[0]?.mainsnak?.datavalue?.value;
+          if (!kpId) continue;
+          if (year) {
+            const wdYears = extractClaimYears(claims);
+            if (wdYears.length > 0 && !wdYears.some((y) => Math.abs(y - year) <= 1)) continue;
+          }
+          return String(kpId);
         }
       } catch {}
     }
@@ -10514,10 +10771,11 @@ export class RezkaProvider implements IProvider {
     title: string,
     year?: number,
     origTitle?: string,
-    knownKpIdOrHtml?: string
+    knownKpIdOrHtml?: string,
+    type?: ContentType
   ): Promise<MediaReview[]> {
     try {
-      const kpId = await this.resolveKinopoiskId(title, year, origTitle, knownKpIdOrHtml);
+      const kpId = await this.resolveKinopoiskId(title, year, origTitle, knownKpIdOrHtml, type);
       if (!kpId) return [];
       const res = await appFetch(`https://www.kinopoisk.ru/film/${kpId}/reviews/`, {
         headers: {
@@ -10544,10 +10802,12 @@ export class RezkaProvider implements IProvider {
       ratingKp?: number;
       genres?: string[];
       directors?: string[];
+      type?: ContentType;
+      origTitle?: string;
     }
   ): Promise<MediaReview[]> {
     const reviews: MediaReview[] = [];
-    const cleanTitle = (title || '').replace(/\s*\(\d{4}\).*$/, '').trim();
+    const cleanTitle = cleanTitleForSearch(title || '') || (title || '').replace(/\s*\(\d{4}\).*$/, '').trim();
 
     if (cleanTitle) {
       try {
@@ -10555,14 +10815,34 @@ export class RezkaProvider implements IProvider {
           'User-Agent': `HDRezkaApp/${this.version} (https://github.com/KDGOfficial/HDRezka-App)`,
           'Accept': 'application/json',
         };
-        const searchQuery = year ? `${cleanTitle} ${year} фильм` : `${cleanTitle} фильм`;
+        const typeHint =
+          meta?.type === 'series' || meta?.type === 'shows'
+            ? 'телесериал'
+            : meta?.type === 'cartoons'
+              ? 'мультфильм'
+              : meta?.type === 'animation'
+                ? 'аниме'
+                : 'фильм';
+        const searchQuery = year ? `${cleanTitle} ${year} ${typeHint}` : `${cleanTitle} ${typeHint}`;
         const srRes = await appFetch(
-          `https://ru.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchQuery)}&format=json`,
+          `https://ru.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(searchQuery)}&gsrlimit=5&prop=extracts&exintro=1&explaintext=1&exlimit=max&format=json`,
           { headers: wikiHeaders, signal: createTimeoutSignal(2800) }
         );
         if (srRes.ok) {
           const srJson: any = await srRes.json();
-          const pageId = srJson?.query?.search?.[0]?.pageid;
+          const pages = Object.values(srJson?.query?.pages || {}) as any[];
+          pages.sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+          const matchedPage = pages.find((p) =>
+            isMatchingWikiMediaPage({
+              pageTitle: String(p?.title || ''),
+              extract: String(p?.extract || ''),
+              title: cleanTitle,
+              origTitle: meta?.origTitle,
+              year,
+              type: meta?.type,
+            })
+          );
+          const pageId = matchedPage?.pageid;
           if (pageId) {
             const exRes = await appFetch(
               `https://ru.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&pageids=${pageId}&format=json`,
@@ -10599,7 +10879,7 @@ export class RezkaProvider implements IProvider {
     if (meta?.ratingImdb) scoreParts.push(`IMDb ${meta.ratingImdb.toFixed(1)}`);
     if (meta?.ratingRezka && !meta?.ratingKp) scoreParts.push(`Рейтинг ${meta.ratingRezka.toFixed(1)}`);
 
-    if (reviews.length === 0 || scoreParts.length > 0) {
+    if (scoreParts.length > 0) {
       const avgScore = meta?.ratingImdb || meta?.ratingKp || meta?.ratingRezka;
       const verdict = avgScore
         ? avgScore >= 7.5
@@ -10609,7 +10889,7 @@ export class RezkaProvider implements IProvider {
             : 'Смешанные отклики критиков.'
         : 'Сводный рейтинг критиков формируется.';
       const infoBits = [
-        scoreParts.length > 0 ? `Оценки: ${scoreParts.join(' • ')}.` : '',
+        `Оценки: ${scoreParts.join(' • ')}.`,
         meta?.directors?.length ? `Режиссёр: ${meta.directors.slice(0, 2).join(', ')}.` : '',
         meta?.genres?.length ? `Жанр: ${meta.genres.slice(0, 3).join(', ')}.` : '',
         verdict,
@@ -10977,7 +11257,9 @@ export class RezkaProvider implements IProvider {
               (await this.resolveKinopoiskId(
                 cleanTitleForSearch(metaForResolve.title) || metaForResolve.title || '',
                 metaForResolve.year,
-                metaForResolve.origTitle
+                metaForResolve.origTitle,
+                undefined,
+                metaForResolve.type
               )) || undefined;
             if (knownKpId) this.kpIdCache.set(params.mediaId, knownKpId);
           }
@@ -10990,6 +11272,7 @@ export class RezkaProvider implements IProvider {
             translatorName: params.translatorName,
             translatorId: normalizedTrId,
             strictTranslatorMatch: strictMatch,
+            expectSeries: metaForResolve.type === 'series' || Boolean(params.season),
           });
           if (cStream) {
             considerStream({ ...cStream, trailerUrl: pd?.trailerUrl });
@@ -11161,6 +11444,20 @@ export class RezkaProvider implements IProvider {
     const effectiveYear = params.year || cachedItem?.year;
 
     const currentYear = new Date().getFullYear();
+    const cachedReleaseDate = cachedItem?.releaseDate ? parseReleaseDate(cachedItem.releaseDate) : null;
+    const isConfirmedFutureUnreleased = Boolean(
+      cachedItem?.isUnreleased === true &&
+      (cachedItem.url?.startsWith('upcoming://') ||
+        (effectiveYear && effectiveYear > currentYear) ||
+        (cachedReleaseDate && cachedReleaseDate.getTime() > Date.now()))
+    );
+    if (isConfirmedFutureUnreleased && !params.subtitlesOnly) {
+      const label = cachedItem?.type === 'series' || cachedItem?.type === 'shows' ? 'Сериал' : 'Фильм';
+      throw new Error(
+        `${label} «${effectiveTitle || label}» (${effectiveYear || currentYear}) ещё не вышел в цифровой релиз.`
+      );
+    }
+
     const isUnreleasedMovie = Boolean(
       cachedItem?.isUnreleased === true ||
       (cachedItem?.isUnreleased !== false &&
@@ -11345,9 +11642,10 @@ export class RezkaProvider implements IProvider {
         return altStream;
       }
       if (!isCrossMirrorOffset || !cachedCollapsEmbed) {
+        const label = cachedItem?.type === 'series' || cachedItem?.type === 'shows' ? 'Сериал' : 'Фильм';
         throw new Error(
           isUnreleasedMovie
-            ? `Фильм «${effectiveTitle || 'Фильм'}» (${effectiveYear || currentYear}) ещё не вышел в цифровой релиз.`
+            ? `${label} «${effectiveTitle || label}» (${effectiveYear || currentYear}) ещё не вышел в цифровой релиз.`
             : 'Видеопоток временно недоступен. Попробуйте выбрать другую озвучку или зеркало в Настройках.'
         );
       }
@@ -11547,8 +11845,9 @@ export class RezkaProvider implements IProvider {
     }
 
     if (isUnreleasedMovie) {
+      const label = cachedItem?.type === 'series' || cachedItem?.type === 'shows' ? 'Сериал' : 'Фильм';
       throw new Error(
-        `Фильм «${effectiveTitle || 'Диггер'}» (${effectiveYear || currentYear}) ещё не вышел в прокат или цифровой релиз. Доступен официальный трейлер.`
+        `${label} «${effectiveTitle || label}» (${effectiveYear || currentYear}) ещё не вышел в прокат или цифровой релиз. Доступен официальный трейлер.`
       );
     }
 
@@ -11720,7 +12019,8 @@ export class RezkaProvider implements IProvider {
   private async resolveReleasedUpcomingToMirror(
     title?: string,
     origTitle?: string,
-    type?: ContentType
+    type?: ContentType,
+    year?: number
   ): Promise<MediaDetails | null> {
     const query = (title || origTitle || '').trim();
     if (!query) return null;
@@ -11742,11 +12042,10 @@ export class RezkaProvider implements IProvider {
           it.url &&
           !it.url.startsWith('upcoming://') &&
           !it.isUnreleased &&
-          (filterType === 'all' || matchesSearchFilterType(it, filterType))
+          (filterType === 'all' || matchesSearchFilterType(it, filterType)) &&
+          (!year || (typeof it.year === 'number' && Math.abs(it.year - year) <= 1))
       );
-      const match = candidates.find(
-        (it) => hasStrongSearchMatch([it], query) || (origTitle ? hasStrongSearchMatch([it], origTitle) : false)
-      );
+      const match = pickBestMirrorMatch(candidates, { title, origTitle, year, type });
       if (!match) return null;
       const liveDetails = await this.getDetails(match.url, match);
       if (liveDetails && !liveDetails.antiBot && !liveDetails.isUnreleased) {
@@ -11767,7 +12066,12 @@ export class RezkaProvider implements IProvider {
       if (direct.isUnreleased && (!relDate || relDate.getTime() > Date.now())) {
         return direct;
       }
-      const resolved = await this.resolveReleasedUpcomingToMirror(direct.title, direct.origTitle, direct.type);
+      const resolved = await this.resolveReleasedUpcomingToMirror(
+        direct.title,
+        direct.origTitle,
+        direct.type,
+        direct.year
+      );
       if (resolved) return resolved;
       return direct;
     }
@@ -11799,7 +12103,8 @@ export class RezkaProvider implements IProvider {
               const resolved = await this.resolveReleasedUpcomingToMirror(
                 meta?.title || String(show.name),
                 String(show.name),
-                showType
+                showType,
+                premieredDate ? premieredDate.getFullYear() : meta?.year
               );
               if (resolved) return resolved;
             }
@@ -11857,7 +12162,8 @@ export class RezkaProvider implements IProvider {
             const resolved = await this.resolveReleasedUpcomingToMirror(
               cleanTitle || meta?.title,
               meta?.origTitle,
-              meta?.type
+              meta?.type,
+              meta?.year
             );
             if (resolved) return resolved;
           }
@@ -12127,7 +12433,14 @@ export class RezkaProvider implements IProvider {
         : details.releaseDate;
       const nextYear = details.year || found.year || 0;
       if (nextDate !== details.releaseDate || nextYear !== details.year) {
-        return { ...details, releaseDate: nextDate, year: nextYear };
+        const enriched = { ...details, releaseDate: nextDate, year: nextYear };
+        const existing = this.mediaCache.get(details.id) || (details.url ? this.mediaCache.get(details.url) : undefined);
+        if (existing) {
+          const updatedCache = { ...existing, ...(nextDate ? { releaseDate: nextDate } : {}), ...(nextYear ? { year: nextYear } : {}) };
+          this.mediaCache.set(details.id, updatedCache);
+          if (details.url) this.mediaCache.set(details.url, updatedCache);
+        }
+        return enriched;
       }
     } catch {}
     return details;
