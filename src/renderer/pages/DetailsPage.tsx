@@ -18,6 +18,7 @@ import {
   Bell,
   BellRing,
   CalendarClock,
+  Loader2,
 } from 'lucide-react';
 import { MediaDetails, Season, TrailerResult, WishlistItem } from '../../shared/types';
 import { useMediaStore } from '../stores/useMediaStore';
@@ -73,6 +74,8 @@ export const DetailsPage: React.FC = () => {
   const [details, setDetails] = useState<MediaDetails | null>(selectedMediaDetails);
   const [loading, setLoading] = useState<boolean>(!selectedMediaDetails);
   const [isFetchingDetails, setIsFetchingDetails] = useState<boolean>(false);
+  const [loadedDetailsId, setLoadedDetailsId] = useState<string | null>(null);
+  const isDetailsPending = loading || isFetchingDetails || Boolean(selectedMediaId && loadedDetailsId !== selectedMediaId);
   const [selectedTranslatorId, setSelectedTranslatorId] = useState<number>(() => {
     const remembered = resolveRememberedVoiceover(selectedMediaDetails, watchHistory);
     return selectedMediaDetails?.translators?.length
@@ -296,6 +299,7 @@ export const DetailsPage: React.FC = () => {
   const loadMediaDetails = async (idOrUrl: string) => {
     if (!window.api) return;
     const reqSeq = ++detailsReqSeqRef.current;
+    setLoadedDetailsId((prev) => (prev === idOrUrl ? null : prev));
     let settled = false;
     const spinnerTimer = setTimeout(() => {
       if (!settled && reqSeq === detailsReqSeqRef.current) setIsFetchingDetails(true);
@@ -393,6 +397,7 @@ export const DetailsPage: React.FC = () => {
       if (reqSeq === detailsReqSeqRef.current) {
         setLoading(false);
         setIsFetchingDetails(false);
+        setLoadedDetailsId(idOrUrl);
       }
     }
   };
@@ -425,7 +430,7 @@ export const DetailsPage: React.FC = () => {
   };
 
   const handleWatch = (seasonId?: number, episodeId?: number) => {
-    if (!details) return;
+    if (!details || isDetailsPending || (details.isUnreleased && !details.antiBot)) return;
     const isSeriesLike =
       details.type === 'series' ||
       details.type === 'animation' ||
@@ -713,9 +718,16 @@ export const DetailsPage: React.FC = () => {
           {/* Poster Card with Ember Rim */}
           <button
             type="button"
-            onClick={() => (isUnreleased ? handleOpenTrailer() : handleWatch())}
+            disabled={isDetailsPending}
+            onClick={() => {
+              if (isDetailsPending) return;
+              if (isUnreleased) handleOpenTrailer();
+              else handleWatch();
+            }}
             aria-label={`${isUnreleased ? t.details.watchTrailer : t.details.watch} ${details.title}`}
-            className="w-40 sm:w-44 md:w-52 lg:w-56 flex-shrink-0 group relative cursor-pointer rounded-[20px] p-[2px] bg-gradient-to-br from-white/25 via-brand-ember/55 to-brand-crimson/55 shadow-[0_24px_60px_rgba(0,0,0,0.9)] mx-auto md:mx-0 md:self-start"
+            className={`w-40 sm:w-44 md:w-52 lg:w-56 flex-shrink-0 group relative rounded-[20px] p-[2px] bg-gradient-to-br from-white/25 via-brand-ember/55 to-brand-crimson/55 shadow-[0_24px_60px_rgba(0,0,0,0.9)] mx-auto md:mx-0 md:self-start ${
+              isDetailsPending ? 'cursor-wait' : 'cursor-pointer'
+            }`}
           >
             <div className="relative rounded-[18px] overflow-hidden bg-dark-surface aspect-[2/3]">
               {!posterFailed && posterSrc ? (
@@ -909,10 +921,17 @@ export const DetailsPage: React.FC = () => {
                 <>
                   <button
                     type="button"
+                    disabled={isDetailsPending}
                     onClick={() => handleWatch()}
-                    className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3 sm:py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
+                    className={`w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3 sm:py-3.5 rounded-full btn-ember text-white font-display font-black text-xs uppercase tracking-wider ${
+                      isDetailsPending ? 'opacity-65 cursor-wait' : 'active:scale-95 cursor-pointer'
+                    }`}
                   >
-                    <Play className="w-4 h-4 fill-white" aria-hidden="true" />
+                    {isDetailsPending ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-white" aria-hidden="true" />
+                    )}
                     <span>
                       {resumableTime > 0
                         ? isSeriesLike && lastWatch?.season && lastWatch?.episode

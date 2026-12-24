@@ -24,7 +24,7 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.33.6',
+          getVersion: () => '0.33.7',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -538,4 +538,12 @@ test('getKinogoDetails marks current-year series with unparsed placeholder ifram
       assert.equal(altCalled, false, 'findAlternativeStream must be skipped when enriched releaseDate is in the future (even in currentYear)');
     }
   );
+});
+
+test('DetailsPage blocks handleWatch and disables Watch button until getDetails finishes loading', () => {
+  const detailsPageSrc = fs.readFileSync(path.join(rootDir, 'src/renderer/pages/DetailsPage.tsx'), 'utf8');
+  assert.match(detailsPageSrc, /const \[loadedDetailsId, setLoadedDetailsId\] = useState<string \| null>\(null\)/);
+  assert.match(detailsPageSrc, /const isDetailsPending = loading \|\| isFetchingDetails \|\| Boolean\(selectedMediaId && loadedDetailsId !== selectedMediaId\)/);
+  assert.match(detailsPageSrc, /if \(!details \|\| isDetailsPending \|\| \(details\.isUnreleased && !details\.antiBot\)\) return;/);
+  assert.match(detailsPageSrc, /disabled=\{isDetailsPending\}[\s\S]{0,120}onClick=\{\(\) => handleWatch\(\)\}/);
 });
