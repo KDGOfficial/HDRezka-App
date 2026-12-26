@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.34.2',
+          getVersion: () => '0.34.3',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -502,4 +502,81 @@ test('EpisodeSchedulePanel uses theme-aware accents, valid Tailwind opacities, L
     const matches = translationsSrc.match(new RegExp(key, 'g')) || [];
     assert.equal(matches.length, 3, `Expected 3 translations for ${key}, got ${matches.length}`);
   }
+});
+
+test('extractBalancerStream upgrades past SD first variant to 1080p, resolveKinobaseUrl handles undefined, and VideoPlayer verifies real resolution', async () => {
+  const provider = new RezkaProvider();
+  const origFetch = global.fetch;
+
+  const episodesJson = [
+    {
+      season: { order: 1 },
+      order: 2,
+      episodeVariants: [
+        { title: 'професиональный многолосый', filepath: 'https://bal.example/ep2_480.m3u8' },
+        { title: 'Track 1', filepath: 'https://bal.example/ep2_1080.m3u8' },
+      ],
+    },
+  ];
+
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('balancer-api/proxy/playlists/catalog-api/episodes')) {
+      return new Response(JSON.stringify(episodesJson), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    if (u.includes('ep2_480.m3u8')) {
+      return new Response(
+        '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=854x480\n480p.m3u8\n',
+        { status: 200 }
+      );
+    }
+    if (u.includes('ep2_1080.m3u8')) {
+      return new Response(
+        '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4129695,RESOLUTION=1920x870\n1080p.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1983693,RESOLUTION=1280x580\n720p.m3u8\n',
+        { status: 200 }
+      );
+    }
+    if (u.includes('media_480p.m3u8')) {
+      return new Response('#EXTM3U\n#EXTINF:10.0,\nseg0.ts\n', { status: 200 });
+    }
+    return new Response('', { status: 404 });
+  };
+
+  try {
+    // 1. Balancer-API must not stop at a 480p first variant when a 1080p variant exists
+    const balStream = await provider.extractBalancerStream(
+      'https://bal.example/balancer-api/iframe?movie_id=170923',
+      2,
+      1,
+      'професиональный многолосый',
+      false,
+      'https://lordfilm.org/'
+    );
+    assert.ok(balStream);
+    assert.equal(balStream.streams[0].quality, '1080p');
+
+    // 2. resolveKinobaseUrl(undefined) must not throw TypeError on .split()
+    const kbRes = await provider.resolveKinobaseUrl(undefined, {});
+    assert.equal(kbRes, null);
+
+    // 3. fetchHlsMasterStreams must infer 480p from URL when playlist has no #EXT-X-STREAM-INF
+    const inferred = await provider.fetchHlsMasterStreams('https://cdn.example/files/480p/media_480p.m3u8', {});
+    assert.equal(inferred[0].quality, '480p');
+  } finally {
+    global.fetch = origFetch;
+  }
+
+  // 4. VideoPlayer must verify actual HLS level & decoded videoWidth/videoHeight so fake 1080p can never persist
+  const playerSrc = fs.readFileSync(
+    path.join(__dirname, '..', 'src', 'renderer', 'components', 'VideoPlayer.tsx'),
+    'utf8'
+  );
+  assert.match(playerSrc, /Hls\.Events\.LEVEL_SWITCHED/);
+  assert.match(playerSrc, /verifyDecodedVideoQuality/);
+  assert.match(playerSrc, /video\.videoWidth/);
+  assert.match(playerSrc, /video\.videoHeight/);
+  assert.match(playerSrc, /usePlayerStore\.setState\(\{\s*currentQuality:\s*altHlsEntry\.quality\s*\}\)/);
 });

@@ -1495,6 +1495,10 @@ export const VideoPlayer: React.FC = () => {
         hls.currentLevel = nextLvl;
         hls.nextLevel = nextLvl;
         hls.loadLevel = nextLvl;
+        const nextRank = getHlsLevelQualityRank(hls.levels[nextLvl]);
+        if (nextRank >= 300) {
+          usePlayerStore.setState({ currentQuality: `${nextRank}p` });
+        }
         hls.startLoad(video.currentTime || startSec);
         showToast(t.player.switchingBackupStream);
         return true;
@@ -1506,7 +1510,7 @@ export const VideoPlayer: React.FC = () => {
       startupStepDownTimer = setTimeout(() => {
         if (cleanedUp || video.readyState >= 2) return;
         stepDownHlsLevel();
-      }, 8000);
+      }, 12000);
     }
 
     const isInitialShizaOrOkcdn = /shizahd\.pro|okcdn\.ru|vkuser\.net/i.test(currentStreamUrl || '');
@@ -1655,6 +1659,20 @@ export const VideoPlayer: React.FC = () => {
           video.play().catch(() => setIsPlaying(false));
         });
 
+        // Keep displayed quality badge honest with the actual active HLS level
+        hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
+          if (cleanedUp) return;
+          const activeLvl = hls.levels?.[data.level];
+          if (!activeLvl) return;
+          const actualRank = getHlsLevelQualityRank(activeLvl);
+          if (actualRank < 300) return;
+          const displayedRank = getTargetQualityRank(currentQualityRef.current);
+          if (actualRank !== displayedRank) {
+            const actualLabel = `${actualRank}p`;
+            usePlayerStore.setState({ currentQuality: actualLabel });
+          }
+        });
+
         hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
           if (cleanedUp) return;
           const targetAudioIdx = resolveTargetHlsAudioTrackIndex(
@@ -1725,8 +1743,63 @@ export const VideoPlayer: React.FC = () => {
           }
         };
 
+        const verifyDecodedVideoQuality = () => {
+          if (cleanedUp) return;
+          const vw = video.videoWidth || 0;
+          const vh = video.videoHeight || 0;
+          if (vw < 200 && vh < 150) return;
+          const actualRank = getHlsLevelQualityRank({ width: vw, height: vh });
+          if (actualRank < 300) return;
+          const displayedRank = getTargetQualityRank(currentQualityRef.current);
+          // Never lie and show 1080p when the decoded video is actually 360p/480p/720p
+          if (actualRank < displayedRank) {
+            const actualLabel = `${actualRank}p`;
+            usePlayerStore.setState({ currentQuality: actualLabel });
+            // If we expected HD (>=720p) but got a single-level SD stream/decoy (<720p), try an alternate HD stream or refresh once
+            const hls = hlsRef.current;
+            const hasOnlySdLevels = !hls || !hls.levels || hls.levels.every((lvl) => getHlsLevelQualityRank(lvl) < 720);
+            const desiredSetting = useSettingsStore.getState().settings.player.defaultQuality || 'auto';
+            const wantsHd = desiredSetting === 'auto' || getTargetQualityRank(desiredSetting) >= 720;
+            if (actualRank < 720 && displayedRank >= 720 && wantsHd && hasOnlySdLevels) {
+              const refreshKey = `sd-upgrade|${mediaDetails?.id || ''}|${seasonId || 0}|${episodeId || 0}|${translatorId}`;
+              if (mediaDetails && autoRefreshKeyRef.current !== refreshKey) {
+                autoRefreshKeyRef.current = refreshKey;
+                const altHd = streamData?.streams?.find(
+                  (s) =>
+                    getTargetQualityRank(s.quality) >= 720 &&
+                    (s.hls || s.mp4) &&
+                    (s.hls || s.mp4) !== currentStreamUrl
+                );
+                if (altHd) {
+                  setQuality(altHd.quality, video.currentTime || startSec);
+                  return;
+                }
+                const isShizaOrOkcdn = /shizahd\.pro|okcdn\.ru|vkuser\.net/i.test(currentStreamUrl || '');
+                if (hlsRef.current) {
+                  hlsRef.current.destroy();
+                  hlsRef.current = null;
+                }
+                usePlayerStore
+                  .getState()
+                  .openPlayer({
+                    details: mediaDetails,
+                    translatorId,
+                    seasonId,
+                    episodeId,
+                    startTime: video.currentTime || startSec,
+                    silentResume: true,
+                    forceRefresh: true,
+                    skipShiza: isShizaOrOkcdn,
+                  })
+                  .catch(() => {});
+              }
+            }
+          }
+        };
+
         onHlsLoadedMetadata = () => {
           enforceResumePos(false);
+          verifyDecodedVideoQuality();
           if (activeTouchGestureRef.current?.mode !== 'speed2x') {
             video.defaultPlaybackRate = playbackSpeedRef.current;
             video.playbackRate = playbackSpeedRef.current;
@@ -1809,18 +1882,19 @@ export const VideoPlayer: React.FC = () => {
                 hls.startLoad(video.currentTime || startSec);
                 return;
               }
-              // Try an alternate HLS stream before falling back to direct MP4
+              // Try an alternate HLS stream (preferring highest quality first) before falling back to direct MP4
               if (!triedAltHls) {
-                const altHls = streamData?.streams?.find(
-                  (s) => s.hls && s.hls !== currentStreamUrl && /\.m3u8(?:$|\?)/i.test(s.hls)
-                )?.hls;
-                if (altHls) {
+                const altHlsEntry = (streamData?.streams || [])
+                  .filter((s) => s.hls && s.hls !== currentStreamUrl && /\.m3u8(?:$|\?)/i.test(s.hls))
+                  .sort((a, b) => getTargetQualityRank(b.quality) - getTargetQualityRank(a.quality))[0];
+                if (altHlsEntry?.hls) {
                   triedAltHls = true;
                   networkRetries = 1;
                   resumeStartPos = video.currentTime || startSec;
                   if (resumeStartPos > 0) introGuardDone = true;
+                  usePlayerStore.setState({ currentQuality: altHlsEntry.quality });
                   showToast(t.player.switchingBackupStream);
-                  hls.loadSource(resolveUrl(altHls));
+                  hls.loadSource(resolveUrl(altHlsEntry.hls));
                   return;
                 }
               }

@@ -1497,7 +1497,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.34.2';
+  public version = '0.34.3';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -4841,16 +4841,21 @@ export class RezkaProvider implements IProvider {
     options?: { useCollapsEncoding?: boolean }
   ): Promise<VideoQualityStream[]> {
     const hintUpper = String(fallbackHint || '').toUpperCase();
+    const urlLower = String(masterUrl || '').toLowerCase();
     const inferredLabel =
-      hintUpper.includes('2160') || hintUpper.includes('4K')
+      hintUpper.includes('2160') || hintUpper.includes('4K') || /(?:^|[/._-])(?:2160p?|4k)(?:[/._-]|$)/i.test(urlLower)
         ? '2160p'
-        : hintUpper.includes('1440') || hintUpper.includes('2K')
+        : hintUpper.includes('1440') || hintUpper.includes('2K') || /(?:^|[/._-])(?:1440p?|2k)(?:[/._-]|$)/i.test(urlLower)
           ? '1440p'
-          : hintUpper.includes('480')
-            ? '480p'
-            : hintUpper.includes('360')
-              ? '360p'
-              : '1080p';
+          : hintUpper.includes('1080') || /(?:^|[/._-])1080p?(?:[/._-]|$)/i.test(urlLower)
+            ? '1080p'
+            : hintUpper.includes('720') || /(?:^|[/._-])720p?(?:[/._-]|$)/i.test(urlLower)
+              ? '720p'
+              : hintUpper.includes('480') || /(?:^|[/._-])480p?(?:[/._-]|$)/i.test(urlLower)
+                ? '480p'
+                : hintUpper.includes('360') || /(?:^|[/._-])360p?(?:[/._-]|$)/i.test(urlLower)
+                  ? '360p'
+                  : '1080p';
 
     if (isDirectVideoUrlOrContentType(masterUrl)) {
       return [{ quality: inferredLabel, hls: '', mp4: masterUrl }];
@@ -5109,22 +5114,32 @@ export class RezkaProvider implements IProvider {
       let streams: VideoQualityStream[] = [];
       let audioTrackIndex: number | undefined;
       let anyVariantResponded = false;
-      for (const candidate of pool.slice(0, 3)) {
+      let bestScore = -1;
+      for (const candidate of pool.slice(0, 4)) {
         const masterData = await fetchVariantMaster(candidate, 4500);
         if (!masterData) continue;
         anyVariantResponded = true;
         finalM3u8 = masterData.finalM3u8;
+        let candidateAudioIdx: number | undefined;
         if (translatorName && masterData.rawAudioTracks.length > 0) {
           const idx = resolveTargetHlsAudioTrackIndex(masterData.rawAudioTracks, undefined, translatorName);
           if (idx >= 0) {
-            audioTrackIndex = idx;
+            candidateAudioIdx = idx;
           } else if (strictTranslatorMatch && parseHlsMasterAudioTracks(masterData.playlistText).length > 0) {
             return null;
           }
         }
         if (masterData.streams.length > 0) {
-          streams = masterData.streams;
-          break;
+          const score = getMaxQualityScore(masterData.streams);
+          if (score > bestScore) {
+            bestScore = score;
+            streams = masterData.streams;
+            audioTrackIndex = candidateAudioIdx;
+          }
+          // Stop immediately once we have real FullHD/4K or when strict dub matching is required
+          if (strictTranslatorMatch || score >= 1080) {
+            break;
+          }
         }
       }
 
@@ -5985,6 +6000,12 @@ export class RezkaProvider implements IProvider {
     const sStream = shizaRes.status === 'fulfilled' ? shizaRes.value : null;
 
     if (bStream && bStream.streams.length > 0 && sStream && sStream.streams.length > 0) {
+      const bScore = getMaxQualityScore(bStream.streams);
+      const sScore = getMaxQualityScore(sStream.streams);
+      // Do not pollute an HD ShizaHD stream list with an unrelated SD-only balancer URL (prevents failover to 480p)
+      if (bScore < 720 && sScore >= 720) {
+        return sStream;
+      }
       // Merge 2K/4K (and any missing higher resolutions) from shizahd with balancer-api multi-audio HLS
       const merged = mergeStreamQualities(bStream.streams, sStream.streams);
       return {
@@ -6034,8 +6055,9 @@ export class RezkaProvider implements IProvider {
   }
 
   private async resolveKinobaseUrl(urlOrId: string, meta?: Partial<MediaItem>): Promise<string | null> {
-    const normId = urlOrId.split('/').pop()?.split('-')[0] || urlOrId;
-    const candidates = [urlOrId, meta?.url, this.mediaUrlCache.get(normId)];
+    const safeUrlOrId = String(urlOrId || '').trim();
+    const normId = safeUrlOrId.split('/').pop()?.split('-')[0] || safeUrlOrId;
+    const candidates = [safeUrlOrId, meta?.url, normId ? this.mediaUrlCache.get(normId) : undefined];
     const defaultOrigin = this.getKinobaseOrigin();
     for (const c of candidates) {
       if (c && this.isKinobase(c)) {
