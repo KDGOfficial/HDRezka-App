@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.34.1',
+          getVersion: () => '0.34.2',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -441,9 +441,13 @@ test('mergeSyncPayloads union-merges episodeReminders without data loss and UI/I
   );
 });
 
-test('EpisodeSchedulePanel uses theme-aware accents, progress bar, filters, semantic cards, and all i18n keys', () => {
+test('EpisodeSchedulePanel uses theme-aware accents, valid Tailwind opacities, Light Mode contrast, progress bar, filters, semantic cards, and all i18n keys', () => {
   const panelSrc = fs.readFileSync(
     path.join(rootDir, 'src/renderer/components/EpisodeSchedulePanel.tsx'),
+    'utf8'
+  );
+  const wishlistSrc = fs.readFileSync(
+    path.join(rootDir, 'src/renderer/pages/WishlistPage.tsx'),
     'utf8'
   );
   const translationsSrc = fs.readFileSync(
@@ -455,6 +459,7 @@ test('EpisodeSchedulePanel uses theme-aware accents, progress bar, filters, sema
   assert.doesNotMatch(panelSrc, /#FF124F|#FF7A00/i);
   assert.match(panelSrc, /var\(--gradient-ember\)/);
   assert.match(panelSrc, /role="progressbar"/);
+  assert.match(panelSrc, /aria-label=\{progressLabel\}/);
   assert.match(panelSrc, /episodeScheduleProgress/);
   assert.match(panelSrc, /episodeScheduleFilterAll/);
   assert.match(panelSrc, /episodeScheduleFilterAired/);
@@ -462,6 +467,29 @@ test('EpisodeSchedulePanel uses theme-aware accents, progress bar, filters, sema
   assert.match(panelSrc, /episodeSchedulePlayEpisode/);
   assert.match(panelSrc, /<article/);
   assert.doesNotMatch(panelSrc, /role=\{canPlay \? 'button'/);
+
+  // Light Mode contrast: gradient badges must pin color: '#ffffff' so html[data-theme="light"] .text-white doesn't darken them
+  assert.match(panelSrc, /color:\s*'#ffffff'/);
+  assert.match(wishlistSrc, /background:\s*'var\(--gradient-ember\)',\s*color:\s*'#ffffff'/);
+  // Today's playable episode (isNext && canPlay) uses white hover play icon on ember gradient
+  assert.match(panelSrc, /isNext \? 'fill-white text-white' : 'fill-emerald-300 text-emerald-300'/);
+
+  // Guard against silently-dropped non-standard Tailwind v3 opacity modifiers (e.g. /12, /14, /18, /22)
+  for (const [name, src] of [
+    ['EpisodeSchedulePanel.tsx', panelSrc],
+    ['WishlistPage.tsx', wishlistSrc],
+  ]) {
+    const invalidOpacities = [];
+    for (const m of src.matchAll(/(?:bg|border|text|ring)-[a-z0-9-]+?\/(\d+)\b/g)) {
+      const op = Number(m[1]);
+      if (op % 5 !== 0) invalidOpacities.push(m[0]);
+    }
+    assert.deepEqual(
+      invalidOpacities,
+      [],
+      `Found invalid Tailwind opacity classes in ${name}: ${invalidOpacities.join(', ')}`
+    );
+  }
 
   // Ensure all 5 new translation keys exist in all 3 locales (ru, uk, en)
   for (const key of [

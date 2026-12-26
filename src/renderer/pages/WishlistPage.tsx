@@ -176,7 +176,7 @@ export const WishlistPage: React.FC = () => {
                 </span>
               </span>
               {readyCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/30 text-emerald-300 font-bold tabular-nums">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-bold tabular-nums">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
                   <span>
                     {readyCount} {t.favorites.wishlistReadyCount}
@@ -254,7 +254,7 @@ export const WishlistPage: React.FC = () => {
                         {epLabel && (
                           <span
                             className="px-2 py-0.5 rounded-md font-display font-extrabold text-[10px] text-white tabular-nums"
-                            style={{ background: 'var(--gradient-ember)' }}
+                            style={{ background: 'var(--gradient-ember)', color: '#ffffff' }}
                           >
                             {epLabel}
                           </span>
