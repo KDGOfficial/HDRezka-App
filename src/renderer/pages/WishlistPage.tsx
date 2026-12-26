@@ -190,15 +190,22 @@ export const WishlistPage: React.FC = () => {
 
       {/* Active Series Episode Reminders */}
       {sortedReminders.length > 0 && (
-        <section className="mb-8 p-4 sm:p-5 rounded-2xl sm:rounded-3xl cinema-panel">
-          <h2 className="font-display text-sm font-black text-white uppercase tracking-wider mb-3.5 flex items-center gap-2">
-            <BellRing className="w-4 h-4 text-amber-400" aria-hidden="true" />
-            <span>{t.details.episodeRemindersSectionTitle}</span>
-            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-extrabold text-amber-300 tabular-nums">
-              {sortedReminders.length}
-            </span>
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        <section className="mb-8 p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel">
+          <div className="flex items-center justify-between gap-2 mb-4 pb-3.5 border-b border-white/[0.07]">
+            <h2 className="font-display text-sm sm:text-[15px] font-black text-white uppercase tracking-wider flex items-center gap-2.5">
+              <span
+                className="w-1.5 h-5 rounded-full flex-shrink-0"
+                style={{ background: 'var(--gradient-ember)' }}
+                aria-hidden="true"
+              />
+              <BellRing className="w-4 h-4 text-amber-400 flex-shrink-0" aria-hidden="true" />
+              <span>{t.details.episodeRemindersSectionTitle}</span>
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-extrabold text-amber-200 tabular-nums">
+                {sortedReminders.length}
+              </span>
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {sortedReminders.map((rem) => {
               const epLabel =
                 rem.nextEpisodeSeason && rem.nextEpisodeNumber
@@ -209,9 +216,9 @@ export const WishlistPage: React.FC = () => {
                 ? formatReleaseDateDisplay(rem.nextAirDate, uiLanguage)
                 : t.details.episodeScheduleTba;
               return (
-                <div
+                <article
                   key={rem.mediaId}
-                  className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] transition-colors"
+                  className="group flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] hover:border-brand-orange/35 transition-all"
                 >
                   <button
                     type="button"
@@ -226,33 +233,40 @@ export const WishlistPage: React.FC = () => {
                         url: rem.url || rem.mediaId,
                       })
                     }
-                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                    className="flex items-center gap-3.5 min-w-0 flex-1 text-left cursor-pointer"
                   >
                     {rem.poster ? (
                       <img
                         src={rem.poster}
                         alt=""
-                        className="w-10 h-14 rounded-lg object-cover flex-shrink-0 bg-white/[0.05]"
+                        className="w-11 h-16 rounded-xl object-cover flex-shrink-0 bg-white/[0.05] ring-1 ring-white/[0.1] group-hover:ring-brand-orange/40 transition-all"
                       />
                     ) : (
-                      <div className="w-10 h-14 rounded-lg bg-white/[0.05] flex items-center justify-center flex-shrink-0">
+                      <div className="w-11 h-16 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center flex-shrink-0">
                         <CalendarClock className="w-4 h-4 text-brand-orange" aria-hidden="true" />
                       </div>
                     )}
-                    <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-bold text-white truncate">{rem.title}</div>
-                      <div className="text-[11px] text-zinc-400 mt-0.5 flex items-center flex-wrap gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-white truncate group-hover:text-brand-orange transition-colors">
+                        {rem.title}
+                      </div>
+                      <div className="text-[11px] text-zinc-400 mt-1.5 flex items-center flex-wrap gap-1.5">
                         {epLabel && (
-                          <span className="px-1.5 py-0.5 rounded bg-brand-orange/20 text-brand-orange font-extrabold text-[10px]">
+                          <span
+                            className="px-2 py-0.5 rounded-md font-display font-extrabold text-[10px] text-white tabular-nums"
+                            style={{ background: 'var(--gradient-ember)' }}
+                          >
                             {epLabel}
                           </span>
                         )}
-                        <span className="tabular-nums">{dateLabel}</span>
+                        <span className="tabular-nums text-zinc-300 font-medium">{dateLabel}</span>
                         {airInfo.status === 'today' ? (
-                          <span className="text-brand-orange font-bold">· {t.details.episodeScheduleToday}</span>
+                          <span className="px-2 py-0.5 rounded-full btn-ember text-white text-[10px] font-black uppercase">
+                            {t.details.episodeScheduleToday}
+                          </span>
                         ) : airInfo.status === 'upcoming' && airInfo.daysUntil !== null ? (
-                          <span className="text-amber-300 font-bold tabular-nums">
-                            · {t.details.episodeScheduleInDays.replace('{days}', String(airInfo.daysUntil))}
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 text-[10px] font-extrabold tabular-nums">
+                            {t.details.episodeScheduleInDays.replace('{days}', String(airInfo.daysUntil))}
                           </span>
                         ) : null}
                       </div>
@@ -263,11 +277,11 @@ export const WishlistPage: React.FC = () => {
                     onClick={() => removeEpisodeReminder(rem.mediaId)}
                     title={t.details.episodeRemindersRemove}
                     aria-label={t.details.episodeRemindersRemove}
-                    className="p-2 rounded-xl bg-white/[0.05] hover:bg-red-500/20 border border-white/[0.08] hover:border-red-400/40 text-zinc-400 hover:text-red-300 cursor-pointer transition-colors flex-shrink-0"
+                    className="p-2.5 rounded-xl bg-white/[0.04] hover:bg-red-500/20 border border-white/[0.08] hover:border-red-400/40 text-zinc-400 hover:text-red-300 cursor-pointer transition-colors flex-shrink-0"
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
-                </div>
+                </article>
               );
             })}
           </div>

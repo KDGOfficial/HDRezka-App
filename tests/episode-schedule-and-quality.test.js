@@ -25,7 +25,7 @@ function loadTs(relPath) {
           name: 'hdrezka-desktop',
           getPath: () => os.tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.34.0',
+          getVersion: () => '0.34.1',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -439,4 +439,39 @@ test('mergeSyncPayloads union-merges episodeReminders without data loss and UI/I
     }),
     true
   );
+});
+
+test('EpisodeSchedulePanel uses theme-aware accents, progress bar, filters, semantic cards, and all i18n keys', () => {
+  const panelSrc = fs.readFileSync(
+    path.join(rootDir, 'src/renderer/components/EpisodeSchedulePanel.tsx'),
+    'utf8'
+  );
+  const translationsSrc = fs.readFileSync(
+    path.join(rootDir, 'src/renderer/i18n/translations.ts'),
+    'utf8'
+  );
+
+  // Theme-aware CSS custom properties (no hardcoded Neon Ember hexes that clash with Winter/Ocean/etc. themes)
+  assert.doesNotMatch(panelSrc, /#FF124F|#FF7A00/i);
+  assert.match(panelSrc, /var\(--gradient-ember\)/);
+  assert.match(panelSrc, /role="progressbar"/);
+  assert.match(panelSrc, /episodeScheduleProgress/);
+  assert.match(panelSrc, /episodeScheduleFilterAll/);
+  assert.match(panelSrc, /episodeScheduleFilterAired/);
+  assert.match(panelSrc, /episodeScheduleFilterUpcoming/);
+  assert.match(panelSrc, /episodeSchedulePlayEpisode/);
+  assert.match(panelSrc, /<article/);
+  assert.doesNotMatch(panelSrc, /role=\{canPlay \? 'button'/);
+
+  // Ensure all 5 new translation keys exist in all 3 locales (ru, uk, en)
+  for (const key of [
+    'episodeScheduleProgress:',
+    'episodeScheduleFilterAll:',
+    'episodeScheduleFilterAired:',
+    'episodeScheduleFilterUpcoming:',
+    'episodeSchedulePlayEpisode:',
+  ]) {
+    const matches = translationsSrc.match(new RegExp(key, 'g')) || [];
+    assert.equal(matches.length, 3, `Expected 3 translations for ${key}, got ${matches.length}`);
+  }
 });

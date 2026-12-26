@@ -1497,7 +1497,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.34.0';
+  public version = '0.34.1';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();

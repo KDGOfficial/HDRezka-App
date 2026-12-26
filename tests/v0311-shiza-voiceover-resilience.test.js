@@ -23,7 +23,7 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
           name: 'hdrezka-desktop',
           getPath: () => require('node:os').tmpdir(),
           getName: () => 'HDREZKA',
-          getVersion: () => '0.34.0',
+          getVersion: () => '0.34.1',
           whenReady: () => new Promise(() => {}),
           commandLine: { appendSwitch: () => {} },
           isPackaged: false,
@@ -48,8 +48,8 @@ function loadTs(relPath, external = ['electron', '@capacitor/core', '@capacitor/
 const { RezkaProvider } = loadTs('src/core/providers/rezka/provider.ts');
 const { APP_VERSION } = loadTs('src/shared/constants/index.ts');
 
-test('v0.34.0 extractShizaPlayerTree retries once on transient HTTP 5xx/network failure', async () => {
-  assert.equal(APP_VERSION, '0.34.0');
+test('v0.34.1 extractShizaPlayerTree retries once on transient HTTP 5xx/network failure', async () => {
+  assert.equal(APP_VERSION, '0.34.1');
 
   const prevFetch = global.fetch;
   let embedAttempts = 0;
@@ -112,7 +112,7 @@ test('v0.34.0 extractShizaPlayerTree retries once on transient HTTP 5xx/network 
   }
 });
 
-test('v0.34.0 fetchLordfilmEnrichment scans all balancer-api episodes and expires degraded cache in 15s', async () => {
+test('v0.34.1 fetchLordfilmEnrichment scans all balancer-api episodes and expires degraded cache in 15s', async () => {
   const prevFetch = global.fetch;
   let shizaHealthy = false;
   try {
@@ -209,7 +209,7 @@ test('v0.34.0 fetchLordfilmEnrichment scans all balancer-api episodes and expire
   }
 });
 
-test('v0.34.0 getDetails does not cache degraded Оригинал/Default-only results in detailsCache', async () => {
+test('v0.34.1 getDetails does not cache degraded Оригинал/Default-only results in detailsCache', async () => {
   const provider = new RezkaProvider('https://kinogo.film', ['https://kinogo.film']);
   let calls = 0;
 

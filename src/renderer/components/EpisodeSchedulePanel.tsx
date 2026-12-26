@@ -1,5 +1,16 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Bell, BellRing, CalendarClock, CheckCircle2, Play, Sparkles, Tv } from 'lucide-react';
+import {
+  Bell,
+  BellRing,
+  Calendar,
+  CalendarClock,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Play,
+  Sparkles,
+  Tv,
+} from 'lucide-react';
 import { Season, SeriesScheduleResult } from '../../shared/types';
 import {
   formatReleaseDateDisplay,
@@ -17,6 +28,12 @@ interface EpisodeSchedulePanelProps {
   availableSeasons?: Season[];
   onPlayEpisode?: (seasonId: number, episodeId: number) => void;
   uiLanguage: 'ru' | 'uk' | 'en';
+}
+
+type ScheduleFilter = 'all' | 'aired' | 'upcoming';
+
+function formatEpisodeNumber(num: number): string {
+  return num < 10 ? `0${num}` : String(num);
 }
 
 export const EpisodeSchedulePanel: React.FC<EpisodeSchedulePanelProps> = ({
@@ -45,10 +62,12 @@ export const EpisodeSchedulePanel: React.FC<EpisodeSchedulePanelProps> = ({
   }, [nextUpcoming, seasonNumbers]);
 
   const [selectedSeason, setSelectedSeason] = useState<number>(defaultSeason);
+  const [filter, setFilter] = useState<ScheduleFilter>('all');
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     setSelectedSeason(defaultSeason);
+    setFilter('all');
     setExpanded(false);
   }, [defaultSeason, schedule?.showName]);
 
@@ -70,19 +89,59 @@ export const EpisodeSchedulePanel: React.FC<EpisodeSchedulePanelProps> = ({
     return set;
   }, [availableSeasons]);
 
+  const seasonStats = useMemo(() => {
+    let aired = 0;
+    let upcoming = 0;
+    for (const ep of seasonEpisodes) {
+      const info = getEpisodeAirStatus(ep.airDate);
+      if (info.status === 'aired' || info.status === 'today') {
+        aired += 1;
+      } else {
+        upcoming += 1;
+      }
+    }
+    const total = seasonEpisodes.length;
+    const progressPct = total > 0 ? Math.round((aired / total) * 100) : 0;
+    return { aired, upcoming, total, progressPct };
+  }, [seasonEpisodes]);
+
+  const filteredEpisodes = useMemo(() => {
+    if (filter === 'all') return seasonEpisodes;
+    return seasonEpisodes.filter((ep) => {
+      const info = getEpisodeAirStatus(ep.airDate);
+      const isAired = info.status === 'aired' || info.status === 'today';
+      return filter === 'aired' ? isAired : !isAired;
+    });
+  }, [seasonEpisodes, filter]);
+
   if (loading && !schedule) {
     return (
-      <section className="mb-8 p-4 sm:p-5 rounded-2xl sm:rounded-3xl cinema-panel flex items-center gap-3 text-xs text-zinc-400">
-        <CalendarClock className="w-4 h-4 text-brand-orange animate-pulse flex-shrink-0" aria-hidden="true" />
-        <span>{t.details.episodeScheduleLoading}</span>
+      <section
+        aria-busy="true"
+        aria-label={t.details.episodeScheduleLoading}
+        className="mb-8 sm:mb-10 p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel"
+      >
+        <div className="flex items-center gap-2.5 mb-4">
+          <CalendarClock className="w-4 h-4 text-brand-orange animate-pulse flex-shrink-0" aria-hidden="true" />
+          <span className="text-xs font-semibold text-zinc-400">{t.details.episodeScheduleLoading}</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="h-16 rounded-2xl bg-white/[0.03] border border-white/[0.06] animate-pulse"
+            />
+          ))}
+        </div>
       </section>
     );
   }
 
   if (!schedule || episodes.length === 0) return null;
 
-  const visibleEpisodes = expanded ? seasonEpisodes : seasonEpisodes.slice(0, 12);
-  const hasMore = seasonEpisodes.length > 12;
+  const visibleEpisodes = expanded ? filteredEpisodes : filteredEpisodes.slice(0, 12);
+  const hasMore = filteredEpisodes.length > 12;
+  const showFilterTabs = seasonStats.aired > 0 && seasonStats.upcoming > 0;
 
   const statusLabel =
     schedule.status === 'running'
@@ -95,36 +154,45 @@ export const EpisodeSchedulePanel: React.FC<EpisodeSchedulePanelProps> = ({
 
   const statusBadgeClass =
     schedule.status === 'running'
-      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+      ? 'bg-emerald-500/14 border-emerald-400/35 text-emerald-300'
       : schedule.status === 'upcoming'
-        ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+        ? 'bg-amber-500/14 border-amber-400/35 text-amber-300'
         : 'bg-white/[0.06] border-white/[0.12] text-zinc-300';
 
   const nextStatus = nextUpcoming ? getEpisodeAirStatus(nextUpcoming.airDate) : null;
   const nextDateFormatted = nextUpcoming?.airDate
     ? formatReleaseDateDisplay(nextUpcoming.airDate, uiLanguage)
     : '';
+  const nextEpisodeTitle = nextUpcoming
+    ? nextUpcoming.title || `${t.details.episode} ${nextUpcoming.episode}`
+    : '';
 
   return (
     <section className="mb-8 sm:mb-10 p-4 sm:p-6 rounded-2xl sm:rounded-3xl cinema-panel">
       {/* Header + Reminder Toggle */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-4 border-b border-white/[0.06]">
-        <div className="flex items-center flex-wrap gap-2">
-          <h2 className="font-display text-sm font-black text-white uppercase tracking-wider flex items-center gap-2.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.07]">
+        <div className="flex items-center flex-wrap gap-2.5 min-w-0">
+          <h2 className="font-display text-sm sm:text-[15px] font-black text-white uppercase tracking-wider flex items-center gap-2.5">
             <span
-              className="w-1.5 h-4 rounded-full"
-              style={{ background: 'linear-gradient(180deg, #FF124F 0%, #FF7A00 100%)' }}
+              className="w-1.5 h-5 rounded-full flex-shrink-0"
+              style={{ background: 'var(--gradient-ember)' }}
+              aria-hidden="true"
             />
-            <CalendarClock className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+            <CalendarClock className="w-4 h-4 text-brand-orange flex-shrink-0" aria-hidden="true" />
             <span>{t.details.episodeScheduleTitle}</span>
           </h2>
           {statusLabel && (
-            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${statusBadgeClass}`}>
-              {statusLabel}
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tracking-wider ${statusBadgeClass}`}
+            >
+              {schedule.status === 'running' && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+              )}
+              <span>{statusLabel}</span>
             </span>
           )}
           {schedule.network && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.1] text-[10px] font-bold text-zinc-300">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.1] text-[10px] font-bold text-zinc-300">
               <Tv className="w-3 h-3 text-brand-orange/80" aria-hidden="true" />
               <span>{schedule.network}</span>
             </span>
@@ -139,12 +207,15 @@ export const EpisodeSchedulePanel: React.FC<EpisodeSchedulePanelProps> = ({
             title={t.details.episodeReminderTooltip}
             className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full border text-xs font-extrabold active:scale-95 transition-all cursor-pointer flex-shrink-0 ${
               isReminded
-                ? 'bg-amber-500/20 border-amber-400/60 text-amber-300 shadow-glow-sm'
-                : 'bg-white/[0.08] hover:bg-white/[0.15] border-brand-orange/45 text-zinc-100 hover:text-white'
+                ? 'bg-amber-500/20 border-amber-400/55 text-amber-200 shadow-glow-sm'
+                : 'bg-white/[0.06] hover:bg-white/[0.13] border-white/[0.16] hover:border-brand-orange/55 text-zinc-100 hover:text-white'
             }`}
           >
             {isReminded ? (
-              <BellRing className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+              <>
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse" aria-hidden="true" />
+                <BellRing className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+              </>
             ) : (
               <Bell className="w-3.5 h-3.5 text-brand-orange" aria-hidden="true" />
             )}
@@ -153,129 +224,247 @@ export const EpisodeSchedulePanel: React.FC<EpisodeSchedulePanelProps> = ({
         )}
       </div>
 
-      {/* Next Upcoming Episode Highlight */}
-      {nextUpcoming && (
-        <div className="mb-4 p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-[#FF124F]/12 via-[#FF7A00]/10 to-transparent border border-brand-orange/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-brand-orange/20 border border-brand-orange/40 flex items-center justify-center flex-shrink-0">
-              <Sparkles className="w-4 h-4 text-brand-orange" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-brand-orange">
-                {t.details.episodeScheduleNextLabel}
-              </div>
-              <div className="text-xs sm:text-sm font-bold text-white truncate">
-                {getEpisodeKey(nextUpcoming.season, nextUpcoming.episode)}
-                {nextUpcoming.title ? ` · ${nextUpcoming.title}` : ''}
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            {nextDateFormatted && (
-              <span className="text-xs font-semibold text-zinc-200 tabular-nums">{nextDateFormatted}</span>
-            )}
-            {nextStatus?.status === 'today' ? (
-              <span className="px-2.5 py-0.5 rounded-full btn-ember text-white text-[10px] font-black uppercase">
-                {t.details.episodeScheduleToday}
-              </span>
-            ) : nextStatus?.daysUntil !== null && nextStatus?.daysUntil !== undefined && nextStatus.daysUntil > 0 ? (
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-300 text-[10px] font-extrabold tabular-nums">
-                {t.details.episodeScheduleInDays.replace('{days}', String(nextStatus.daysUntil))}
-              </span>
-            ) : null}
-          </div>
-        </div>
-      )}
-
-      {/* Season Selector Pills (when multiple seasons exist) */}
-      {seasonNumbers.length > 1 && (
-        <div className="flex items-center gap-1.5 flex-wrap mb-4">
-          {seasonNumbers.map((sNum) => {
-            const active = sNum === selectedSeason;
-            return (
-              <button
-                key={sNum}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  setSelectedSeason(sNum);
-                  setExpanded(false);
-                }}
-                className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-                  active
-                    ? 'btn-ember text-white'
-                    : 'bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300'
-                }`}
+      {/* Next Episode Spotlight + Integrated Season Progress */}
+      <div className="mt-4 mb-4 space-y-3">
+        {nextUpcoming && (
+          <div
+            className="relative overflow-clip rounded-2xl p-3.5 sm:p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            style={{
+              background:
+                'linear-gradient(120deg, rgb(var(--brand-crimson-rgb) / 0.12) 0%, rgb(var(--brand-orange-rgb) / 0.08) 52%, rgba(255, 255, 255, 0.02) 100%)',
+              borderColor: 'rgb(var(--brand-orange-rgb) / 0.32)',
+            }}
+          >
+            <span
+              className="absolute inset-y-2.5 left-0 w-1 rounded-r-full"
+              style={{ background: 'var(--gradient-ember)' }}
+              aria-hidden="true"
+            />
+            <div className="flex items-center gap-3 min-w-0 pl-1.5">
+              <div
+                className="w-12 h-12 rounded-xl flex flex-col items-center justify-center flex-shrink-0 bg-black/25 border"
+                style={{ borderColor: 'rgb(var(--brand-orange-rgb) / 0.35)' }}
+                aria-label={getEpisodeKey(nextUpcoming.season, nextUpcoming.episode)}
               >
-                {t.details.season} {sNum}
-              </button>
-            );
-          })}
+                <span className="text-[9px] font-bold uppercase tracking-widest text-zinc-400 leading-none">
+                  S{nextUpcoming.season}
+                </span>
+                <span className="font-display text-sm font-black text-white tabular-nums leading-tight mt-0.5">
+                  E{nextUpcoming.episode}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-brand-orange">
+                  <Sparkles className="w-3 h-3 flex-shrink-0" aria-hidden="true" />
+                  <span>{t.details.episodeScheduleNextLabel}</span>
+                </div>
+                <div className="text-sm sm:text-[15px] font-bold text-white truncate mt-0.5">
+                  {nextEpisodeTitle}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center sm:justify-end gap-2.5 pl-1.5 sm:pl-0 flex-shrink-0">
+              {nextDateFormatted && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200 tabular-nums">
+                  <Calendar className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" aria-hidden="true" />
+                  <span>{nextDateFormatted}</span>
+                </span>
+              )}
+              {nextStatus?.status === 'today' ? (
+                <span className="px-3 py-1 rounded-full btn-ember text-white text-[11px] font-black uppercase tracking-wide">
+                  {t.details.episodeScheduleToday}
+                </span>
+              ) : nextStatus?.daysUntil !== null && nextStatus?.daysUntil !== undefined && nextStatus.daysUntil > 0 ? (
+                <span className="px-3 py-1 rounded-full bg-amber-500/18 border border-amber-400/45 text-amber-200 text-[11px] font-extrabold tabular-nums">
+                  {t.details.episodeScheduleInDays.replace('{days}', String(nextStatus.daysUntil))}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        )}
+
+        {/* Season Release Progress Bar */}
+        {seasonStats.total > 0 && (
+          <div className="flex items-center gap-3 px-0.5">
+            <span className="text-[11px] font-semibold text-zinc-400 whitespace-nowrap tabular-nums">
+              {t.details.episodeScheduleProgress
+                .replace('{aired}', String(seasonStats.aired))
+                .replace('{total}', String(seasonStats.total))}
+            </span>
+            <div
+              className="flex-1 h-1.5 rounded-full bg-white/[0.07] overflow-hidden"
+              role="progressbar"
+              aria-valuenow={seasonStats.progressPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div
+                className="h-full rounded-full transition-[width] duration-500 ease-out"
+                style={{
+                  width: `${seasonStats.progressPct}%`,
+                  background: 'var(--gradient-ember)',
+                }}
+              />
+            </div>
+            <span className="text-[11px] font-extrabold text-zinc-300 tabular-nums w-9 text-right">
+              {seasonStats.progressPct}%
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Season Selector & Quick Status Filter */}
+      {(seasonNumbers.length > 1 || showFilterTabs) && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4">
+          {seasonNumbers.length > 1 ? (
+            <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={t.details.season}>
+              {seasonNumbers.map((sNum) => {
+                const active = sNum === selectedSeason;
+                return (
+                  <button
+                    key={sNum}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setSelectedSeason(sNum);
+                      setFilter('all');
+                      setExpanded(false);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                      active
+                        ? 'btn-ember text-white'
+                        : 'bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {t.details.season} {sNum}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div />
+          )}
+
+          {showFilterTabs && (
+            <div
+              className="inline-flex items-center p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.08]"
+              role="group"
+            >
+              {(
+                [
+                  { id: 'all', label: t.details.episodeScheduleFilterAll, count: seasonStats.total },
+                  { id: 'aired', label: t.details.episodeScheduleFilterAired, count: seasonStats.aired },
+                  { id: 'upcoming', label: t.details.episodeScheduleFilterUpcoming, count: seasonStats.upcoming },
+                ] as const
+              ).map((tab) => {
+                const active = filter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setFilter(tab.id);
+                      setExpanded(false);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] text-[11px] font-bold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-white/[0.12] text-white shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`text-[10px] font-extrabold tabular-nums ${
+                        active ? 'text-brand-orange' : 'text-zinc-500'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
       {/* Episodes Schedule Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
         {visibleEpisodes.map((ep) => {
           const info = getEpisodeAirStatus(ep.airDate);
-          const dateText = ep.airDate ? formatReleaseDateDisplay(ep.airDate, uiLanguage) : t.details.episodeScheduleTba;
+          const dateText = ep.airDate
+            ? formatReleaseDateDisplay(ep.airDate, uiLanguage)
+            : t.details.episodeScheduleTba;
           const isNext =
             nextUpcoming?.season === ep.season && nextUpcoming?.episode === ep.episode;
+          const isAired = info.status === 'aired' || info.status === 'today';
           const canPlay =
             Boolean(onPlayEpisode) &&
-            (info.status === 'aired' || info.status === 'today') &&
+            isAired &&
             availableEpSet.has(`${ep.season}:${ep.episode}`);
+          const epTitle = ep.title || `${t.details.episode} ${ep.episode}`;
+          const epNum = formatEpisodeNumber(ep.episode);
 
-          return (
-            <div
-              key={`${ep.season}:${ep.episode}`}
-              onClick={canPlay ? () => onPlayEpisode?.(ep.season, ep.episode) : undefined}
-              role={canPlay ? 'button' : undefined}
-              tabIndex={canPlay ? 0 : undefined}
-              onKeyDown={
-                canPlay
-                  ? (e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onPlayEpisode?.(ep.season, ep.episode);
-                      }
-                    }
-                  : undefined
-              }
-              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border transition-colors ${
-                isNext
-                  ? 'bg-brand-orange/10 border-brand-orange/45'
-                  : canPlay
-                    ? 'bg-white/[0.03] hover:bg-white/[0.08] border-white/[0.08] hover:border-brand-orange/35 cursor-pointer'
-                    : 'bg-white/[0.02] border-white/[0.06]'
-              }`}
-            >
-              <div className="min-w-0 flex items-center gap-2.5">
+          const cardContent = (
+            <>
+              <div className="min-w-0 flex items-center gap-3 flex-1">
                 <span
-                  className={`px-2 py-0.5 rounded-lg text-[11px] font-display font-black tabular-nums flex-shrink-0 ${
+                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 font-display text-xs font-black tabular-nums transition-colors ${
                     isNext
-                      ? 'btn-ember text-white'
-                      : info.status === 'aired' || info.status === 'today'
-                        ? 'bg-white/[0.08] text-white'
-                        : 'bg-white/[0.04] text-zinc-400'
+                      ? 'text-white border'
+                      : canPlay
+                        ? 'bg-emerald-500/12 border border-emerald-400/30 text-emerald-200 group-hover:bg-emerald-500/25 group-hover:border-emerald-400/55'
+                        : isAired
+                          ? 'bg-white/[0.08] border border-white/[0.1] text-white'
+                          : 'bg-white/[0.04] border border-white/[0.07] text-zinc-400'
                   }`}
+                  style={
+                    isNext
+                      ? {
+                          background: 'var(--gradient-ember)',
+                          borderColor: 'rgba(255, 255, 255, 0.22)',
+                        }
+                      : undefined
+                  }
                 >
-                  {t.details.episodeShort}
-                  {ep.episode}
+                  {canPlay ? (
+                    <>
+                      <span className="group-hover:opacity-0 transition-opacity">{epNum}</span>
+                      <Play
+                        className="w-4 h-4 fill-emerald-300 text-emerald-300 absolute opacity-0 group-hover:opacity-100 transition-opacity ml-0.5"
+                        aria-hidden="true"
+                      />
+                    </>
+                  ) : (
+                    epNum
+                  )}
                 </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-zinc-100 truncate">
-                    {ep.title || `${t.details.episode} ${ep.episode}`}
+
+                <div className="min-w-0 text-left">
+                  <div
+                    className={`text-[13px] font-bold truncate leading-snug ${
+                      isNext || isAired ? 'text-white' : 'text-zinc-200'
+                    }`}
+                  >
+                    {epTitle}
                   </div>
-                  <div className="text-[11px] text-zinc-400 tabular-nums">{dateText}</div>
+                  <div className="text-[11px] text-zinc-400 tabular-nums mt-0.5">{dateText}</div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 flex-shrink-0">
+              <div className="flex items-center flex-shrink-0">
                 {info.status === 'aired' && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                      canPlay
+                        ? 'bg-emerald-500/14 border-emerald-400/30 text-emerald-300 group-hover:bg-emerald-500/22 group-hover:border-emerald-400/50'
+                        : 'bg-emerald-500/10 border-emerald-400/20 text-emerald-300/85'
+                    }`}
+                  >
                     {canPlay ? (
-                      <Play className="w-2.5 h-2.5 fill-emerald-300" aria-hidden="true" />
+                      <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
                     ) : (
                       <CheckCircle2 className="w-2.5 h-2.5" aria-hidden="true" />
                     )}
@@ -283,31 +472,80 @@ export const EpisodeSchedulePanel: React.FC<EpisodeSchedulePanelProps> = ({
                   </span>
                 )}
                 {info.status === 'today' && (
-                  <span className="px-2 py-0.5 rounded-full btn-ember text-white text-[10px] font-black">
+                  <span className="px-2.5 py-1 rounded-full btn-ember text-white text-[10px] font-black uppercase">
                     {t.details.episodeScheduleToday}
                   </span>
                 )}
                 {info.status === 'upcoming' && info.daysUntil !== null && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-[10px] font-extrabold tabular-nums">
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold tabular-nums border ${
+                      isNext
+                        ? 'bg-amber-500/18 border-amber-400/45 text-amber-200'
+                        : 'bg-amber-500/10 border-amber-400/25 text-amber-300/85'
+                    }`}
+                  >
                     {t.details.episodeScheduleInDays.replace('{days}', String(info.daysUntil))}
                   </span>
                 )}
               </div>
-            </div>
+            </>
+          );
+
+          if (canPlay) {
+            return (
+              <button
+                key={`${ep.season}:${ep.episode}`}
+                type="button"
+                onClick={() => onPlayEpisode?.(ep.season, ep.episode)}
+                title={`${t.details.episodeSchedulePlayEpisode}: ${epTitle}`}
+                className="group w-full flex items-center justify-between gap-2.5 p-3 rounded-2xl border bg-white/[0.035] hover:bg-white/[0.08] border-white/[0.08] hover:border-emerald-400/45 hover:-translate-y-0.5 active:scale-[0.99] transition-all cursor-pointer"
+              >
+                {cardContent}
+              </button>
+            );
+          }
+
+          return (
+            <article
+              key={`${ep.season}:${ep.episode}`}
+              className={`flex items-center justify-between gap-2.5 p-3 rounded-2xl border transition-colors ${
+                isNext
+                  ? ''
+                  : 'bg-white/[0.02] border-white/[0.06]'
+              }`}
+              style={
+                isNext
+                  ? {
+                      background:
+                        'linear-gradient(135deg, rgb(var(--brand-crimson-rgb) / 0.11) 0%, rgb(var(--brand-orange-rgb) / 0.08) 100%)',
+                      borderColor: 'rgb(var(--brand-orange-rgb) / 0.42)',
+                    }
+                  : undefined
+              }
+            >
+              {cardContent}
+            </article>
           );
         })}
       </div>
 
       {hasMore && (
-        <div className="mt-3 flex justify-center">
+        <div className="mt-4 flex justify-center">
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="px-4 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.1] text-xs font-bold text-zinc-300 hover:text-white cursor-pointer transition-colors"
           >
-            {expanded
-              ? t.details.episodeScheduleCollapse
-              : t.details.episodeScheduleShowAll.replace('{count}', String(seasonEpisodes.length))}
+            <span>
+              {expanded
+                ? t.details.episodeScheduleCollapse
+                : t.details.episodeScheduleShowAll.replace('{count}', String(filteredEpisodes.length))}
+            </span>
+            {expanded ? (
+              <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
           </button>
         </div>
       )}
