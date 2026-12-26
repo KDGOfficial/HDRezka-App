@@ -1,22 +1,35 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, RefreshCw, CalendarClock, CheckCircle2, Compass } from 'lucide-react';
+import { Bell, BellRing, RefreshCw, CalendarClock, CheckCircle2, Compass, Trash2 } from 'lucide-react';
 import { WishlistCard } from '../components/WishlistCard';
 import { MobileLibrarySwitcher } from '../components/MobileNav';
 import { useMediaStore } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
-import { WishlistItem } from '../../shared/types';
-import { sortWishlistItems } from '../../shared/utils';
+import { EpisodeReminderItem, WishlistItem } from '../../shared/types';
+import {
+  formatReleaseDateDisplay,
+  getEpisodeAirStatus,
+  getEpisodeKey,
+  sortEpisodeReminders,
+  sortWishlistItems,
+} from '../../shared/utils';
 import { useTranslation } from '../i18n';
 
 const EMPTY_WISHLIST: WishlistItem[] = [];
+const EMPTY_REMINDERS: EpisodeReminderItem[] = [];
 
 export const WishlistPage: React.FC = () => {
   const { openDetails, setPage } = useMediaStore();
   const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
+  const episodeReminders = useSettingsStore((s) => s.settings.episodeReminders) ?? EMPTY_REMINDERS;
+  const uiLanguage = useSettingsStore((s) => s.settings.language || 'ru');
   const isCheckingWishlist = useSettingsStore((s) => s.isCheckingWishlist);
+  const isCheckingEpisodeReminders = useSettingsStore((s) => s.isCheckingEpisodeReminders);
+  const isCheckingAny = isCheckingWishlist || isCheckingEpisodeReminders;
   const removeFromWishlist = useSettingsStore((s) => s.removeFromWishlist);
+  const removeEpisodeReminder = useSettingsStore((s) => s.removeEpisodeReminder);
   const enrichWishlistDates = useSettingsStore((s) => s.enrichWishlistDates);
   const checkWishlistReleases = useSettingsStore((s) => s.checkWishlistReleases);
+  const checkEpisodeReminders = useSettingsStore((s) => s.checkEpisodeReminders);
   const { t } = useTranslation();
   const [filterType, setFilterType] = useState<string>('all');
 
@@ -25,6 +38,7 @@ export const WishlistPage: React.FC = () => {
   }, [enrichWishlistDates]);
 
   const sortedWishlist = useMemo(() => sortWishlistItems(wishlist), [wishlist]);
+  const sortedReminders = useMemo(() => sortEpisodeReminders(episodeReminders), [episodeReminders]);
   const filtered = useMemo(
     () => (filterType === 'all' ? sortedWishlist : sortedWishlist.filter((item) => item.type === filterType)),
     [sortedWishlist, filterType]
@@ -80,20 +94,33 @@ export const WishlistPage: React.FC = () => {
 
           {/* Primary Actions — always visible, never clipped */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap flex-shrink-0">
-            {wishlist.length > 0 && (
+            {(wishlist.length > 0 || sortedReminders.length > 0) && (
               <button
                 type="button"
-                disabled={isCheckingWishlist}
-                onClick={() =>
+                disabled={isCheckingAny}
+                onClick={() => {
                   checkWishlistReleases({
                     force: true,
                     onOpenMedia: handleOpenWishlistItem,
-                  })
-                }
+                  });
+                  checkEpisodeReminders({
+                    force: true,
+                    onOpenMedia: (rem) =>
+                      openDetails(rem.url || rem.mediaId, {
+                        id: rem.mediaId,
+                        title: rem.title,
+                        origTitle: rem.origTitle,
+                        poster: rem.poster,
+                        type: rem.type,
+                        year: rem.year,
+                        url: rem.url || rem.mediaId,
+                      }),
+                  });
+                }}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-zinc-100 hover:text-white disabled:opacity-50 whitespace-nowrap cursor-pointer transition-colors"
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-brand-orange ${isCheckingWishlist ? 'animate-spin' : ''}`} />
-                <span>{isCheckingWishlist ? t.favorites.wishlistChecking : t.favorites.wishlistCheckNow}</span>
+                <RefreshCw className={`w-3.5 h-3.5 text-brand-orange ${isCheckingAny ? 'animate-spin' : ''}`} />
+                <span>{isCheckingAny ? t.favorites.wishlistChecking : t.favorites.wishlistCheckNow}</span>
               </button>
             )}
             <button
@@ -161,8 +188,94 @@ export const WishlistPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Active Series Episode Reminders */}
+      {sortedReminders.length > 0 && (
+        <section className="mb-8 p-4 sm:p-5 rounded-2xl sm:rounded-3xl cinema-panel">
+          <h2 className="font-display text-sm font-black text-white uppercase tracking-wider mb-3.5 flex items-center gap-2">
+            <BellRing className="w-4 h-4 text-amber-400" aria-hidden="true" />
+            <span>{t.details.episodeRemindersSectionTitle}</span>
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-extrabold text-amber-300 tabular-nums">
+              {sortedReminders.length}
+            </span>
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {sortedReminders.map((rem) => {
+              const epLabel =
+                rem.nextEpisodeSeason && rem.nextEpisodeNumber
+                  ? getEpisodeKey(rem.nextEpisodeSeason, rem.nextEpisodeNumber)
+                  : '';
+              const airInfo = getEpisodeAirStatus(rem.nextAirDate);
+              const dateLabel = rem.nextAirDate
+                ? formatReleaseDateDisplay(rem.nextAirDate, uiLanguage)
+                : t.details.episodeScheduleTba;
+              return (
+                <div
+                  key={rem.mediaId}
+                  className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openDetails(rem.url || rem.mediaId, {
+                        id: rem.mediaId,
+                        title: rem.title,
+                        origTitle: rem.origTitle,
+                        poster: rem.poster,
+                        type: rem.type,
+                        year: rem.year,
+                        url: rem.url || rem.mediaId,
+                      })
+                    }
+                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    {rem.poster ? (
+                      <img
+                        src={rem.poster}
+                        alt=""
+                        className="w-10 h-14 rounded-lg object-cover flex-shrink-0 bg-white/[0.05]"
+                      />
+                    ) : (
+                      <div className="w-10 h-14 rounded-lg bg-white/[0.05] flex items-center justify-center flex-shrink-0">
+                        <CalendarClock className="w-4 h-4 text-brand-orange" aria-hidden="true" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-bold text-white truncate">{rem.title}</div>
+                      <div className="text-[11px] text-zinc-400 mt-0.5 flex items-center flex-wrap gap-1.5">
+                        {epLabel && (
+                          <span className="px-1.5 py-0.5 rounded bg-brand-orange/20 text-brand-orange font-extrabold text-[10px]">
+                            {epLabel}
+                          </span>
+                        )}
+                        <span className="tabular-nums">{dateLabel}</span>
+                        {airInfo.status === 'today' ? (
+                          <span className="text-brand-orange font-bold">· {t.details.episodeScheduleToday}</span>
+                        ) : airInfo.status === 'upcoming' && airInfo.daysUntil !== null ? (
+                          <span className="text-amber-300 font-bold tabular-nums">
+                            · {t.details.episodeScheduleInDays.replace('{days}', String(airInfo.daysUntil))}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeEpisodeReminder(rem.mediaId)}
+                    title={t.details.episodeRemindersRemove}
+                    aria-label={t.details.episodeRemindersRemove}
+                    className="p-2 rounded-xl bg-white/[0.05] hover:bg-red-500/20 border border-white/[0.08] hover:border-red-400/40 text-zinc-400 hover:text-red-300 cursor-pointer transition-colors flex-shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* List / Empty State */}
-      {wishlist.length === 0 ? (
+      {wishlist.length === 0 && sortedReminders.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-24 text-zinc-500">
           <div className="w-16 h-16 rounded-3xl cinema-panel flex items-center justify-center mb-4">
             <CalendarClock className="w-7 h-7 text-brand-orange" />
@@ -180,7 +293,7 @@ export const WishlistPage: React.FC = () => {
             <span>{t.favorites.wishlistBrowseUpcoming}</span>
           </button>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : wishlist.length === 0 ? null : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
           <div className="w-14 h-14 rounded-3xl cinema-panel flex items-center justify-center mb-3.5">
             <CalendarClock className="w-6 h-6 text-brand-orange" />

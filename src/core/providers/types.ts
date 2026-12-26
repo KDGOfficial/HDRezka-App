@@ -11,6 +11,7 @@ import {
   SearchFilterType,
   TrailerSearchItem,
   ReleaseDateLookupResult,
+  SeriesScheduleResult,
 } from '../../shared/types';
 
 export interface IProvider {
@@ -56,6 +57,14 @@ export interface IProvider {
     url?: string;
     releaseDate?: string;
   }): Promise<ReleaseDateLookupResult>;
+
+  getSeriesSchedule?(params: {
+    mediaId?: string;
+    title: string;
+    origTitle?: string;
+    year?: number;
+    type?: ContentType;
+  }): Promise<SeriesScheduleResult | null>;
 
   getSeriesEpisodes(mediaId: string, translatorId: number): Promise<Season[]>;
 

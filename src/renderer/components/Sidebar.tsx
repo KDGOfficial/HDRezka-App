@@ -22,13 +22,14 @@ import {
 } from 'lucide-react';
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
-import { WishlistItem } from '../../shared/types';
+import { EpisodeReminderItem, WishlistItem } from '../../shared/types';
 import { useTranslation, Locale } from '../i18n';
 import appLogo from '../assets/logo.png';
 import { APP_VERSION } from '../../shared/constants';
 import { isAndroidPlatform } from '../../shared/platform';
 
 const EMPTY_WISHLIST: WishlistItem[] = [];
+const EMPTY_EPISODE_REMINDERS: EpisodeReminderItem[] = [];
 
 interface NavItem {
   id: AppPage;
@@ -63,6 +64,8 @@ export const Sidebar: React.FC = () => {
   const { currentPage, setPage, openBrowser, sidebarCollapsed: collapsed, setSidebarCollapsed } = useMediaStore();
   const { activeProfile, setProfileModalOpen } = useSettingsStore();
   const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
+  const episodeReminders = useSettingsStore((s) => s.settings.episodeReminders) ?? EMPTY_EPISODE_REMINDERS;
+  const totalReminderCount = wishlist.length + episodeReminders.length;
   const { t, language, setLanguage } = useTranslation();
   const isAndroid = isAndroidPlatform();
 
@@ -127,7 +130,7 @@ export const Sidebar: React.FC = () => {
                 }`}
               />
               {!collapsed && <span className="truncate flex-1 text-left">{label}</span>}
-              {item.id === 'wishlist' && wishlist.length > 0 && (
+              {item.id === 'wishlist' && totalReminderCount > 0 && (
                 collapsed ? (
                   <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-brand-orange" />
                 ) : (
@@ -136,7 +139,7 @@ export const Sidebar: React.FC = () => {
                       isActive ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-300'
                     }`}
                   >
-                    {wishlist.length}
+                    {totalReminderCount}
                   </span>
                 )
               )}

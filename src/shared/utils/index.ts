@@ -1,9 +1,11 @@
 import type {
+  EpisodeReminderItem,
   MediaDetails,
   MediaItem,
   ReleaseDatePrecision,
   SearchFilterType,
   Season,
+  SeriesEpisodeScheduleItem,
   StreamData,
   Translator,
   VideoQualityStream,
@@ -2755,4 +2757,232 @@ export function resolveTargetHlsAudioTrackIndex(
     return targetIdx;
   }
   return -1;
+}
+
+export function getEpisodeKey(season: number, episode: number): string {
+  return `S${season}E${episode}`;
+}
+
+export function getEpisodeAirStatus(
+  airDate?: string,
+  now: Date = new Date()
+): { status: 'aired' | 'today' | 'upcoming' | 'unknown'; daysUntil: number | null; parsedDate: Date | null } {
+  const clean = sanitizeReleaseDate(airDate);
+  const parsed = clean ? parseReleaseDate(clean) : null;
+  if (!parsed) {
+    return { status: 'unknown', daysUntil: null, parsedDate: null };
+  }
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetUtc = Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+  const daysUntil = Math.round((targetUtc - todayUtc) / 86_400_000);
+  if (daysUntil > 0) return { status: 'upcoming', daysUntil, parsedDate: parsed };
+  if (daysUntil === 0) return { status: 'today', daysUntil: 0, parsedDate: parsed };
+  return { status: 'aired', daysUntil, parsedDate: parsed };
+}
+
+export function getNextUpcomingEpisode(
+  episodes: SeriesEpisodeScheduleItem[],
+  now: Date = new Date()
+): SeriesEpisodeScheduleItem | null {
+  if (!Array.isArray(episodes) || episodes.length === 0) return null;
+  let best: SeriesEpisodeScheduleItem | null = null;
+  let bestDays = Number.POSITIVE_INFINITY;
+  for (const ep of episodes) {
+    const info = getEpisodeAirStatus(ep.airDate, now);
+    if ((info.status === 'today' || info.status === 'upcoming') && info.daysUntil !== null) {
+      if (
+        info.daysUntil < bestDays ||
+        (info.daysUntil === bestDays &&
+          best &&
+          (ep.season < best.season || (ep.season === best.season && ep.episode < best.episode)))
+      ) {
+        best = ep;
+        bestDays = info.daysUntil;
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Detects whether a tracked series has a newly aired episode since the user set or last got notified by this reminder.
+ */
+export function findNewlyAiredEpisode(
+  episodes: SeriesEpisodeScheduleItem[],
+  reminder: EpisodeReminderItem,
+  now: Date = new Date()
+): SeriesEpisodeScheduleItem | null {
+  if (!Array.isArray(episodes) || episodes.length === 0) return null;
+  const addedDayUtc = reminder.addedAt
+    ? (() => {
+        const d = new Date(reminder.addedAt);
+        return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+      })()
+    : 0;
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+
+  // Check episodes airing today or recently aired on/after reminder was added (or matching tracked nextEpisode)
+  let latestNew: SeriesEpisodeScheduleItem | null = null;
+  for (const ep of episodes) {
+    const key = getEpisodeKey(ep.season, ep.episode);
+    if (reminder.lastNotifiedKey === key) continue;
+    const info = getEpisodeAirStatus(ep.airDate, now);
+    if (!info.parsedDate) continue;
+    if (info.status !== 'today' && info.status !== 'aired') continue;
+
+    const epUtc = Date.UTC(info.parsedDate.getFullYear(), info.parsedDate.getMonth(), info.parsedDate.getDate());
+    const daysSinceAir = Math.round((todayUtc - epUtc) / 86_400_000);
+    if (daysSinceAir < 0 || daysSinceAir > 7) continue;
+
+    const matchesTrackedTarget =
+      reminder.nextEpisodeSeason === ep.season && reminder.nextEpisodeNumber === ep.episode;
+    const airedOnOrAfterAdded = addedDayUtc > 0 && epUtc >= addedDayUtc;
+
+    if (!matchesTrackedTarget && !airedOnOrAfterAdded && info.status !== 'today') continue;
+    // Never notify about an episode strictly earlier than the already-notified one
+    if (reminder.lastNotifiedKey) {
+      const m = reminder.lastNotifiedKey.match(/^S(\d+)E(\d+)$/i);
+      if (m) {
+        const prevS = parseInt(m[1], 10);
+        const prevE = parseInt(m[2], 10);
+        if (ep.season < prevS || (ep.season === prevS && ep.episode <= prevE)) continue;
+      }
+    }
+
+    if (
+      !latestNew ||
+      ep.season > latestNew.season ||
+      (ep.season === latestNew.season && ep.episode > latestNew.episode)
+    ) {
+      latestNew = ep;
+    }
+  }
+  return latestNew;
+}
+
+/**
+ * Computes initial next-episode target and baseline `lastNotifiedKey` when the user
+ * enables a reminder, skipping episodes already aired or already available to play today
+ * so the background checker doesn't immediately re-notify about an episode already out.
+ */
+export function buildEpisodeReminderSnapshot(
+  episodes: SeriesEpisodeScheduleItem[] | undefined | null,
+  availableSeasons?: Array<{ id: number; episodes?: Array<{ episodeId: number }> }>,
+  now: Date = new Date()
+): {
+  nextEpisode: SeriesEpisodeScheduleItem | null;
+  lastNotifiedKey?: string;
+} {
+  if (!Array.isArray(episodes) || episodes.length === 0) {
+    return { nextEpisode: null };
+  }
+  const availableKeys = new Set<string>();
+  for (const s of availableSeasons || []) {
+    for (const ep of s.episodes || []) {
+      availableKeys.add(getEpisodeKey(s.id, ep.episodeId));
+    }
+  }
+
+  let latestBaseline: SeriesEpisodeScheduleItem | null = null;
+  const remaining: SeriesEpisodeScheduleItem[] = [];
+
+  for (const ep of episodes) {
+    const key = getEpisodeKey(ep.season, ep.episode);
+    const info = getEpisodeAirStatus(ep.airDate, now);
+    const isAlreadyOut =
+      info.status === 'aired' || (info.status === 'today' && availableKeys.has(key));
+    if (isAlreadyOut) {
+      if (
+        !latestBaseline ||
+        ep.season > latestBaseline.season ||
+        (ep.season === latestBaseline.season && ep.episode > latestBaseline.episode)
+      ) {
+        latestBaseline = ep;
+      }
+    } else {
+      remaining.push(ep);
+    }
+  }
+
+  const nextEpisode = getNextUpcomingEpisode(remaining, now) || getNextUpcomingEpisode(episodes, now);
+  return {
+    nextEpisode,
+    ...(latestBaseline ? { lastNotifiedKey: getEpisodeKey(latestBaseline.season, latestBaseline.episode) } : {}),
+  };
+}
+
+export function sortEpisodeReminders(
+  items: EpisodeReminderItem[],
+  now: Date = new Date()
+): EpisodeReminderItem[] {
+  return [...items].sort((a, b) => {
+    const aInfo = getEpisodeAirStatus(a.nextAirDate, now);
+    const bInfo = getEpisodeAirStatus(b.nextAirDate, now);
+    const aDays = aInfo.daysUntil !== null && aInfo.daysUntil >= 0 ? aInfo.daysUntil : 99999;
+    const bDays = bInfo.daysUntil !== null && bInfo.daysUntil >= 0 ? bInfo.daysUntil : 99999;
+    if (aDays !== bDays) return aDays - bDays;
+    return (b.addedAt || 0) - (a.addedAt || 0);
+  });
+}
+
+export function pickBestTvMazeShow(
+  list: any[],
+  target: { title?: string; origTitle?: string; year?: number }
+): any | null {
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const candidates = [target.origTitle, target.title]
+    .filter((s): s is string => Boolean(s && s.trim()))
+    .flatMap((s) => s.split(/\s*\/\s*/))
+    .map((s) => normalize(s))
+    .filter(Boolean);
+  if (candidates.length === 0) return null;
+
+  let bestShow: any = null;
+  let bestScore = -1;
+  for (const entry of list.slice(0, 10)) {
+    const show = entry?.show;
+    if (!show?.id || !show?.name) continue;
+    const showNorm = normalize(String(show.name));
+    if (!showNorm) continue;
+
+    let score = 0;
+    for (const cand of candidates) {
+      if (showNorm === cand) {
+        score = Math.max(score, 100);
+      } else if (showNorm.startsWith(cand + ' ') || cand.startsWith(showNorm + ' ')) {
+        score = Math.max(score, 60);
+      } else {
+        const candToks = cand.split(' ').filter((t) => t.length >= 2);
+        if (candToks.length > 0) {
+          const matched = candToks.filter((t) => showNorm.includes(t)).length;
+          if (matched === candToks.length) score = Math.max(score, 50);
+          else if (matched / candToks.length >= 0.6) score = Math.max(score, 30);
+        }
+      }
+    }
+    if (score === 0) continue;
+
+    if (typeof target.year === 'number' && Number.isFinite(target.year) && show.premiered) {
+      const premYear = parseInt(String(show.premiered).slice(0, 4), 10);
+      if (Number.isFinite(premYear)) {
+        const diff = Math.abs(premYear - target.year);
+        if (diff === 0) score += 50;
+        else if (diff === 1) score += 30;
+        else if (diff <= 2) score += 10;
+        else score -= 40;
+      }
+    }
+    if (show.status === 'Running') score += 10;
+    if (score > bestScore) {
+      bestScore = score;
+      bestShow = show;
+    }
+  }
+  return bestScore >= 40 ? bestShow : null;
 }

@@ -1511,6 +1511,9 @@ export class AppDatabase {
       searchHistory,
       ...(settings.interests ? { interests: settings.interests } : {}),
       ...(Array.isArray(settings.wishlist) && settings.wishlist.length > 0 ? { wishlist: settings.wishlist } : {}),
+      ...(Array.isArray(settings.episodeReminders) && settings.episodeReminders.length > 0
+        ? { episodeReminders: settings.episodeReminders }
+        : {}),
       linkedDevices: tombstones.linkedDevices,
     };
   }
@@ -1593,6 +1596,9 @@ export class AppDatabase {
         if (Array.isArray(payload.wishlist) && payload.wishlist.length > 0) {
           this.saveSettings({ wishlist: payload.wishlist });
         }
+        if (Array.isArray(payload.episodeReminders) && payload.episodeReminders.length > 0) {
+          this.saveSettings({ episodeReminders: payload.episodeReminders });
+        }
         this.saveSyncTombstones({
           deletedFavorites: payload.deletedFavorites || {},
           deletedHistory: payload.deletedHistory || {},
@@ -1636,6 +1642,12 @@ export class AppDatabase {
       this.storage.settings = {
         ...this.getSettings(),
         wishlist: payload.wishlist,
+      };
+    }
+    if (Array.isArray(payload.episodeReminders) && payload.episodeReminders.length > 0) {
+      this.storage.settings = {
+        ...this.getSettings(),
+        episodeReminders: payload.episodeReminders,
       };
     }
     this.storage.deletedFavorites = payload.deletedFavorites || {};

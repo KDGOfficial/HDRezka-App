@@ -66,6 +66,7 @@ export function hasMeaningfulUserData(
   if (Array.isArray(store.searchHistory) && store.searchHistory.length > 0) return true;
   if (store.playbackProgress && Object.keys(store.playbackProgress).length > 0) return true;
   if (Array.isArray(store.settings?.wishlist) && store.settings!.wishlist!.length > 0) return true;
+  if (Array.isArray(store.settings?.episodeReminders) && store.settings!.episodeReminders!.length > 0) return true;
   if (store.settings?.interests?.onboardingCompleted) return true;
   const gd = store.settings?.sync?.googleDrive;
   if (gd?.connected && (gd.accessToken || gd.refreshToken)) return true;

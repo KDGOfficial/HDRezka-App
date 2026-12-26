@@ -19,6 +19,8 @@ import {
   SearchFilterType,
   TrailerSearchItem,
   ReleaseDateLookupResult,
+  SeriesEpisodeScheduleItem,
+  SeriesScheduleResult,
 } from '../../../shared/types';
 import {
   normalizeTrailerUrl,
@@ -40,6 +42,7 @@ import {
   isBetterReleaseDate,
   extractWikidataReleaseDate,
   extractWikipediaReleaseDate,
+  pickBestTvMazeShow,
 } from '../../../shared/utils';
 import { DEFAULT_MIRRORS, OPEN_MIRROR_SEEDS, HDREZKA_MIRRORS, RETIRED_MIRRORS, REMOTE_MIRROR_LIST_URLS, GENRES, isBadMirrorUrl, isCamRipText, isAdUrl, BROWSER_USER_AGENT, encodeCollapsCdnUrl, restoreCollapsLogicalUrl } from '../../../shared/constants';
 import { extractItemGenreIds, normalizeGenreToId } from '../../../shared/recommendations';
@@ -1494,7 +1497,7 @@ export function sortWorkingMirrorsByLatency(
 export class RezkaProvider implements IProvider {
   public id = 'hdrezka';
   public name = 'HDRezka Provider';
-  public version = '0.33.7';
+  public version = '0.34.0';
 
   private knownUpcomingIds = new Set<string>();
   private knownUpcomingKeys = new Set<string>();
@@ -1512,6 +1515,8 @@ export class RezkaProvider implements IProvider {
   >();
   private releaseDateLookupCache = new Map<string, { value: ReleaseDateLookupResult; ts: number }>();
   private releaseDateLookupInFlight = new Map<string, Promise<ReleaseDateLookupResult>>();
+  private seriesScheduleCache = new Map<string, { value: SeriesScheduleResult | null; ts: number }>();
+  private seriesScheduleInFlight = new Map<string, Promise<SeriesScheduleResult | null>>();
 
   private registerUpcomingItems(items: Array<Pick<MediaItem, 'id' | 'url' | 'title' | 'year'>>): void {
     for (const item of items) {
@@ -5410,6 +5415,21 @@ export class RezkaProvider implements IProvider {
       };
 
       const hasFolders = tree.some((n: any) => Array.isArray(n?.folder));
+      const EPISODE_TITLE_RE = /(?:серия|эпизод|episode|\bep\.?\s*\d)/i;
+      const SEASON_TITLE_RE = /(?:сезон|season)/i;
+      const isTwoLevelEpisodeTree =
+        hasFolders &&
+        tree.every((n: any) => {
+          const title = String(n?.title || '').replace(/<[^>]+>/g, '').trim();
+          const children = Array.isArray(n?.folder) ? n.folder : [];
+          return (
+            children.length > 0 &&
+            EPISODE_TITLE_RE.test(title) &&
+            !SEASON_TITLE_RE.test(title) &&
+            children.every((c: any) => !Array.isArray(c?.folder))
+          );
+        });
+
       if (!hasFolders) {
         tree.forEach((node: any) => {
           if (!node?.file) return;
@@ -5418,6 +5438,26 @@ export class RezkaProvider implements IProvider {
           itemFileMap.set(`tr:${trId}`, String(node.file));
           if (!itemFileMap.has('default')) itemFileMap.set('default', String(node.file));
         });
+      } else if (isTwoLevelEpisodeTree) {
+        const sId = 1;
+        const episodes: Season['episodes'] = [];
+        tree.forEach((epNode: any, epIdx: number) => {
+          const epTitle = String(epNode?.title || `Серия ${epIdx + 1}`).replace(/<[^>]+>/g, '').trim();
+          const epNumMatch = epTitle.match(/\d+/);
+          const epId = epNumMatch ? parseInt(epNumMatch[0], 10) : epIdx + 1;
+          const trNodes = Array.isArray(epNode?.folder) ? epNode.folder : [];
+          trNodes.forEach((trNode: any) => {
+            if (!trNode?.file) return;
+            const trId = registerTranslator(trNode.title);
+            if (!trId) return;
+            itemFileMap.set(`${trId}:${sId}:${epId}`, String(trNode.file));
+            if (!itemFileMap.has(`tr:${trId}`)) itemFileMap.set(`tr:${trId}`, String(trNode.file));
+            if (!itemFileMap.has(`${sId}:${epId}`)) itemFileMap.set(`${sId}:${epId}`, String(trNode.file));
+            if (!itemFileMap.has('default')) itemFileMap.set('default', String(trNode.file));
+          });
+          episodes.push({ id: epId, episodeId: epId, seasonId: sId, title: epTitle });
+        });
+        if (episodes.length > 0) seasons.push({ id: sId, title: 'Сезон 1', episodes });
       } else {
         tree.forEach((seasonNode: any, sIdx: number) => {
           const sTitle = String(seasonNode?.title || `Сезон ${sIdx + 1}`).replace(/<[^>]+>/g, '').trim();
@@ -5502,11 +5542,74 @@ export class RezkaProvider implements IProvider {
     }
     if (!trId) trId = tree.translators[0]?.id || 1;
 
+    const resolveShizaRawFile = async (fileStr: string): Promise<VideoQualityStream[]> => {
+      const decoded = decodeShizaFile(fileStr, tree.marks);
+      const parsed = parseShizaQualityStreams(decoded);
+      if (parsed.length === 0) return [];
+
+      const firstUrl = parsed[0].hls || parsed[0].mp4 || '';
+      if (/\.m3u8(?:$|\?)/i.test(firstUrl) && parsed.length <= 2) {
+        const expanded = await this.fetchHlsMasterStreams(firstUrl, {
+          'User-Agent': BROWSER_USER_AGENT,
+          'Referer': embedUrl,
+        });
+        if (expanded.length > 0) return expanded;
+      }
+      return parsed;
+    };
+
     const s = params.season;
     const e = params.episode;
+    const pickBestEpisodeTrack = async (
+      fallbackStreams: VideoQualityStream[] = [],
+      excludeFile?: string
+    ): Promise<VideoQualityStream[]> => {
+      if (!s || !e) return fallbackStreams;
+      const candidateFiles: string[] = [];
+      const seenFiles = new Set<string>();
+      if (excludeFile) seenFiles.add(excludeFile);
+      for (const tr of tree.translators) {
+        const f = tree.itemFileMap.get(`${tr.id}:${s}:${e}`);
+        if (f && !seenFiles.has(f)) {
+          seenFiles.add(f);
+          candidateFiles.push(f);
+        }
+      }
+      const defaultEpFile = tree.itemFileMap.get(`${s}:${e}`);
+      if (defaultEpFile && !seenFiles.has(defaultEpFile)) {
+        candidateFiles.push(defaultEpFile);
+      }
+      if (candidateFiles.length === 0) return fallbackStreams;
+      const resolvedLists = await Promise.all(candidateFiles.slice(0, 6).map((f) => resolveShizaRawFile(f)));
+      let bestStreams = fallbackStreams;
+      let bestScore = getMaxQualityScore(fallbackStreams);
+      for (const list of resolvedLists) {
+        const score = getMaxQualityScore(list);
+        if (list.length > 0 && score > bestScore) {
+          bestScore = score;
+          bestStreams = list;
+        }
+      }
+      return bestStreams;
+    };
+
+    const hasExplicitTranslator = Boolean(params.translatorId || params.translatorName);
     let rawFile: string | undefined;
     if (s && e) {
-      rawFile = tree.itemFileMap.get(`${trId}:${s}:${e}`) || (!params.strictTranslatorMatch ? tree.itemFileMap.get(`${s}:${e}`) : undefined);
+      rawFile = tree.itemFileMap.get(`${trId}:${s}:${e}`);
+      if (!params.strictTranslatorMatch && (!rawFile || !hasExplicitTranslator)) {
+        // Requested dub is absent on this episode (e.g. renamed "Track 1") or no dub was pinned:
+        // compare available episode tracks and pick the highest-quality stream (720p/1080p) instead of 480p.
+        const bestStreams = await pickBestEpisodeTrack();
+        if (bestStreams.length > 0) {
+          return {
+            streams: bestStreams,
+            subtitles: [],
+            isAlternative: true,
+            sourceName: 'Lordfilm CDN',
+          };
+        }
+      }
       if (!rawFile && tree.seasons && tree.seasons.length > 0) return null;
     }
     if (!rawFile) {
@@ -5514,28 +5617,14 @@ export class RezkaProvider implements IProvider {
     }
     if (!rawFile) return null;
 
-    const decoded = decodeShizaFile(rawFile, tree.marks);
-    const parsed = parseShizaQualityStreams(decoded);
-    if (parsed.length === 0) return null;
-
-    const firstUrl = parsed[0].hls || parsed[0].mp4 || '';
-    if (/\.m3u8(?:$|\?)/i.test(firstUrl) && parsed.length <= 2) {
-      const expanded = await this.fetchHlsMasterStreams(firstUrl, {
-        'User-Agent': BROWSER_USER_AGENT,
-        'Referer': embedUrl,
-      });
-      if (expanded.length > 0) {
-        return {
-          streams: expanded,
-          subtitles: [],
-          isAlternative: true,
-          sourceName: 'Lordfilm CDN',
-        };
-      }
+    let streams = await resolveShizaRawFile(rawFile);
+    if (s && e && !params.strictTranslatorMatch && getMaxQualityScore(streams) < 720) {
+      streams = await pickBestEpisodeTrack(streams, rawFile);
     }
+    if (streams.length === 0) return null;
 
     return {
-      streams: parsed,
+      streams,
       subtitles: [],
       isAlternative: true,
       sourceName: 'Lordfilm CDN',
@@ -5903,20 +5992,43 @@ export class RezkaProvider implements IProvider {
         streams: merged,
       };
     }
-    if (bStream && bStream.streams.length > 0) return bStream;
-    if (sStream && sStream.streams.length > 0) return sStream;
-
-    if (!params.strictTranslatorMatch && useStrictBalFirst && info.balancerSrc) {
-      const looseBal = await this.extractBalancerStream(
-        info.balancerSrc,
-        params.episode,
-        params.season,
-        params.translatorName,
-        false,
-        info.pageUrl
-      );
-      if (looseBal && looseBal.streams.length > 0) return looseBal;
+    const primaryStream =
+      bStream && bStream.streams.length > 0
+        ? bStream
+        : sStream && sStream.streams.length > 0
+          ? sStream
+          : null;
+    if (primaryStream && getMaxQualityScore(primaryStream.streams) >= 720) {
+      return primaryStream;
     }
+
+    // If primary stream is SD (<720p) or missing and strict match is off, probe loose Shiza/Balancer for HD (720p/1080p)
+    if (!params.strictTranslatorMatch) {
+      const candidates: Array<StreamData | null> = [];
+      if (allowShiza && info.shizaEmbedUrl && (!sStream || getMaxQualityScore(sStream.streams) < 720)) {
+        const looseShiza = await this.getShizaStream(info.shizaEmbedUrl, info.pageUrl, {
+          season: params.season,
+          episode: params.episode,
+          strictTranslatorMatch: false,
+        });
+        if (looseShiza) candidates.push(looseShiza);
+      }
+      if (useStrictBalFirst && info.balancerSrc && (!bStream || getMaxQualityScore(bStream.streams) < 720)) {
+        const looseBal = await this.extractBalancerStream(
+          info.balancerSrc,
+          params.episode,
+          params.season,
+          params.translatorName,
+          false,
+          info.pageUrl
+        );
+        if (looseBal) candidates.push(looseBal);
+      }
+      const upgraded = pickBetterQualityStream(primaryStream, candidates);
+      if (upgraded && upgraded.streams.length > 0) return upgraded;
+    }
+
+    if (primaryStream) return primaryStream;
 
     return null;
   }
@@ -11526,6 +11638,42 @@ export class RezkaProvider implements IProvider {
         });
       }
       if (routedStream && routedStream.streams.length > 0) {
+        if (
+          !isUnreleasedMovie &&
+          getMaxQualityScore(routedStream.streams) < 720 &&
+          (effectiveTitle || effectiveOrigTitle)
+        ) {
+          try {
+            const altStrict = await this.findAlternativeStream({
+              mediaId: params.mediaId,
+              title: effectiveTitle,
+              origTitle: effectiveOrigTitle,
+              year: effectiveYear,
+              season: params.season,
+              episode: params.episode,
+              translatorId: params.translatorId,
+              translatorName: effectiveTrName,
+              strictTranslatorOnly: hasSpecificTranslator,
+              skipShiza: params.skipShiza,
+            });
+            let best = pickBetterQualityStream(routedStream, [altStrict]) || routedStream;
+            // If chosen dub is genuinely SD-only (<720p) on this episode, upgrade to an HD stream from another clean track
+            if (getMaxQualityScore(best.streams) < 720 && hasSpecificTranslator && !requestedNonRuDub) {
+              const altHd = await this.findAlternativeStream({
+                mediaId: params.mediaId,
+                title: effectiveTitle,
+                origTitle: effectiveOrigTitle,
+                year: effectiveYear,
+                season: params.season,
+                episode: params.episode,
+                strictTranslatorOnly: false,
+                skipShiza: params.skipShiza,
+              });
+              best = pickBetterQualityStream(best, [altHd]) || best;
+            }
+            return best;
+          } catch {}
+        }
         return routedStream;
       }
     }
@@ -12723,6 +12871,207 @@ export class RezkaProvider implements IProvider {
       return await run;
     } finally {
       this.releaseDateLookupInFlight.delete(cacheKey);
+    }
+  }
+
+  public async getSeriesSchedule(params: {
+    mediaId?: string;
+    title: string;
+    origTitle?: string;
+    year?: number;
+    type?: ContentType;
+  }): Promise<SeriesScheduleResult | null> {
+    const cleanBase = (s?: string) =>
+      cleanMirrorDisplayTitle(s || '')
+        .replace(/^\s*сериал\s+/i, '')
+        .replace(/\s*\(\s*\d+\s*сезон[^)]*\)\s*/gi, ' ')
+        .replace(/\s*\(\s*(?:19|20)\d{2}[^)]*\)\s*/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const cleanTitle = cleanBase(params.title);
+    const cleanOrig = cleanBase(params.origTitle);
+    const validYear =
+      typeof params.year === 'number' && Number.isFinite(params.year) && params.year >= 1900 ? params.year : undefined;
+
+    if (!cleanTitle && !cleanOrig) return null;
+
+    const cacheKey = `${cleanTitle.toLowerCase()}|${cleanOrig.toLowerCase()}|${validYear || ''}`;
+    const cached = this.seriesScheduleCache.get(cacheKey);
+    if (cached) {
+      const ttl = cached.value ? 30 * 60 * 1000 : 10 * 60 * 1000;
+      if (Date.now() - cached.ts < ttl) return cached.value;
+    }
+    const inFlight = this.seriesScheduleInFlight.get(cacheKey);
+    if (inFlight) return inFlight;
+
+    const run = (async (): Promise<SeriesScheduleResult | null> => {
+      const queries: string[] = [];
+      const pushQuery = (q?: string) => {
+        const trimmed = (q || '').trim();
+        if (trimmed.length >= 2 && !queries.some((x) => x.toLowerCase() === trimmed.toLowerCase())) {
+          queries.push(trimmed);
+        }
+      };
+
+      if (cleanOrig) {
+        for (const part of cleanOrig.split(/\s*\/\s*/)) pushQuery(part);
+      }
+      if (cleanTitle && /[a-z]{2,}/i.test(cleanTitle)) {
+        pushQuery(cleanTitle);
+      }
+
+      // If only Cyrillic title is available (e.g. Kinogo), resolve English title via Russian Wikipedia langlinks
+      if (queries.length === 0 && cleanTitle) {
+        try {
+          const wikiHeaders = {
+            'User-Agent': `HDRezkaApp/${this.version} (https://github.com/KDGOfficial/HDRezka-App)`,
+            Accept: 'application/json',
+          };
+          const wikiRes = await appFetch(
+            `https://ru.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+              `${cleanTitle}${validYear ? ` ${validYear}` : ''} сериал`
+            )}&gsrlimit=6&prop=langlinks&lllang=en&format=json`,
+            { headers: wikiHeaders, signal: createTimeoutSignal(4500) }
+          );
+          if (wikiRes.ok) {
+            const wJson: any = await wikiRes.json().catch(() => null);
+            const pages = Object.values(wJson?.query?.pages || {}) as any[];
+            const normToks = (s: string) =>
+              s
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+                .split(/\s+/)
+                .filter((w) => w.length >= 3);
+            const cleanNorm = cleanTitle.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+            const cleanToks = normToks(cleanTitle);
+            const NON_SERIES_DISAMBIG_RE = /\((?:фильм|роман|книга|серия фильмов|персонаж|игра|film|novel|book|film series|video game|character)\)\s*$/i;
+            const SERIES_DISAMBIG_RE = /\((?:теле)?сериал|tv\s*series|miniseries/i;
+
+            // Prioritize TV series articles ahead of generic articles
+            pages.sort((a, b) => {
+              const aSeries = SERIES_DISAMBIG_RE.test(`${a?.title || ''} ${a?.langlinks?.[0]?.['*'] || ''}`) ? 0 : 1;
+              const bSeries = SERIES_DISAMBIG_RE.test(`${b?.title || ''} ${b?.langlinks?.[0]?.['*'] || ''}`) ? 0 : 1;
+              if (aSeries !== bSeries) return aSeries - bSeries;
+              return (a.index ?? 99) - (b.index ?? 99);
+            });
+
+            for (const pg of pages) {
+              const ruTitle = typeof pg?.title === 'string' ? pg.title.trim() : '';
+              const enTitle = typeof pg?.langlinks?.[0]?.['*'] === 'string' ? pg.langlinks[0]['*'].trim() : '';
+              if (!ruTitle || !enTitle) continue;
+              if (NON_SERIES_DISAMBIG_RE.test(ruTitle) || NON_SERIES_DISAMBIG_RE.test(enTitle)) continue;
+
+              // Validate that the Wikipedia page's Russian title actually matches our Russian series title
+              const ruBase = ruTitle.replace(/\s*\([^)]*\)\s*$/, '').trim();
+              const ruNorm = ruBase.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+              const ruToks = normToks(ruBase);
+              if (ruToks.length === 0 || cleanToks.length === 0) continue;
+              const matchedRu = ruToks.filter((t) => cleanToks.includes(t)).length;
+              const ruRatio = matchedRu / ruToks.length;
+              const cleanRatio = matchedRu / cleanToks.length;
+              const isPrefixMatch =
+                cleanNorm === ruNorm || cleanNorm.startsWith(ruNorm + ' ') || ruNorm.startsWith(cleanNorm + ' ');
+              const isSeriesArticle = SERIES_DISAMBIG_RE.test(`${ruTitle} ${enTitle}`);
+              if (matchedRu === 0 || ruRatio < 0.6) continue;
+              if (!isPrefixMatch && cleanRatio < 0.5 && !(isSeriesArticle && ruRatio === 1)) continue;
+
+              pushQuery(enTitle.replace(/\s*\([^)]*\)\s*$/, '').trim());
+            }
+          }
+        } catch {}
+      }
+
+      // Always keep raw title as last resort
+      pushQuery(cleanTitle);
+
+      let matchedShow: any = null;
+      for (const q of queries.slice(0, 3)) {
+        try {
+          const res = await appFetch(
+            `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`,
+            {
+              headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'application/json' },
+              signal: createTimeoutSignal(4500),
+            }
+          );
+          if (!res.ok) continue;
+          const list: any[] = await res.json().catch(() => []);
+          const pick = pickBestTvMazeShow(list, {
+            title: cleanTitle,
+            origTitle: cleanOrig || q,
+            year: validYear,
+          });
+          if (pick) {
+            matchedShow = pick;
+            break;
+          }
+        } catch {}
+      }
+
+      if (!matchedShow?.id) {
+        this.seriesScheduleCache.set(cacheKey, { value: null, ts: Date.now() });
+        return null;
+      }
+
+      try {
+        const epRes = await appFetch(
+          `https://api.tvmaze.com/shows/${matchedShow.id}/episodes`,
+          {
+            headers: { 'User-Agent': BROWSER_USER_AGENT, Accept: 'application/json' },
+            signal: createTimeoutSignal(5000),
+          }
+        );
+        if (!epRes.ok) return null;
+        const rawEps: any[] = await epRes.json().catch(() => []);
+        if (!Array.isArray(rawEps) || rawEps.length === 0) {
+          this.seriesScheduleCache.set(cacheKey, { value: null, ts: Date.now() });
+          return null;
+        }
+
+        const episodes: SeriesEpisodeScheduleItem[] = [];
+        for (const ep of rawEps) {
+          const season = Number(ep?.season);
+          const episode = Number(ep?.number);
+          if (!Number.isFinite(season) || season <= 0 || !Number.isFinite(episode) || episode <= 0) continue;
+          const rawName = typeof ep?.name === 'string' ? ep.name.trim() : '';
+          const cleanName = rawName && !/^(?:tba|tbd|episode\s+\d+)$/i.test(rawName) ? rawName : undefined;
+          const airDate = typeof ep?.airdate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ep.airdate) ? ep.airdate : undefined;
+          const airStamp = typeof ep?.airstamp === 'string' && ep.airstamp ? ep.airstamp : undefined;
+          const runtime = typeof ep?.runtime === 'number' && ep.runtime > 0 ? ep.runtime : undefined;
+          episodes.push({ season, episode, title: cleanName, airDate, airStamp, runtime });
+        }
+
+        const rawStatus = String(matchedShow.status || '').toLowerCase();
+        const status: SeriesScheduleResult['status'] =
+          rawStatus === 'running'
+            ? 'running'
+            : rawStatus === 'ended'
+              ? 'ended'
+              : rawStatus === 'in development' || rawStatus === 'to be determined'
+                ? 'upcoming'
+                : 'unknown';
+
+        const result: SeriesScheduleResult = {
+          showName: typeof matchedShow.name === 'string' ? matchedShow.name : undefined,
+          status,
+          network: matchedShow.network?.name || matchedShow.webChannel?.name || undefined,
+          scheduleDays: Array.isArray(matchedShow.schedule?.days) ? matchedShow.schedule.days : undefined,
+          episodes,
+          source: 'tvmaze',
+        };
+        this.seriesScheduleCache.set(cacheKey, { value: result, ts: Date.now() });
+        return result;
+      } catch {
+        return null;
+      }
+    })();
+
+    this.seriesScheduleInFlight.set(cacheKey, run);
+    try {
+      return await run;
+    } finally {
+      this.seriesScheduleInFlight.delete(cacheKey);
     }
   }
 

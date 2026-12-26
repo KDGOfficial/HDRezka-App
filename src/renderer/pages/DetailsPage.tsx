@@ -20,13 +20,14 @@ import {
   CalendarClock,
   Loader2,
 } from 'lucide-react';
-import { MediaDetails, Season, TrailerResult, WishlistItem } from '../../shared/types';
+import { EpisodeReminderItem, MediaDetails, Season, SeriesScheduleResult, TrailerResult, WishlistItem } from '../../shared/types';
 import { useMediaStore } from '../stores/useMediaStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useWatchTogetherStore } from '../stores/useWatchTogetherStore';
 import { MediaSlider } from '../components/MediaSlider';
 import { SeriesNavigationPanel } from '../components/SeriesNavigationPanel';
+import { EpisodeSchedulePanel } from '../components/EpisodeSchedulePanel';
 import { TrailerModal } from '../components/TrailerModal';
 import { useTranslation } from '../i18n';
 import { useLocalizedTitle, useLocalizedText } from '../hooks/useLocalizedTitle';
@@ -44,12 +45,14 @@ import {
   mergeSeasons,
   filterAllowedLanguageTranslators,
   getWishlistReleaseInfo,
+  buildEpisodeReminderSnapshot,
   formatReleaseDateDisplay,
   isBetterReleaseDate,
 } from '../../shared/utils';
 import appLogo from '../assets/logo.png';
 
 const EMPTY_WISHLIST: WishlistItem[] = [];
+const EMPTY_EPISODE_REMINDERS: EpisodeReminderItem[] = [];
 
 export const DetailsPage: React.FC = () => {
   const {
@@ -64,8 +67,9 @@ export const DetailsPage: React.FC = () => {
   } = useMediaStore();
   const { openPlayer } = usePlayerStore();
   const isPlayerOpen = usePlayerStore((s) => s.isOpen);
-  const { isFindingMirrors, isCheckingMirrors, toggleWishlist } = useSettingsStore();
+  const { isFindingMirrors, isCheckingMirrors, toggleWishlist, toggleEpisodeReminder } = useSettingsStore();
   const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
+  const episodeReminders = useSettingsStore((s) => s.settings.episodeReminders) ?? EMPTY_EPISODE_REMINDERS;
   const activeMirror = useSettingsStore((s) => s.settings.app.activeMirror);
   const uiLanguage = useSettingsStore((s) => s.settings.language || 'ru');
   const isSearchingMirrors = isFindingMirrors || isCheckingMirrors;
@@ -95,6 +99,8 @@ export const DetailsPage: React.FC = () => {
   const [isTrailerOpen, setIsTrailerOpen] = useState<boolean>(false);
   const [trailerLoading, setTrailerLoading] = useState<boolean>(false);
   const [trailerResult, setTrailerResult] = useState<TrailerResult | null>(null);
+  const [seriesSchedule, setSeriesSchedule] = useState<SeriesScheduleResult | null>(null);
+  const [scheduleLoading, setScheduleLoading] = useState<boolean>(false);
   const [reviewFilter, setReviewFilter] = useState<'all' | 'kinopoisk' | 'critic' | 'user'>('all');
   const [posterSrc, setPosterSrc] = useState<string>(selectedMediaDetails?.poster || '');
   const [posterFailed, setPosterFailed] = useState<boolean>(false);
@@ -608,6 +614,46 @@ export const DetailsPage: React.FC = () => {
       }
     }
   };
+
+  useEffect(() => {
+    setSeriesSchedule(null);
+    setScheduleLoading(false);
+  }, [selectedMediaId]);
+
+  useEffect(() => {
+    if (!details || details.antiBot) return;
+    const shouldFetchSchedule =
+      details.type === 'series' ||
+      details.type === 'shows' ||
+      details.type === 'animation' ||
+      details.type === 'cartoons' ||
+      seasons.length > 0;
+    if (!shouldFetchSchedule || typeof window.api?.getSeriesSchedule !== 'function') return;
+
+    let cancelled = false;
+    setScheduleLoading(true);
+    window.api
+      .getSeriesSchedule({
+        mediaId: details.id,
+        title: details.title,
+        origTitle: details.origTitle,
+        year: details.year,
+        type: details.type,
+      })
+      .then((res) => {
+        if (!cancelled) setSeriesSchedule(res || null);
+      })
+      .catch(() => {
+        if (!cancelled) setSeriesSchedule(null);
+      })
+      .finally(() => {
+        if (!cancelled) setScheduleLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [details?.id, details?.title, details?.origTitle, details?.year, details?.type, details?.antiBot, seasons.length]);
 
   if (loading && !details) {
     return (
@@ -1131,6 +1177,41 @@ export const DetailsPage: React.FC = () => {
           mediaGenres={details.genres}
           mediaReviews={details.reviews}
           currentTranslatorId={details.currentTranslatorId}
+          uiLanguage={uiLanguage}
+        />
+      )}
+
+      {/* Series Episode Release Schedule & New Episode Reminders */}
+      {(isSeriesLike || details.type === 'shows') && !details.antiBot && (
+        <EpisodeSchedulePanel
+          schedule={seriesSchedule}
+          loading={scheduleLoading}
+          isReminded={episodeReminders.some((r) => r.mediaId === details.id)}
+          onToggleReminder={() => {
+            const snap = seriesSchedule
+              ? buildEpisodeReminderSnapshot(seriesSchedule.episodes, seasons)
+              : { nextEpisode: null };
+            const nextEp = snap.nextEpisode;
+            toggleEpisodeReminder(
+              {
+                mediaId: details.id,
+                title: details.title,
+                origTitle: details.origTitle,
+                poster: details.poster,
+                type: details.type,
+                year: details.year,
+                url: details.url,
+                nextEpisodeSeason: nextEp?.season,
+                nextEpisodeNumber: nextEp?.episode,
+                nextEpisodeTitle: nextEp?.title,
+                nextAirDate: nextEp?.airDate,
+                ...(snap.lastNotifiedKey ? { lastNotifiedKey: snap.lastNotifiedKey } : {}),
+              },
+              displayTitle || details.title
+            );
+          }}
+          availableSeasons={seasons}
+          onPlayEpisode={!isUnreleased ? (sId, epId) => handleWatch(sId, epId) : undefined}
           uiLanguage={uiLanguage}
         />
       )}

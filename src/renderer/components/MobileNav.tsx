@@ -16,11 +16,12 @@ import {
 import { useMediaStore, AppPage } from '../stores/useMediaStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { useWatchTogetherStore } from '../stores/useWatchTogetherStore';
-import { WishlistItem } from '../../shared/types';
+import { EpisodeReminderItem, WishlistItem } from '../../shared/types';
 import { useTranslation } from '../i18n';
 import appLogo from '../assets/logo.png';
 
 const EMPTY_WISHLIST: WishlistItem[] = [];
+const EMPTY_EPISODE_REMINDERS: EpisodeReminderItem[] = [];
 
 interface MobileTopBarProps {
   onSyncNow?: () => void;
@@ -234,11 +235,12 @@ export const MobileBottomNav: React.FC = () => {
 export const MobileLibrarySwitcher: React.FC = () => {
   const { currentPage, setPage } = useMediaStore();
   const wishlist = useSettingsStore((s) => s.settings.wishlist) ?? EMPTY_WISHLIST;
+  const episodeReminders = useSettingsStore((s) => s.settings.episodeReminders) ?? EMPTY_EPISODE_REMINDERS;
   const { t } = useTranslation();
 
   const items: Array<{ id: AppPage; label: string; icon: React.FC<{ className?: string }>; badge?: number }> = [
     { id: 'favorites', label: t.nav.favorites, icon: Heart },
-    { id: 'wishlist', label: t.nav.wishlist, icon: Bell, badge: wishlist.length },
+    { id: 'wishlist', label: t.nav.wishlist, icon: Bell, badge: wishlist.length + episodeReminders.length },
     { id: 'collections', label: t.nav.collections, icon: Layers },
     { id: 'history', label: t.nav.history, icon: History },
   ];

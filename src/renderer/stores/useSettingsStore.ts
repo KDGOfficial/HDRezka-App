@@ -8,13 +8,17 @@ import {
   UserInterestsProfile,
   UserProfile,
   WishlistItem,
+  EpisodeReminderItem,
 } from '../../shared/types';
 import { DEFAULT_USER_SETTINGS, ANIME_MIRROR_SEEDS, OPEN_MIRROR_SEEDS } from '../../shared/constants';
 import { cacheWinterThemeMode, cacheWinterSnow } from '../../shared/winterTheme';
 import { cacheDarkPalette, getCachedDarkPalette } from '../../shared/darkPalette';
 import {
   checkWishlistItemAvailability,
+  findNewlyAiredEpisode,
   formatReleaseDateDisplay,
+  getEpisodeKey,
+  getNextUpcomingEpisode,
   getWishlistReleaseInfo,
   isBetterReleaseDate,
   parseReleaseDate,
@@ -64,6 +68,7 @@ interface SettingsState {
     onAction?: () => void;
   } | null;
   isCheckingWishlist: boolean;
+  isCheckingEpisodeReminders: boolean;
   checkingWishlistDateIds: string[];
 
   loadSettings: () => Promise<void>;
@@ -94,6 +99,15 @@ interface SettingsState {
     force?: boolean;
     onOpenMedia?: (item: WishlistItem) => void;
   }) => Promise<WishlistItem[]>;
+  toggleEpisodeReminder: (
+    item: Omit<EpisodeReminderItem, 'addedAt'>,
+    displayTitle?: string
+  ) => Promise<boolean>;
+  removeEpisodeReminder: (mediaId: string) => Promise<void>;
+  checkEpisodeReminders: (options?: {
+    force?: boolean;
+    onOpenMedia?: (item: EpisodeReminderItem) => void;
+  }) => Promise<EpisodeReminderItem[]>;
   setInterestsModalOpen: (open: boolean) => void;
   saveUserInterests: (favoriteGenres: string[], favoriteTypes: ContentType[], completed?: boolean) => Promise<void>;
   recordTasteSignal: (
@@ -156,6 +170,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   isGDriveReminderOpen: false,
   globalNotice: null,
   isCheckingWishlist: false,
+  isCheckingEpisodeReminders: false,
   checkingWishlistDateIds: [],
 
   loadSettings: async () => {
@@ -171,6 +186,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
           settings: {
             ...s,
             wishlist: Array.isArray(s.wishlist) ? s.wishlist : [],
+            episodeReminders: Array.isArray(s.episodeReminders) ? s.episodeReminders : [],
           },
           settingsLoaded: true,
           ...(p?.profiles
@@ -709,6 +725,178 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     } finally {
       set({ isCheckingWishlist: false });
     }
+  },
+
+  toggleEpisodeReminder: async (item, displayTitle) => {
+    const current = Array.isArray(get().settings.episodeReminders) ? get().settings.episodeReminders! : [];
+    const exists = current.some((r) => r.mediaId === item.mediaId);
+    const t = getTranslation();
+    const lang = get().settings.language || 'ru';
+    const labelTitle = displayTitle || item.title;
+
+    if (exists) {
+      const next = current.filter((r) => r.mediaId !== item.mediaId);
+      await get().updateSettings({ episodeReminders: next });
+      get().showGlobalNotice(
+        {
+          type: 'info',
+          title: t.details.episodeReminderRemovedTitle,
+          message: t.details.episodeReminderRemovedMsg.replace('{title}', labelTitle),
+        },
+        4000
+      );
+      return false;
+    }
+
+    const newItem: EpisodeReminderItem = {
+      ...item,
+      addedAt: Date.now(),
+    };
+    await get().updateSettings({ episodeReminders: [newItem, ...current] });
+
+    // Request OS notification permission proactively when user sets a reminder
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+    } catch {}
+
+    const epLabel =
+      item.nextEpisodeSeason && item.nextEpisodeNumber
+        ? getEpisodeKey(item.nextEpisodeSeason, item.nextEpisodeNumber)
+        : '';
+    const dateLabel = item.nextAirDate ? formatReleaseDateDisplay(item.nextAirDate, lang) : '';
+    const msg =
+      epLabel && dateLabel
+        ? t.details.episodeReminderAddedMsg
+            .replace('{title}', labelTitle)
+            .replace('{ep}', epLabel)
+            .replace('{date}', dateLabel)
+        : t.details.episodeReminderAddedNoDateMsg.replace('{title}', labelTitle);
+
+    get().showGlobalNotice(
+      {
+        type: 'success',
+        title: t.details.episodeReminderAddedTitle,
+        message: msg,
+      },
+      5500
+    );
+    return true;
+  },
+
+  removeEpisodeReminder: async (mediaId) => {
+    const current = Array.isArray(get().settings.episodeReminders) ? get().settings.episodeReminders! : [];
+    const next = current.filter((r) => r.mediaId !== mediaId);
+    await get().updateSettings({ episodeReminders: next });
+  },
+
+  checkEpisodeReminders: async (options) => {
+    if (get().isCheckingEpisodeReminders) return [];
+    const reminders = Array.isArray(get().settings.episodeReminders) ? get().settings.episodeReminders! : [];
+    if (reminders.length === 0) return [];
+    if (typeof window.api?.getSeriesSchedule !== 'function') return [];
+
+    const now = Date.now();
+    const minIntervalMs = options?.force ? 0 : 3 * 60 * 60 * 1000;
+    const candidates = reminders.filter((r) => now - (r.lastCheckedAt || 0) >= minIntervalMs);
+    if (candidates.length === 0) return [];
+
+    set({ isCheckingEpisodeReminders: true });
+    const newlyAired: Array<{ item: EpisodeReminderItem; epLabel: string }> = [];
+    const updatedMap = new Map<string, EpisodeReminderItem>();
+
+    try {
+      for (let i = 0; i < candidates.length; i++) {
+        const rem = candidates[i];
+        try {
+          const schedule = await window.api.getSeriesSchedule({
+            mediaId: rem.mediaId,
+            title: rem.title,
+            origTitle: rem.origTitle,
+            year: rem.year,
+            type: rem.type,
+          });
+          const checkedAt = Date.now();
+          if (!schedule || !Array.isArray(schedule.episodes) || schedule.episodes.length === 0) {
+            updatedMap.set(rem.mediaId, { ...rem, lastCheckedAt: checkedAt });
+            continue;
+          }
+          const airedEp = findNewlyAiredEpisode(schedule.episodes, rem);
+          const nextEp = getNextUpcomingEpisode(schedule.episodes);
+          const updated: EpisodeReminderItem = {
+            ...rem,
+            nextEpisodeSeason: nextEp?.season,
+            nextEpisodeNumber: nextEp?.episode,
+            nextEpisodeTitle: nextEp?.title,
+            nextAirDate: nextEp?.airDate,
+            lastCheckedAt: checkedAt,
+            ...(airedEp
+              ? {
+                  lastNotifiedKey: getEpisodeKey(airedEp.season, airedEp.episode),
+                  lastNotifiedAt: checkedAt,
+                }
+              : {}),
+          };
+          updatedMap.set(rem.mediaId, updated);
+          if (airedEp) {
+            newlyAired.push({ item: updated, epLabel: getEpisodeKey(airedEp.season, airedEp.episode) });
+          }
+        } catch {}
+      }
+
+      if (updatedMap.size > 0) {
+        const latest = Array.isArray(get().settings.episodeReminders) ? get().settings.episodeReminders! : [];
+        const merged = latest.map((entry) => updatedMap.get(entry.mediaId) || entry);
+        await get().updateSettings({ episodeReminders: merged });
+      }
+    } finally {
+      set({ isCheckingEpisodeReminders: false });
+    }
+
+    if (newlyAired.length > 0) {
+      const t = getTranslation();
+      const first = newlyAired[0];
+      const title = t.details.episodeReminderNewTitle;
+      const body = t.details.episodeReminderNewMsg
+        .replace('{title}', first.item.title)
+        .replace('{ep}', first.epLabel);
+
+      get().showGlobalNotice(
+        {
+          type: 'success',
+          title,
+          message: body,
+          actionLabel: options?.onOpenMedia ? t.favorites.wishlistOpenBtn : undefined,
+          onAction: options?.onOpenMedia
+            ? () => {
+                get().dismissGlobalNotice();
+                options.onOpenMedia?.(first.item);
+              }
+            : undefined,
+        },
+        15000
+      );
+
+      try {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          for (const rel of newlyAired) {
+            const nBody = t.details.episodeReminderNewMsg
+              .replace('{title}', rel.item.title)
+              .replace('{ep}', rel.epLabel);
+            const n = new Notification(title, { body: nBody });
+            if (options?.onOpenMedia) {
+              n.onclick = () => {
+                try { window.focus(); } catch {}
+                options.onOpenMedia?.(rel.item);
+              };
+            }
+          }
+        }
+      } catch {}
+    }
+
+    return newlyAired.map((x) => x.item);
   },
 
   updateSettings: async (newSettings) => {

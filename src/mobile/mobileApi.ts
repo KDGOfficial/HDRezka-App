@@ -430,6 +430,9 @@ export function createMobileApi() {
       ...(Array.isArray(store.settings.wishlist) && store.settings.wishlist.length > 0
         ? { wishlist: store.settings.wishlist }
         : {}),
+      ...(Array.isArray(store.settings.episodeReminders) && store.settings.episodeReminders.length > 0
+        ? { episodeReminders: store.settings.episodeReminders }
+        : {}),
       linkedDevices: store.linkedDevices,
     };
   };
@@ -444,6 +447,9 @@ export function createMobileApi() {
     if (payload.interests) store.settings.interests = payload.interests;
     if (Array.isArray(payload.wishlist) && payload.wishlist.length > 0) {
       store.settings.wishlist = payload.wishlist;
+    }
+    if (Array.isArray(payload.episodeReminders) && payload.episodeReminders.length > 0) {
+      store.settings.episodeReminders = payload.episodeReminders;
     }
     store.deletedFavorites = payload.deletedFavorites || {};
     store.deletedHistory = payload.deletedHistory || {};
@@ -810,6 +816,12 @@ export function createMobileApi() {
       return typeof provider.lookupReleaseDate === 'function'
         ? provider.lookupReleaseDate(params)
         : Promise.resolve({ precision: 'unknown' as const });
+    },
+    getSeriesSchedule: (params: any) => {
+      const provider = providerManager.getProvider();
+      return typeof provider.getSeriesSchedule === 'function'
+        ? provider.getSeriesSchedule(params)
+        : Promise.resolve(null);
     },
     prefetchDetails: async () => {},
     getSeriesEpisodes: (mediaId: string, translatorId: number) =>
@@ -1195,7 +1207,7 @@ export function createMobileApi() {
         providerManager.getProvider().setActiveMirror(partial.app.activeMirror);
       }
       persistStore();
-      if (partial.wishlist || partial.interests) {
+      if (partial.wishlist || partial.episodeReminders || partial.interests) {
         scheduleAutoSync();
       }
       return store.settings;

@@ -652,6 +652,14 @@ export function registerIpcHandlers(): void {
     return { precision: 'unknown' };
   });
 
+  ipcMain.handle(IPC_CHANNELS.GET_SERIES_SCHEDULE, async (_, params: any) => {
+    const provider = providerManager.getProvider();
+    if (typeof provider.getSeriesSchedule === 'function') {
+      return await provider.getSeriesSchedule(params);
+    }
+    return null;
+  });
+
   ipcMain.handle(IPC_CHANNELS.PREFETCH_DETAILS, (_, items: any[]) => {
     const provider = providerManager.getProvider();
     if (Array.isArray(items) && items.length > 0 && typeof (provider as any).prefetchDetails === 'function') {

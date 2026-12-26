@@ -9,6 +9,7 @@ import {
   LinkedDeviceInfo,
   SyncConfig,
   WishlistItem,
+  EpisodeReminderItem,
 } from './types';
 import { AppPlatform } from './platform';
 import { deduplicateWatchHistory } from './utils';
@@ -37,6 +38,7 @@ export interface SyncPayload {
   searchHistory?: SearchHistoryEntry[];
   interests?: UserInterestsProfile;
   wishlist?: WishlistItem[];
+  episodeReminders?: EpisodeReminderItem[];
   linkedDevices?: Record<string, LinkedDeviceInfo>;
 }
 
@@ -581,6 +583,39 @@ export function mergeSyncPayloads(local: SyncPayload, remote: SyncPayload): Sync
   }
   const mergedWishlist = Array.from(mergedWishMap.values()).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
 
+  // 9c. Merge episodeReminders (union by mediaId; newer addedAt/lastNotifiedAt wins)
+  const localRemMap = new Map<string, EpisodeReminderItem>();
+  for (const r of local.episodeReminders || []) {
+    if (r?.mediaId) localRemMap.set(r.mediaId, r);
+  }
+  const remoteRemMap = new Map<string, EpisodeReminderItem>();
+  for (const r of remote.episodeReminders || []) {
+    if (r?.mediaId) remoteRemMap.set(r.mediaId, r);
+  }
+  const mergedRemMap = new Map<string, EpisodeReminderItem>();
+  for (const mediaId of new Set([...localRemMap.keys(), ...remoteRemMap.keys()])) {
+    const l = localRemMap.get(mediaId);
+    const r = remoteRemMap.get(mediaId);
+    if (l && !r) {
+      mergedRemMap.set(mediaId, l);
+      remoteChanged = true;
+    } else if (!l && r) {
+      mergedRemMap.set(mediaId, r);
+      localChanged = true;
+    } else if (l && r) {
+      const lTs = Math.max(Number(l.lastNotifiedAt) || 0, Number(l.addedAt) || 0);
+      const rTs = Math.max(Number(r.lastNotifiedAt) || 0, Number(r.addedAt) || 0);
+      if (rTs > lTs) {
+        mergedRemMap.set(mediaId, r);
+        localChanged = true;
+      } else {
+        mergedRemMap.set(mediaId, l);
+        if (lTs > rTs) remoteChanged = true;
+      }
+    }
+  }
+  const mergedEpisodeReminders = Array.from(mergedRemMap.values()).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+
   // 10. Link devices registry (records both PC and Android so they stay linked in the shared cloud record)
   const localLinked = local.linkedDevices || {};
   const linkedDevices: Record<string, LinkedDeviceInfo> = { ...localLinked };
@@ -640,6 +675,7 @@ export function mergeSyncPayloads(local: SyncPayload, remote: SyncPayload): Sync
     searchHistory: mergedSearchHistory,
     ...(mergedInterests ? { interests: mergedInterests } : {}),
     ...(mergedWishlist.length > 0 ? { wishlist: mergedWishlist } : {}),
+    ...(mergedEpisodeReminders.length > 0 ? { episodeReminders: mergedEpisodeReminders } : {}),
     linkedDevices,
   };
 

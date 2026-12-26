@@ -220,6 +220,42 @@ export interface WishlistItem {
   notifiedQuality?: string;
 }
 
+export interface SeriesEpisodeScheduleItem {
+  season: number;
+  episode: number;
+  title?: string;
+  airDate?: string; // ISO YYYY-MM-DD
+  airStamp?: string;
+  runtime?: number;
+}
+
+export interface SeriesScheduleResult {
+  showName?: string;
+  status?: 'running' | 'ended' | 'upcoming' | 'unknown';
+  network?: string;
+  scheduleDays?: string[];
+  episodes: SeriesEpisodeScheduleItem[];
+  source?: 'tvmaze';
+}
+
+export interface EpisodeReminderItem {
+  mediaId: string;
+  title: string;
+  origTitle?: string;
+  poster: string;
+  type: ContentType;
+  year?: number;
+  url?: string;
+  nextEpisodeSeason?: number;
+  nextEpisodeNumber?: number;
+  nextEpisodeTitle?: string;
+  nextAirDate?: string; // ISO YYYY-MM-DD
+  lastNotifiedKey?: string; // e.g. "S1E3"
+  lastNotifiedAt?: number;
+  lastCheckedAt?: number;
+  addedAt: number;
+}
+
 export interface Collection {
   id: string;
   name: string;
@@ -360,6 +396,7 @@ export interface UserSettings {
   subtitleStyle?: SubtitleStyle;
   interests?: UserInterestsProfile;
   wishlist?: WishlistItem[];
+  episodeReminders?: EpisodeReminderItem[];
   sync?: SyncConfig;
   app: {
     autoLaunch: boolean;

@@ -304,6 +304,33 @@ export const App: React.FC = () => {
     };
   }, [settingsLoaded, hasPendingWishlist]);
 
+  // Background Episode Release Reminder Checker: notifies when a tracked series airs a new episode
+  const hasEpisodeReminders = Boolean(settings.episodeReminders && settings.episodeReminders.length > 0);
+  useEffect(() => {
+    if (!settingsLoaded || !hasEpisodeReminders) return;
+    const runCheck = () => {
+      useSettingsStore.getState().checkEpisodeReminders({
+        onOpenMedia: (item) => {
+          useMediaStore.getState().openDetails(item.url || item.mediaId, {
+            id: item.mediaId,
+            title: item.title,
+            origTitle: item.origTitle,
+            poster: item.poster,
+            type: item.type,
+            year: item.year,
+            url: item.url || item.mediaId,
+          });
+        },
+      });
+    };
+    const startupTimer = setTimeout(runCheck, 30_000);
+    const periodicTimer = setInterval(runCheck, 60 * 60 * 1000);
+    return () => {
+      clearTimeout(startupTimer);
+      clearInterval(periodicTimer);
+    };
+  }, [settingsLoaded, hasEpisodeReminders]);
+
   // Restore scroll position after page/history transitions (keeps scroll intact when returning from Details)
   useEffect(() => {
     if (pendingScrollTop === null) return;
